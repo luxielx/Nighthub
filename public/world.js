@@ -155,7 +155,7 @@ function worldBlock() {
   const party = new Set((R().party || []).map(x => x.toLowerCase()));
   const txt = recentText(), here = (typeof hereRegion === 'function' ? hereRegion()?.name : '') || '';
   const people = (w.npcs || []).slice(-14).map(n => `${n.name} (${[n.role, n.look].filter(Boolean).join(', ')})${party.has(n.name.toLowerCase()) ? ' [in party]' : ''}`).join('; ');
-  const ru = w.rules || {}, clock = w.clock || [], stage = clock.length ? clock[Math.min(clock.length - 1, Math.floor((R().clockTicks || 0) / 4))] : '';
+  const ru = w.rules || {}, clock = w.clock || [], stage = clock.length ? clock[Math.max(0, clockStage())] : '';
   // lorebook: only what the scene is about right now (keeps the prompt small)
   const lore = []; let budget = 1600; const add = (s) => { if (budget - s.length < 0) return; lore.push(s); budget -= s.length; };
   for (const r of w.regions || []) if (r.name === here || hit(txt, [r.name.toLowerCase()])) add(`• ${r.name}${r.name === here ? ' (you are here)' : ''}: ${r.desc || ''}${r.landmark ? ' Landmark: ' + r.landmark + '.' : ''}${r.rumor ? ' Rumor: ' + r.rumor : ''}${r.secret ? ' [GM secret, reveal only if earned: ' + r.secret + ']' : ''}`);
@@ -293,7 +293,9 @@ async function openAdventureSheet(worldId = null) {
     <label class="glabel">World<select id="advWorld"><option value="">— pick a world —</option>${WORLDS.map(x => `<option value="${x.id}" ${x.id === worldId ? 'selected' : ''}>${esc(x.name)} · ${x.npcs} people</option>`).join('')}<option value="__new">🌍 Build a new world…</option><option value="__quick">⚡ Quick start (no world file)</option></select></label>
     ${w ? `<p class="hint"><b>${esc(w.tagline || '')}</b> ${esc((w.lore || '').slice(0, 220))}… <a href="#" id="advEditW">edit world</a></p>` : ''}
     <label class="glabel">Difficulty<select id="advDiff">${Object.entries(RPG_DIFF).map(([k, v]) => `<option value="${k}" ${k === (w?.rules?.diff || 'normal') ? 'selected' : ''}>${v.name}: ${v.desc}</option>`).join('')}</select></label>
-    <label class="glabel">Your class<select id="advCls">${Object.entries(CLASSES).map(([k, c]) => `<option value="${k}">${c.name}: ${Object.entries(c.st).map(([s, v]) => s + v).join(' ')}, ${c.hp} HP, skill ${c.skill}</option>`).join('')}</select></label>
+    <label class="glabel">Who are you?<textarea id="advWho" rows="2" placeholder="Describe yourself in your own words, e.g. an exiled sect disciple who fights with a chain-whip and owes money to the wrong people. Or leave it empty and ask for ideas."></textarea></label>
+    <div class="row wrap"><button class="ghost sm" id="advIdeas">✨ Suggest roles for this world</button><button class="ghost sm" id="advBuild">🧍 Build from my words</button><span class="hint" id="advRSt"></span></div>
+    <div id="advRoles" class="stylelist"></div><div id="advRoleEd"></div>
     <p class="hint" style="margin-bottom:4px">Start with companions (optional, up to 2) — more can join during the story</p>
     <div class="gpick">${people.map(n => { const c = npcCard(n); return `<button class="gpc" data-ap="${esc(n.name)}">${c ? avatarHtml(c) : `<div class="ini">${esc(n.name[0])}</div>`}<b>${esc(n.name)}</b><small>${esc(n.role || '')}</small></button>`; }).join('')}
       ${solo.filter(c => !c.data?.extensions?.nightdeck?.world).map(c => `<button class="gpc" data-ap="${esc(c.name)}">${avatarHtml(c)}<b>${esc(c.name)}</b><small>guest</small></button>`).join('')}</div>
@@ -302,25 +304,62 @@ async function openAdventureSheet(worldId = null) {
   const ew = $('#advEditW'); if (ew) ew.onclick = (e) => { e.preventDefault(); openWorldBuilder(w.id); };
   document.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => { const f = b.dataset.ap; if (sel.has(f)) sel.delete(f); else if (sel.size < 2) sel.add(f); b.classList.toggle('on', sel.has(f)); });
   $('#advCancel').onclick = closeSheet;
+  let role = null, ideas = [];
+  const rst = (t) => { const e = $('#advRSt'); if (e) e.textContent = t; };
+  const showIdeas = () => { $('#advRoles').innerHTML = ideas.map((r, i) => `<div class="stylerow ${role === r ? 'on' : ''}" data-ri="${i}" style="cursor:pointer"><div><b>${esc(r.name)}</b> <small>✨ ${esc(r.move.n)}</small><p class="hint">${esc(r.concept)}</p></div></div>`).join('');
+    document.querySelectorAll('[data-ri]').forEach(x => x.onclick = () => { role = ideas[+x.dataset.ri]; showIdeas(); roleEditor(); }); };
+  const roleEditor = () => { const el = $('#advRoleEd'); if (!role) { el.innerHTML = ''; return; }
+    const left = () => STAT_BUDGET - STATS4.reduce((a, k) => a + (+$('#rs_' + k)?.value || role.st[k]), 0);
+    el.innerHTML = `<div class="panel" style="margin-top:8px"><h2>// YOU <small>edit anything</small></h2>
+      <label class="glabel">Role<input id="re_name" value="${esc(role.name)}"></label>
+      <label class="glabel">Who you are<textarea id="re_concept" rows="2">${esc(role.concept)}</textarea></label>
+      <div class="row wrap">${STATS4.map(k => `<label class="glabel" style="flex:1;min-width:60px">${k}<input id="rs_${k}" type="number" min="8" max="16" value="${role.st[k]}"></label>`).join('')}</div>
+      <p class="hint" id="re_left"></p>
+      <div class="row wrap"><label class="glabel" style="flex:2;min-width:140px">Signature move<input id="re_mv" value="${esc(role.move.n)}"></label>
+        <label class="glabel" style="flex:2;min-width:140px">Works like<select id="re_kind">${Object.entries(MOVE_KINDS).map(([k, v]) => `<option value="${k}" ${k === role.move.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="glabel" style="flex:1;min-width:70px">Uses<select id="re_stat">${['STR', 'DEX', 'INT'].map(k => `<option ${k === role.move.stat ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
+      <div class="row wrap"><label class="glabel" style="flex:2;min-width:140px">Weapon<input id="re_w" value="${esc(role.gear[0].n)}"></label><label class="glabel" style="flex:1;min-width:60px">+<input id="re_wv" type="number" min="1" max="3" value="${role.gear[0].v}"></label>
+        <label class="glabel" style="flex:2;min-width:140px">Armor / clothes<input id="re_a" value="${esc(role.gear[1].n)}"></label><label class="glabel" style="flex:1;min-width:60px">+<input id="re_av" type="number" min="0" max="2" value="${role.gear[1].v}"></label></div>
+      <label class="glabel">Personal items<input id="re_items" value="${esc(role.items.join(', '))}" placeholder="up to 2, comma separated"></label></div>`;
+    const upd = () => { const l = left(); $('#re_left').textContent = `${l >= 0 ? l + ' point(s) left' : -l + ' point(s) over the limit, the extra will be trimmed'} · stats 8-16, ${STAT_BUDGET} total · HP ${roleHp({ STR: +$('#rs_STR').value })}`; };
+    STATS4.forEach(k => $('#rs_' + k).oninput = upd); upd(); };
+  const readRole = () => { if (!role || !$('#re_name')) return role; const st = {}; STATS4.forEach(k => st[k] = +$('#rs_' + k).value);
+    return normRole({ name: $('#re_name').value.trim(), concept: $('#re_concept').value.trim(), stats: st, main: role.atk, move: { name: $('#re_mv').value.trim(), kind: $('#re_kind').value, stat: $('#re_stat').value, desc: role.move.desc },
+      weapon: { name: $('#re_w').value.trim(), bonus: +$('#re_wv').value }, armor: { name: $('#re_a').value.trim(), bonus: +$('#re_av').value }, items: $('#re_items').value.split(',').map(x => x.trim()) }); };
+  const genRoles = async (n) => { if (!w) { toast('Pick a world first'); return []; }
+    const who = $('#advWho').value.trim(); rst(who ? 'Building your character…' : 'Thinking of roles that fit this world…');
+    const j = await strictJSON('You design player characters for a mature text RPG. The player is an adult. One JSON object only. Never use double quotes inside strings.',
+      `World: ${w.name}. ${w.tagline || ''}\nLore: ${(w.lore || '').slice(0, 600)}\nMagic: ${w.rules?.magic || '-'} Tech: ${w.rules?.tech || '-'}\nConflict: ${w.conflict || '-'}\nFactions: ${(w.factions || []).map(f => f.name).join(', ')}\nStart: ${w.start?.region || ''}. ${w.start?.hook || ''}\n` +
+      (who ? `The player describes his character: ${who}\nTurn exactly that into ${n === 1 ? 'one character' : n + ' variations'}; keep his idea, only fill gaps.\n` : `Suggest ${n} very different roles a newcomer could play in THIS world (not generic warrior/rogue/mage; use the world's own jobs, sects, trades and outcasts).\n`) +
+      `Return {"roles":[{"name":"role title, 2-4 words","concept":"1-2 sentences: who he is, a past, a reason to be in this story","main":"STR|DEX|INT|CHA","stats":{"STR":10,"DEX":10,"INT":10,"CHA":10},` +
+      `"move":{"name":"signature move name","kind":"strike|precise|blast|sway","stat":"STR|DEX|INT","desc":"what it looks like, few words"},"weapon":{"name":"","bonus":1},"armor":{"name":"","bonus":0},"items":["1-2 personal items"]}]}\n` +
+      `Stats 8-16 each, total ${STAT_BUDGET}. Kinds: strike = heavy blow, precise = quick or hidden attack, blast = magic/tech/explosive, sway = words and charm. Weapon bonus 1-3, armor 0-2.`, n === 1 ? 500 : 1100, 0.9, j => Array.isArray(j.roles) && j.roles.length);
+    rst(''); return j.roles.map(normRole); };
+  $('#advIdeas').onclick = async () => { const b = $('#advIdeas'); b.disabled = true; try { ideas = await genRoles(3); role = ideas[0] || null; showIdeas(); roleEditor(); } catch (e) { rst('⚠️ ' + e.message); } b.disabled = false; };
+  $('#advBuild').onclick = async () => { if (!$('#advWho').value.trim()) return toast('Write a few words about your character first'); const b = $('#advBuild'); b.disabled = true;
+    try { ideas = await genRoles(1); role = ideas[0] || null; showIdeas(); roleEditor(); } catch (e) { rst('⚠️ ' + e.message); } b.disabled = false; };
   $('#advGo').onclick = async () => {
     if (!w) return toast('Pick or build a world first');
-    const cls = $('#advCls').value, diff = $('#advDiff').value, party = [...sel], b = $('#advGo'); b.disabled = true; b.textContent = 'Writing the opening…';
+    const b = $('#advGo'); b.disabled = true;
+    if (!role) { b.textContent = 'Creating your character…'; try { ideas = await genRoles(1); role = ideas[0]; } catch (e) { b.disabled = false; b.textContent = 'Start adventure'; return rst('⚠️ ' + e.message); } }
+    const me = readRole(), diff = $('#advDiff').value, party = [...sel]; b.textContent = 'Writing the opening…';
+    const startMin = 7 * 60 + Math.floor(Math.random() * 600), seasonOff = Math.floor(Math.random() * 120), when = `${hhmm(startMin)}, ${period(startMin)[1]}, ${SEASONS[Math.floor(seasonOff / 30) % 4]}`;
     // guests from outside the world join the roster as known people
     for (const name of party) if (!(w.npcs || []).some(n => n.name === name)) { const c = chars.find(x => x.name === name); (w.npcs ||= []).push({ name, role: 'companion from afar', look: (c?.data?.extensions?.nightdeck?.image_tags || '').slice(0, 80), file: c?.file, sketch: false }); }
     await putWorld(w);
     let opening = '';
     try { opening = await llmOnce('You are the Game Master of a text RPG. Write vivid, concise openings in second person, present tense.',
-      `World: ${w.name}. ${w.tagline}\nLore: ${(w.lore || '').slice(0, 500)}\nStart: ${w.start?.region || w.start?.place || ''}. ${w.start?.hook || ''}\nPlayer: ${S.user}, a ${CLASSES[cls].name}.${party.length ? ' Companions: ' + party.join(', ') + '.' : ''}\nWrite the opening scene in 2 short paragraphs and end with a hook and a choice. No tags.`, 300, 0.9); } catch (e) {}
+      `World: ${w.name}. ${w.tagline}\nLore: ${(w.lore || '').slice(0, 500)}\nStart: ${w.start?.region || w.start?.place || ''}. ${w.start?.hook || ''}\nTime: ${when}.\nPlayer: ${S.user}, ${me.name}. ${me.concept}${party.length ? ' Companions: ' + party.join(', ') + '.' : ''}\nWrite the opening scene in 2 short paragraphs and end with a hook and a choice. No tags.`, 300, 0.9); } catch (e) {}
     const file = 'Adventure_' + Date.now().toString(36) + '.json';
-    const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: `${w.name} · ${CLASSES[cls].name}`, description: w.tagline || w.name, personality: '', scenario: w.lore || '', first_mes: opening.trim() || `*${w.start?.hook || 'Your adventure begins.'}*`, tags: ['adventure', 'rpg'],
-      extensions: { nightdeck: { rpg: { world: w.id, setting: `${w.name}: ${w.tagline}`, cls, diff, companions: party } } } } };
+    const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: `${w.name} · ${me.name}`, description: w.tagline || w.name, personality: '', scenario: w.lore || '', first_mes: opening.trim() || `*${w.start?.hook || 'Your adventure begins.'}*`, tags: ['adventure', 'rpg'],
+      extensions: { nightdeck: { rpg: { world: w.id, setting: `${w.name}: ${w.tagline}`, role: me, diff, companions: party, startMin, seasonOff } } } } };
     await fetch('/api/characters?file=' + encodeURIComponent(file), { method: 'POST', body: JSON.stringify(card) });
     closeSheet(); await loadChars(); const c = chars.find(x => x.file === file); if (c) openChar(c);
   };
 }
 function quickAdventure() {   // old one-click setup with preset settings
   sheet(`<h3>⚡ Quick adventure</h3><label class="glabel">World<select id="qaSet">${Object.entries(SETTINGS).map(([k, v]) => `<option value="${k}">${esc(v.slice(0, 70))}…</option>`).join('')}</select></label>
-    <label class="glabel">Class<select id="qaCls">${Object.entries(CLASSES).map(([k, c]) => `<option value="${k}">${c.name}</option>`).join('')}</select></label>
+    <p class="hint">Builds a full world from the preset, then lets you choose who you are.</p>
     <div class="row end"><button class="ghost" id="qaCancel">Cancel</button><button class="primary" id="qaGo">Start</button></div>`);
   $('#qaCancel').onclick = closeSheet;
   $('#qaGo').onclick = async () => {   // build a world file from the preset so people get tracked too

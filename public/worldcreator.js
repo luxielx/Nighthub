@@ -104,7 +104,7 @@ function renderWorldEditor() {
     </div>
     <div class="panel"><h2>// CONFLICT <small>what is going wrong, and what happens if nobody acts</small></h2>
       <label class="glabel">Central conflict<textarea id="we_conflict" rows="2">${esc(w.conflict || '')}</textarea></label>
-      <label class="glabel">Threat clock <small class="hint">advances every 4 days of travel; the GM knows the current stage</small></label>
+      <label class="glabel">Threat clock <small class="hint">moves to the next stage every <input id="we_clockdays" type="number" min="1" max="60" value="${+w.clockDays || 4}" style="width:56px;display:inline-block;padding:2px 6px"> in-game days · the GM knows the current stage</small></label>
       ${[0, 1, 2].map(k => `<input data-ck="${k}" value="${esc((w.clock || [])[k] || '')}" placeholder="${['Soon…', 'Later…', 'The catastrophe…'][k]}" style="margin-top:4px">`).join('')}
       <label class="glabel" style="margin-top:8px">Naming style<input id="we_naming" value="${esc(w.naming || '')}" placeholder="e.g. Japanese-sounding, clan names first"></label></div>
     <div class="panel"><h2>// MAP <small>drag pins to move · click a pin to edit it · roads connect regions for travel</small></h2>
@@ -159,7 +159,7 @@ function readWorldEditor() {
     r[f] = f === 'shop' ? x.checked : f === 'danger' ? +x.value : f === 'links' ? x.value.split(',').map(s => s.trim()).filter(Boolean) : x.value.trim(); });
   document.querySelectorAll('[data-ff]').forEach(x => { const f = w.factions[+x.dataset.fi]; if (f) f[x.dataset.ff] = x.value.trim(); });
   document.querySelectorAll('[data-nf]').forEach(x => { const n = w.npcs[+x.dataset.ni]; if (n) n[x.dataset.nf] = x.value.trim(); });
-  if ($('#we_conflict')) { w.conflict = v('we_conflict'); w.naming = v('we_naming'); w.clock = [...document.querySelectorAll('[data-ck]')].map(x => x.value.trim()).filter(Boolean); }
+  if ($('#we_conflict')) { w.conflict = v('we_conflict'); w.naming = v('we_naming'); w.clock = [...document.querySelectorAll('[data-ck]')].map(x => x.value.trim()).filter(Boolean); w.clockDays = Math.max(1, Math.min(60, +v('we_clockdays') || 4)); }
   w.lorebook ||= [];
   document.querySelectorAll('[data-lf]').forEach(x => { const e = w.lorebook[+x.dataset.li]; if (!e) return; const f = x.dataset.lf;
     e[f] = f === 'keys' ? x.value.split(',').map(k => k.trim().toLowerCase()).filter(Boolean) : x.value.trim(); });
@@ -262,23 +262,24 @@ function openTravel() {
 async function travel(to) {
   const w = curWorld(), h = R(), from = hereRegion(); if (!from || busy || h.enemy) return toast(h.enemy ? 'You cannot leave in the middle of a fight' : 'Busy');
   const days = travelDays(from, to), danger = Math.max(from.danger || 0, to.danger || 0) + (+w.rules?.danger || 0) / 2;
-  let encounter = null;
-  const ck0 = Math.floor((h.clockTicks || 0) / 4); h.clockTicks = (h.clockTicks || 0) + days;
-  const clock = w.clock || [], ck1 = Math.floor(h.clockTicks / 4);
-  if (clock.length && ck1 > ck0 && ck0 < clock.length - 1) toast('⏳ While you travel, the world moves: ' + clock[Math.min(clock.length - 1, ck1)], 6000);
-  for (let d0 = 0; d0 < days && !encounter; d0++) if (Math.random() < 0.08 + danger * 0.08 + DF().dc * 0.02) {
-    const own = (w.lorebook || []).filter(e => e.kind === 'creature').map(e => e.title), base = BESTIARY[to.kind] || BESTIARY[from.kind] || ['Bandits'];
-    const pool = own.length && Math.random() < 0.5 ? own : base; const L = h.lvl, dg = to.danger || 1;
-    encounter = { n: pool[Math.floor(Math.random() * pool.length)], hp: Math.round((8 + L * 4 + dg * 2) * DF().foe), atk: Math.round((2 + Math.floor(L / 2) + Math.floor(dg / 2)) * Math.sqrt(DF().foe)), def: 10 + Math.floor(L / 2) + Math.floor(dg / 2) + Math.round(DF().dc / 2) };
-    encounter.max = encounter.hp; encounter.day = d0 + 1;
-  }
+  let encounter = null; const notes = [], night = (d0) => d0 === days - 1 && isNight();
+  for (let d0 = 0; d0 < days && !encounter; d0++) if (Math.random() < 0.08 + danger * 0.08 + DF().dc * 0.02 + (night(d0) ? 0.1 : 0)) { encounter = makeFoe(to, from); encounter.day = d0 + 1; }
+  // you set off now and arrive in the late afternoon of the last day (same-day trips just take hours)
+  const t0 = T().min; advanceTime(days * 1440 - t0 + 960 + Math.floor(Math.random() * 120), notes);
   h.loc = to.name; ensureState().location = to.name;
   if (encounter) h.enemy = encounter;
-  systemLine(`🗺 ${S.user} travels from ${from.name} to ${to.name} (${days} day${days > 1 ? 's' : ''}).` + (encounter ? ` On day ${encounter.day}: ⚔ ${encounter.n} attack on the road!` : ' The journey is uneventful; they arrive.'));
+  systemLine(`🗺 ${S.user} travels from ${from.name} to ${to.name} (${days} day${days > 1 ? 's' : ''}).` + (encounter ? ` On day ${encounter.day}: ⚔ ${encounter.n} attack on the road!` : ` The journey is uneventful; they arrive at ${clockStr()}, ${period()[1]}.`) + (notes.length ? ' ' + notes.join(' ') : ''));
   saveChat(); renderHud(); renderMsgs(); await narrateShort();
+}
+function makeFoe(to, from = to) {   // a random enemy that fits the place (and the world's own creatures)
+  const w = curWorld(), h = R(), own = (w?.lorebook || []).filter(e => e.kind === 'creature').map(e => e.title), base = BESTIARY[to?.kind] || BESTIARY[from?.kind] || ['Bandits'];
+  const pool = own.length && Math.random() < 0.5 ? own : base, L = h.lvl, dg = to?.danger || 1;
+  const e = { n: pool[Math.floor(Math.random() * pool.length)], hp: Math.round((8 + L * 4 + dg * 2) * DF().foe), atk: Math.round((2 + Math.floor(L / 2) + Math.floor(dg / 2)) * Math.sqrt(DF().foe)), def: 10 + Math.floor(L / 2) + Math.floor(dg / 2) + Math.round(DF().dc / 2) };
+  e.max = e.hp; return e;
 }
 async function openShop() {
   const w = curWorld(), here = hereRegion(), h = R(); if (!here?.shop) return toast('No shop here');
+  if (isNight()) { sheet(`<h3>🛒 ${esc(here.name)}</h3><p class="hint">${period()[2]} ${clockStr()}: the shutters are down. Shops open again in the morning.</p><div class="row end"><button class="primary" id="shopWait">🕒 Rest or wait…</button></div>`); $('#shopWait').onclick = restSheet; return; }
   const cur$ = w.rules?.currency || 'gold';
   if (!here.stock?.length) {
     sheet(`<h3>🛒 ${esc(here.name)}</h3><p class="hint">Opening the shop…</p>`);
