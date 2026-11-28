@@ -194,11 +194,24 @@ function bindWorldEditor() {
 // ---------- Deck: world cards ----------
 async function renderDeckWorlds() {
   const box = $('#deckWorlds'); if (!box) return; if (!WORLDS.length) await listWorlds();
-  box.innerHTML = WORLDS.map(w => `<div class="dchar wcard" data-wid="${w.id}">${w.cover ? `<img src="${w.cover}">` : '<div class="ini">🌍</div>'}<b>${esc(w.name)}</b><small>${w.regions || 0} regions · ${w.npcs} people</small></div>`).join('')
+  const sort = S.charSort || 'recent';
+  const list = [...WORLDS].sort((a, b) => sort === 'az' || sort === 'type' ? a.name.localeCompare(b.name) : (b.updated || 0) - (a.updated || 0));
+  box.innerHTML = list.map(w => `<div class="dchar wcard" data-wid="${w.id}">${w.cover ? `<img src="${w.cover}">` : '<div class="ini">🌍</div>'}<button class="cmore" data-wmore="${w.id}" title="More">⋯</button><b>${esc(w.name)}</b><small>${w.regions || 0} regions · ${w.npcs} people</small></div>`).join('')
     + `<div class="dchar add" data-newworld><div class="ini">＋</div><b>New world</b><small>Build a setting</small></div>`;
   box.querySelectorAll('[data-wid]').forEach(t => t.onclick = () => { const w = WORLDS.find(x => x.id === t.dataset.wid);
-    sheet(`<h3>🌍 ${esc(w.name)}</h3><p class="hint">${esc(w.tagline || '')}</p><div class="row end"><button class="ghost" id="dwEdit">✏ Edit world</button><button class="primary" id="dwPlay">▶ Start adventure</button></div>`);
-    $('#dwEdit').onclick = () => { closeSheet(); openWorldEditor(w.id); }; $('#dwPlay').onclick = () => openAdventureSheet(w.id); });
+    const advs = chars.filter(c => c.data?.extensions?.nightdeck?.rpg?.world === w.id);
+    sheet(`<h3>🌍 ${esc(w.name)}</h3><p class="hint">${esc(w.tagline || '')}${w.updated ? ' · edited ' + new Date(w.updated).toLocaleDateString() : ''}</p>
+      <div class="pwrlist">
+        <button class="pwr" id="dwPlay"><b>▶ Start a new adventure</b></button>
+        ${advs.map(c => `<button class="pwr" data-adv="${esc(c.file)}"><b>⏵ Continue: ${esc(c.name)}</b></button>`).join('')}
+        <button class="pwr" id="dwEdit"><b>✏ Edit world</b></button>
+        <button class="pwr danger" id="dwDel"><b>🗑 Delete world</b><small>Goes to the trash folder (data\\trash). Adventures already started in it keep working until you delete them too.</small></button>
+      </div>`);
+    $('#dwEdit').onclick = () => { closeSheet(); openWorldEditor(w.id); }; $('#dwPlay').onclick = () => openAdventureSheet(w.id);
+    document.querySelectorAll('[data-adv]').forEach(b => b.onclick = () => { closeSheet(); openChar(chars.find(c => c.file === b.dataset.adv)); });
+    $('#dwDel').onclick = async () => { const b = $('#dwDel'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.querySelector('b').textContent = `Really delete ${w.name}? Tap again`; return; }
+      await fetch('/api/worlds/' + w.id, { method: 'DELETE' }); delete WCACHE[w.id]; await listWorlds(); renderDeckWorlds(); closeSheet(); toast(`${w.name} moved to trash`); };
+  });
   box.querySelector('[data-newworld]').onclick = () => openWorldEditor(null);
 }
 

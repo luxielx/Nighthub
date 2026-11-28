@@ -476,3 +476,17 @@ small.err{color:#ff7a8a;max-width:220px;text-align:right}
 .bigcount{font-size:48px;font-weight:700;text-align:center;margin:10px 0;background:linear-gradient(90deg,#ff3ea5,#8b5cff);-webkit-background-clip:text;color:transparent}
 .dangerb{color:#ff7a8a!important;border-color:rgba(255,77,94,.45)!important}
 .pwr.pulse{box-shadow:0 0 0 3px rgba(255,62,165,.5)}
+
+/* v16 sort, ⋯ menu, who-says-what */
+.sortsel{font-size:11px;padding:2px 6px;border-radius:8px;margin-left:6px;background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--dim)}
+.sech .sortsel{font-size:12px;letter-spacing:0;text-transform:none;font-family:inherit}
+.char{position:relative}
+.cmore{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:rgba(0,0,0,.45);color:#fff;border-radius:8px;padding:2px 8px;font-size:16px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
+.char:hover .cmore,.dchar:hover .cmore{opacity:1}
+.dchar{position:relative}.dchar .cmore{top:8px;right:8px;transform:none}
+@media (hover:none){ .cmore{opacity:.85} }
+.bub .narr+.say,.bub .say+.narr,.bub .say+.say{margin-top:10px}
+.bub .say{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:14px;background:rgba(139,92,255,.10);border-left:3px solid rgba(255,62,165,.6)}
+.bub .say>img,.bub .say>.ini{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top;flex:none;font-size:14px;display:grid;place-items:center;background:rgba(255,255,255,.08)}
+.bub .say b{display:block;font-size:12px;color:#ff9bd2;margin-bottom:2px}
+.bub .sayb{line-height:1.5}

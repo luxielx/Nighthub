@@ -1062,6 +1062,24 @@ const server = http.createServer(async (r, res) => {
     }
 
     if (p === '/api/characters' && r.method === 'GET') return json(res, 200, fs.readdirSync(CHARS).filter(f => /\.(png|json)$/i.test(f)).sort());
+    if (p === '/api/characters/meta' && r.method === 'GET') {   // for sorting: created + last chat time
+      const out = {};
+      for (const f of fs.readdirSync(CHARS).filter(f => /\.(png|json)$/i.test(f))) {
+        const st = fs.statSync(path.join(CHARS, f)); let last = 0;
+        try { for (const c of fs.readdirSync(chatDir(f))) last = Math.max(last, fs.statSync(path.join(chatDir(f), c)).mtimeMs); } catch (e) {}
+        out[f] = { created: st.birthtimeMs || st.mtimeMs, last: last || 0 };
+      }
+      return json(res, 200, out);
+    }
+    if (p === '/api/characters' && r.method === 'DELETE') {   // move the card and everything that belongs to it to the trash
+      const name = safe(u.searchParams.get('file')); const src = path.join(CHARS, name);
+      if (!/\.(png|json)$/i.test(name) || !fs.existsSync(src)) return json(res, 404, { error: 'not found' });
+      const dest = path.join(ROOT, 'data', 'trash', Date.now().toString(36) + '_' + name.replace(/\.(png|json)$/i, '')); fs.mkdirSync(dest, { recursive: true });
+      const mv = (from, to) => { try { if (fs.existsSync(from)) fs.renameSync(from, to); } catch (e) { log('trash move failed: ' + e.message); } };
+      mv(src, path.join(dest, name)); mv(chatDir(name), path.join(dest, 'chats')); mv(path.join(CHARS, 'expressions', name), path.join(dest, 'expressions'));
+      mv(path.join(ROOT, 'data', 'meta', name + '.json'), path.join(dest, 'meta.json'));
+      log(`Moved to trash: ${name}`); return json(res, 200, { ok: true, trash: dest });
+    }
     if (p === '/api/characters' && r.method === 'POST') {
       const name = safe(u.searchParams.get('file'));
       if (!/\.(png|json)$/i.test(name)) return json(res, 400, { error: 'png or json only' });

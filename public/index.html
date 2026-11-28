@@ -26,7 +26,7 @@
       <button data-view="studio">🎨 Studio</button>
       <button data-view="system">⚙️ Settings</button>
     </nav>
-    <div class="side-h">CHARACTERS <label class="imp" title="Import a character card (.png / .json)">＋<input type="file" id="importCard" accept=".png,.json" hidden></label></div>
+    <div class="side-h">CHARACTERS <span id="sideSort"></span><label class="imp" title="Import a character card (.png / .json)">＋<input type="file" id="importCard" accept=".png,.json" hidden></label></div>
     <div id="charList" class="charlist"></div>
     <div class="status">
       <div><i class="dot" id="st-kobold"></i>Chat AI <span id="st-kobold-txt"></span></div>
@@ -47,7 +47,7 @@
         </header>
 
         <div id="hero" class="hero"></div>
-        <h2 class="sech">// CHARACTERS</h2>
+        <h2 class="sech">// CHARACTERS <span id="deckSort"></span></h2>
         <div id="deckChars" class="dchars"></div>
         <h2 class="deckh">// WORLDS</h2>
         <div id="deckWorlds" class="dchars"></div>

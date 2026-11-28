@@ -57,6 +57,7 @@ function parsePngCard(buf) {
 }
 async function loadChars() {
   const files = await fetch('/api/characters').then(r => r.json());
+  try { CMETA = await fetch('/api/characters/meta').then(r => r.json()); } catch (e) { CMETA = {}; }
   chars = [];
   for (const file of files) {
     try {
@@ -71,19 +72,56 @@ async function loadChars() {
 function avatarHtml(c, cls = '') {
   return c.avatar ? `<img class="${cls}" src="${c.avatar}" alt="">` : `<div class="ini ${cls}">${esc(c.name[0] || '?')}</div>`;
 }
+// ---------- character list: sorting, ⋯ menu, delete ----------
+let CMETA = {};
+const cardKind = (c) => c.data?.extensions?.nightdeck?.rpg ? 'adventure' : c.data?.extensions?.nightdeck?.group ? 'group' : 'character';
+const SORTS = { recent: 'Recent', az: 'A → Z', new: 'Newest', type: 'Type' };
+function sortedChars() {
+  const sort = S.charSort || 'recent', kindRank = { character: 0, group: 1, adventure: 2 };
+  const t = (c) => CMETA[c.file] || {};
+  return chars.map((c, i) => ({ c, i })).sort((A, B) => {
+    const a = A.c, b = B.c;
+    if (sort === 'az') return a.name.localeCompare(b.name);
+    if (sort === 'new') return (t(b).created || 0) - (t(a).created || 0);
+    if (sort === 'type') return kindRank[cardKind(a)] - kindRank[cardKind(b)] || a.name.localeCompare(b.name);
+    return Math.max(t(b).last || 0, t(b).created || 0) - Math.max(t(a).last || 0, t(a).created || 0);
+  });
+}
+function sortSelect(id) { return `<select id="${id}" class="sortsel" title="Sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === (S.charSort || 'recent') ? 'selected' : ''}>${v}</option>`).join('')}</select>`; }
+function cardMenu(c) {
+  const kind = cardKind(c), n = esc(c.name);
+  sheet(`<h3>${avatarHtml(c)} ${n}</h3><p class="hint">${kind === 'adventure' ? 'Adventure' : kind === 'group' ? 'Group chat' : 'Character'}${CMETA[c.file]?.last ? ' · last played ' + new Date(CMETA[c.file].last).toLocaleString() : ''}</p>
+    <div class="pwrlist">
+      <button class="pwr" id="cmOpen"><b>💬 Open</b></button>
+      ${kind === 'character' ? '<button class="pwr" id="cmEdit"><b>✏ Edit card</b></button>' : kind === 'group' ? '<button class="pwr" id="cmEdit"><b>✏ Edit group</b></button>' : ''}
+      <button class="pwr danger" id="cmDel"><b>🗑 Delete ${n}</b><small>The card${kind === 'character' ? ', all chats with her and her mood avatars' : ' and all its chats'} go to the trash folder (data\\trash), so it can be recovered.</small></button>
+    </div>`);
+  $('#cmOpen').onclick = () => { closeSheet(); openChar(c); };
+  const ed = $('#cmEdit'); if (ed) ed.onclick = () => { closeSheet(); if (kind === 'group') { openChar(c).then?.(() => openGroupSheet(c)); } else if (window.editCharacter) { show('create'); if (typeof crType === 'function') crType('char'); window.editCharacter(c); } };
+  $('#cmDel').onclick = async () => { const b = $('#cmDel'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.querySelector('b').textContent = `Really delete ${c.name}? Tap again`; return; }
+    const r = await fetch('/api/characters?file=' + encodeURIComponent(c.file), { method: 'DELETE' }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (r.error) return toast('⚠️ ' + r.error);
+    closeSheet(); toast(`${c.name} moved to trash`);
+    if (cur?.file === c.file) { cur = null; msgs = []; show('deck'); }
+    await loadChars();
+  };
+}
 function renderCharList() {
   const hidden = (c) => !!c.data?.extensions?.nightdeck?.world && !(cur && cur.file === c.file);   // world NPCs live in their world's roster
-  $('#charList').innerHTML = chars.map((c, i) => hidden(c) ? '' : `<div class="char ${cur && cur.file === c.file ? 'act' : ''}" data-i="${i}">
-    ${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${esc((c.data.tags || []).slice(0, 3).join(' · '))}</small></div></div>`).join('')
+  const list = sortedChars().filter(({ c }) => !hidden(c));
+  const ss = $('#sideSort'); if (ss) { ss.innerHTML = sortSelect('sideSortSel'); $('#sideSortSel').onchange = (e) => { S.charSort = e.target.value; saveSettings(); renderCharList(); }; }
+  $('#charList').innerHTML = list.map(({ c, i }) => `<div class="char ${cur && cur.file === c.file ? 'act' : ''}" data-i="${i}">
+    ${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${esc((c.data.tags || []).slice(0, 3).join(' · '))}</small></div><button class="cmore" data-more="${i}" title="More">⋯</button></div>`).join('')
     || '<p class="hint">No characters yet. Click ＋ to import a card.</p>';
-  document.querySelectorAll('.char').forEach(el => el.onclick = (e) => { const c = chars[+el.dataset.i]; if (e.target.tagName === 'IMG') return zoom(c.avatar); openChar(c); });
+  document.querySelectorAll('#charList .char').forEach(el => el.onclick = (e) => { const c = chars[+el.dataset.i]; if (e.target.closest('[data-more]')) return cardMenu(c); if (e.target.tagName === 'IMG') return zoom(c.avatar); openChar(c); });
   const dc = $('#deckChars');
   if (dc) {
-    dc.innerHTML = chars.map((c, i) => hidden(c) ? '' : `<div class="dchar" data-i="${i}">${avatarHtml(c)}<b>${esc(c.name)}</b><small>${esc((c.data.tags || []).slice(0, 2).join(' · '))}</small></div>`).join('')
+    const ds = $('#deckSort'); if (ds) { ds.innerHTML = sortSelect('deckSortSel'); $('#deckSortSel').onchange = (e) => { S.charSort = e.target.value; saveSettings(); renderCharList(); if (typeof renderDeckWorlds === 'function') renderDeckWorlds(); }; }
+    dc.innerHTML = list.map(({ c, i }) => `<div class="dchar" data-i="${i}">${avatarHtml(c)}<button class="cmore" data-more="${i}" title="More">⋯</button><b>${esc(c.name)}</b><small>${esc(cardKind(c) === 'character' ? (c.data.tags || []).slice(0, 2).join(' · ') : cardKind(c))}</small></div>`).join('')
       + `<div class="dchar add" data-go="create"><div class="ini">＋</div><b>New</b><small>Create a character</small></div>`
       + `<div class="dchar addg"><div class="ini">👥</div><b>Group</b><small>Chat with several</small></div>`
       + `<div class="dchar adda"><div class="ini">⚔</div><b>Adventure</b><small>Text RPG</small></div>`;
-    dc.querySelectorAll('.dchar[data-i]').forEach(el => el.onclick = () => openChar(chars[+el.dataset.i]));
+    dc.querySelectorAll('.dchar[data-i]').forEach(el => el.onclick = (e) => { const c = chars[+el.dataset.i]; if (e.target.closest('[data-more]')) return cardMenu(c); openChar(c); });
     dc.querySelector('.add').onclick = () => { show('create'); if (typeof crType === 'function') crType('char'); };
     dc.querySelector('.addg').onclick = () => openGroupSheet();
     dc.querySelector('.adda').onclick = () => openAdventureSheet();
@@ -201,7 +239,7 @@ function renderMsgs() {
     const mav = !isUser && (exprAvatar(mc, m.mood) || mc.avatar);
     const av = isUser ? `<div class="ini av">${esc(S.user[0] || 'U')}</div>` : (mav && !(isGroup() && !m.who) ? `<img class="av" src="${mav}">` : `<div class="ini av">${esc(isGroup() && !m.who ? '✦' : mc.name[0])}</div>`);
     return `<div class="m ${isUser ? 'user' : ''} ${i >= renderedCount ? 'new' : ''}">${av}<div><div class="who">${esc(nameOf(m))}</div>
-      ${m.away ? '<div class="awaytag">📱 while you were away</div>' : ''}<div class="bub ${m.streaming ? 'typing' : ''}" data-mi="${i}">${m.wait && !m.text ? `<span class="waiting">${esc(m.wait)}</span>` : fmt(m.text)}${m.media?.length ? `<div class="media">${mediaHtml(m.media, 0, i)}</div>` : ''}</div>
+      ${m.away ? '<div class="awaytag">📱 while you were away</div>' : ''}<div class="bub ${m.streaming ? 'typing' : ''}" data-mi="${i}">${m.wait && !m.text ? `<span class="waiting">${esc(m.wait)}</span>` : (m.role !== 'user' ? speakerHtml(m.text) : fmt(m.text))}${m.media?.length ? `<div class="media">${mediaHtml(m.media, 0, i)}</div>` : ''}</div>
       ${m.rpg?.length ? `<div class="rpgnotes">${m.rpg.map(esc).join(' · ')}</div>` : ''}
       ${m.streaming ? '' : `<div class="macts"><button data-edit="${i}" title="Edit">✏️</button><button data-delm="${i}" title="Delete">🗑</button>${!isUser && m.text && voiceOn() ? `<button class="speakbtn" data-speak="${i}" title="Read aloud">🔊</button>` : ''}${!isUser && i === msgs.length - 1 && i > 0 ? `<button data-cont="${i}" title="Keep writing this reply">➜</button><button data-regen="1" title="Another reply">⟳</button>` : ''}</div>`}</div></div>`;
   }).join('');
@@ -280,7 +318,8 @@ function groupBlock(me) {
   const g = cur.data;
   return `\n[Group scene]\n${S.user} is with ${members().map(c => c.name).join(', ')}.${g.scenario ? ' ' + g.scenario : ''}\nOthers present:\n` +
     others.map(c => `- ${c.name}: ${fill((c.data.personality || c.data.description || '').replace(/\s+/g, ' ')).slice(0, 350)}`).join('\n') +
-    `\nWrite ONLY ${me.name}'s next reply. Lines starting with another name were said by that person. ${me.name} reacts to everyone present, can agree or clash with the others, and may mention their reactions briefly, but never writes their dialogue or ${S.user}'s.`;
+    `\nIf someone else present says something, put it on its own line as Name: "words" (keep it short).` +
+    `\nWrite ONLY ${me.name}'s next reply. Lines starting with another name were said by that person. ${me.name} reacts to everyone present, can agree or clash with the others, and may mention their reactions or a brief line from them, but never writes ${S.user}'s words or actions.`;
 }
 function history(limitChars) {
   const out = []; let n = 0;
@@ -327,11 +366,37 @@ async function streamPass(target, messages, extra = {}) {
         const j = JSON.parse(p), c = j.choices?.[0];
         if (c?.finish_reason) finish = c.finish_reason;
         const d = c?.delta?.content ?? c?.text ?? '';
-        if (d) { added += d; target.text += d; const b = bub(); if (b) { b.innerHTML = fmt(target.text); $('#msgs').scrollTop = 1e9; } }
+        if (d) { added += d; target.text += d; const b = bub(); if (b) { b.innerHTML = speakerHtml(target.text); $('#msgs').scrollTop = 1e9; } }
       } catch (e) {}
     }
   }
   return { finish, added };
+}
+// ---------- who says what: in adventures & group chats, "Name: line" becomes its own row with that character's face ----------
+function knownSpeakers() {
+  const map = new Map(), add = (name, card) => { if (!name) return; const n = name.trim(); map.set(n.toLowerCase(), { name: n, card }); const first = n.split(/\s+/)[0]; if (first.length > 2 && !map.has(first.toLowerCase())) map.set(first.toLowerCase(), { name: n, card }); };
+  if (isAdventure()) {
+    const w = typeof curWorld === 'function' ? curWorld() : null;
+    (w?.npcs || []).forEach(n => add(n.name, n.file ? chars.find(c => c.file === n.file) : chars.find(c => c.name === n.name)));
+    (R().party || []).forEach(p => add(p, chars.find(c => c.name.toLowerCase() === p.toLowerCase())));
+  } else if (isGroup()) members().forEach(c => add(c.name, c));
+  return map;
+}
+const SAY_RE = /^\s*\**\s*([A-Z][\w'’.\-]*(?:\s+[A-Z][\w'’.\-]*){0,3})\s*\**\s*:\s*(.+)$/;
+function speakerHtml(text) {
+  if (!cur || !(isAdventure() || isGroup())) return fmt(text);
+  const names = knownSpeakers(); if (!names.size) return fmt(text);
+  const out = []; let narr = [], last = null;
+  const flush = () => { if (narr.length) { out.push({ narr: narr.join('\n') }); narr = []; } };
+  for (const line of String(text || '').split('\n')) {
+    const m = line.match(SAY_RE), hit = m && names.get(m[1].toLowerCase());
+    if (hit) { flush(); if (last && last.who === hit.name) last.lines.push(m[2]); else { last = { who: hit.name, card: hit.card, lines: [m[2]] }; out.push(last); } }
+    else { if (line.trim() || narr.length) narr.push(line); if (line.trim()) last = null; }
+  }
+  flush();
+  if (!out.some(x => x.who)) return fmt(text);
+  return out.map(x => x.narr != null ? (x.narr.trim() ? `<div class="narr">${fmt(x.narr.trim())}</div>` : '')
+    : `<div class="say">${x.card?.avatar ? `<img src="${x.card.avatar}" data-zoom>` : `<div class="ini">${esc(x.who[0])}</div>`}<div><b>${esc(x.who)}</b><div class="sayb">${fmt(x.lines.join('\n'))}</div></div></div>`).join('');
 }
 // reasoning models may think out loud first: never show or keep that part
 const stripThink = (t) => String(t || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/gi, '').replace(/<think(?:ing)?>[\s\S]*$/i, '');
