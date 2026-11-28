@@ -487,7 +487,7 @@ async function wanWorkflow(imageUrl, o) {
   const r32 = (v) => Math.max(32, Math.round(v / 32) * 32);
   const scale = o.res / Math.min(bmp.width, bmp.height);
   const w = r32(bmp.width * scale), h = r32(bmp.height * scale);
-  const turbo = o.turbo && addonOk('turbo'), smooth = o.smooth && addonOk('rife');
+  const turbo = o.turbo && addonOk('turbo'), smooth = o.smooth && addonOk('rife'), fastDec = o.fastDecode !== false && addonOk('fastvae');
   const wf = {
     '1': { class_type: 'UNETLoader', inputs: { unet_name: 'wan2.2_ti2v_5B_fp16.safetensors', weight_dtype: 'default' } },
     '2': { class_type: 'CLIPLoader', inputs: { clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', type: 'wan', device: 'default' } },
@@ -505,7 +505,8 @@ async function wanWorkflow(imageUrl, o) {
     const L = `${id++}`, K = `${id++}`, D = `${id++}`;
     wf[L] = { class_type: 'Wan22ImageToVideoLatent', inputs: { vae: ['3', 0], width: w, height: h, length: o.frames, batch_size: 1, start_image: start } };
     wf[K] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), ...samp, denoise: 1, model: ['4', 0], positive: ['5', 0], negative: ['6', 0], latent_image: [L, 0] } };
-    wf[D] = { class_type: 'VAEDecode', inputs: { samples: [K, 0], vae: ['3', 0] } };
+    wf[D] = fastDec ? { class_type: 'NDFastVideoDecode', inputs: { samples: [K, 0], model_name: 'lighttaew2_2_v2.safetensors' } }
+      : { class_type: 'VAEDecode', inputs: { samples: [K, 0], vae: ['3', 0] } };
     if (!prevImages) prevImages = [D, 0];
     else {
       const T = `${id++}`, B = `${id++}`;
@@ -570,6 +571,7 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
         ${isVid ? `<label>Length <select id="gdLen"><option value="49:1">2 s</option><option value="73:1" selected>3 s</option><option value="121:1">5 s</option><option value="121:2">10 s</option><option value="121:3">15 s</option></select></label>
           <label>Quality <select id="gdRes"><option value="480" selected>480p · fast</option><option value="704">704p · slow</option></select></label>
           <label>Speed <select id="gdTurbo"><option value="1" ${addonOk('turbo') ? 'selected' : 'disabled'}>⚡ Turbo${addonOk('turbo') ? '' : ' (install in Settings)'}</option><option value="0" ${addonOk('turbo') ? '' : 'selected'}>Quality (slow)</option></select></label>
+          <label>Decode <select id="gdDec"><option value="fast" ${addonOk('fastvae') ? 'selected' : 'disabled'}>⚡ Fast (seconds)${addonOk('fastvae') ? '' : ' (install in Settings)'}</option><option value="best" ${addonOk('fastvae') ? '' : 'selected'}>Best quality (~3 min)</option></select></label>
           <label class="switch"><input type="checkbox" id="gdSmooth" ${addonOk('rife') ? 'checked' : 'disabled'}><span></span> Smooth 48 fps</label>`
         : `<label>Style <select id="gdStyle">${styleOptions(styleId)}</select></label>
           <label>Shape <select id="gdSize"><option value="832x1216">Portrait</option><option value="1216x832">Landscape</option><option value="1024x1024">Square</option></select></label>
@@ -593,7 +595,7 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
     $('#gdReset').onclick = () => { $('#gdNeg').value = isVid ? S.vidNeg : styleNeg(styleId); const p = $('#gdPos').value; if (!isVid && !p.startsWith(stylePos(styleId))) $('#gdPos').value = fullPos(p); };
     $('#gdGo').onclick = () => {
       const o = { pos: $('#gdPos').value.trim(), neg: $('#gdNeg').value.trim() };
-      if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number); o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.turbo = $('#gdTurbo').value === '1'; o.smooth = $('#gdSmooth').checked; }
+      if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number); o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.turbo = $('#gdTurbo').value === '1'; o.smooth = $('#gdSmooth').checked; o.fastDecode = $('#gdDec').value === 'fast'; }
       else {
         [o.w, o.h] = $('#gdSize').value.split('x').map(Number); o.count = +$('#gdCount').value; o.style = styleId;
         if ($('#gdFace')?.checked) o.face = who();
@@ -648,7 +650,7 @@ async function askMotion(btn) {
   if (o) animate(src, o, mi === 'g' ? null : +mi);
 }
 async function animate(src, o, msgIndex) {
-  if (typeof o === 'string') o = { pos: `${o}, ${S.vidPos}`, neg: S.vidNeg, frames: 73, res: 480, turbo: true, smooth: true };
+  if (typeof o === 'string') o = { pos: `${o}, ${S.vidPos}`, neg: S.vidNeg, frames: 73, res: 480, turbo: true, smooth: true, fastDecode: true };
   let holder;
   if (msgIndex !== null && cur) { holder = { role: 'char', who: isGroup() ? who().file : undefined, text: `*${who().name} sends you a video.*`, media: [{ kind: 'job', label: 'Preparing video…' }] }; msgs.push(holder); renderMsgs(); }
   else { gallery.unshift({ kind: 'job', label: 'Preparing video…', t: Date.now() }); renderGallery(); }

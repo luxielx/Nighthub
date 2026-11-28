@@ -115,6 +115,9 @@ const ADDONS = [
   { id: 'vision', name: 'Photo reader (Qwen2.5-VL 3B)', desc: 'Lets characters see photos you send them.', mb: 2780,
     files: [{ url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf', dest: () => path.join(chatModelDir(), 'vision', 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf') },
       { url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf', dest: () => path.join(chatModelDir(), 'vision', 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf') }] },
+  { id: 'fastvae', name: 'Fast video decode (LightTAE)', desc: 'Decodes videos in seconds instead of minutes, near-original quality.', mb: 46, restartComfy: true,
+    files: [{ url: 'https://raw.githubusercontent.com/madebyollin/taehv/main/taehv.py', dest: () => path.join(CFG.comfy.dir, 'custom_nodes', 'nightdeck_fastvae', 'taehv.py') },
+      { url: 'https://huggingface.co/lightx2v/Autoencoders/resolve/main/lighttaew2_2_v2.safetensors', dest: () => path.join(SM(), 'vae_approx', 'lighttaew2_2_v2.safetensors') }] },
   { id: 'upscale', name: 'Anime upscaler (Real-ESRGAN)', desc: 'Sharp 2× upscale for pictures.', mb: 18,
     files: [{ url: 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth', dest: () => path.join(SM(), 'upscale_models', 'RealESRGAN_x4plus_anime_6B.pth') }] },
   { id: 'face', name: 'Same face every time (IP-Adapter)', desc: 'Uses her avatar as a face reference for every picture.', mb: 3400, node: 'ComfyUI_IPAdapter_plus',
@@ -142,7 +145,7 @@ async function installAddon(a) {
       await download(f.url, dest, (p) => { d.progress = (i + p) / a.files.length; });
     }
     d.state = 'done'; d.progress = 1; d.phase = 'Ready'; log(`Add-on installed: ${a.name}`);
-    if (a.node) { d.phase = 'Restarting ComfyUI…'; await stop('comfy'); ensure('comfy', 'add-on installed').then(() => { d.phase = 'Ready'; }); }
+    if (a.node || a.restartComfy) { d.phase = 'Restarting ComfyUI…'; await stop('comfy'); ensure('comfy', 'add-on installed').then(() => { d.phase = 'Ready'; }); }
   } catch (e) { d.state = 'error'; d.error = e.message; log(`Add-on ${a.id} failed: ${e.message}`); }
 }
 
