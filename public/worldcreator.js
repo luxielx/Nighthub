@@ -102,6 +102,11 @@ function renderWorldEditor() {
         <label class="glabel">Starting region<select id="we_start">${(w.regions || []).map(r => `<option ${r.name === w.start?.region ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
         <label class="glabel">Opening hook<textarea id="we_hook" rows="3">${esc(w.start?.hook || '')}</textarea></label></div>
     </div>
+    <div class="panel"><h2>// CONFLICT <small>what is going wrong, and what happens if nobody acts</small></h2>
+      <label class="glabel">Central conflict<textarea id="we_conflict" rows="2">${esc(w.conflict || '')}</textarea></label>
+      <label class="glabel">Threat clock <small class="hint">advances every 4 days of travel; the GM knows the current stage</small></label>
+      ${[0, 1, 2].map(k => `<input data-ck="${k}" value="${esc((w.clock || [])[k] || '')}" placeholder="${['Soon…', 'Later…', 'The catastrophe…'][k]}" style="margin-top:4px">`).join('')}
+      <label class="glabel" style="margin-top:8px">Naming style<input id="we_naming" value="${esc(w.naming || '')}" placeholder="e.g. Japanese-sounding, clan names first"></label></div>
     <div class="panel"><h2>// MAP <small>drag pins to move · click a pin to edit it · roads connect regions for travel</small></h2>
       <div id="weMap">${mapHtml(w, { editable: true })}</div>
       <div class="row wrap"><button class="ghost sm" id="weMapArt">🎨 ${w.map ? 'Redo' : 'Paint'} map art</button><button class="ghost sm" id="weRoads">🛤 Auto roads</button><button class="ghost sm" id="weLayout">🔀 Re-arrange pins</button><span class="hint" id="weMapSt"></span></div></div>
@@ -113,21 +118,34 @@ function renderWorldEditor() {
           <select data-rf="faction" data-ri="${i}" title="Controlled by">${facOpts(r.faction)}</select>
           <label class="switch sm"><input type="checkbox" data-rf="shop" data-ri="${i}" ${r.shop ? 'checked' : ''}><span></span>🛒 Shop</label></div>
         <textarea data-rf="desc" data-ri="${i}" rows="2" style="margin-top:6px">${esc(r.desc || '')}</textarea>
+        <div class="row wrap" style="margin-top:6px"><input data-rf="landmark" data-ri="${i}" value="${esc(r.landmark || '')}" placeholder="🏛 landmark" style="flex:1;min-width:140px"><input data-rf="rumor" data-ri="${i}" value="${esc(r.rumor || '')}" placeholder="👂 rumor (quest hook)" style="flex:1;min-width:140px"></div>
+        <input data-rf="secret" data-ri="${i}" value="${esc(r.secret || '')}" placeholder="🔒 secret (GM only)" style="margin-top:6px">
         <input data-rf="links" data-ri="${i}" value="${esc((r.links || []).join(', '))}" placeholder="roads to (comma separated)" style="margin-top:6px"></div>
         <div class="sr"><button class="ghost sm" data-rx="${i}">✕</button></div></div>`).join('')}</div>
       <button class="ghost sm" id="weAddReg">＋ Add region</button></div>
     <div class="wed-grid">
       <div class="panel"><h2>// FACTIONS</h2><div class="stylelist">${(w.factions || []).map((f, i) => `<div class="stylerow"><div style="flex:1">
         <input data-ff="name" data-fi="${i}" value="${esc(f.name)}"><textarea data-ff="desc" data-fi="${i}" rows="2" style="margin-top:6px" placeholder="goal and methods">${esc(f.desc || '')}</textarea>
-        <input data-ff="leader" data-fi="${i}" value="${esc(f.leader || '')}" placeholder="leader" style="margin-top:6px"></div><div class="sr"><button class="ghost sm" data-fx="${i}">✕</button></div></div>`).join('')}</div>
+        <input data-ff="leader" data-fi="${i}" value="${esc(f.leader || '')}" placeholder="leader" style="margin-top:6px">
+        <input data-ff="wants_player" data-fi="${i}" value="${esc(f.wants_player || '')}" placeholder="🤝 what they ask of outsiders" style="margin-top:6px">
+        <input data-ff="rival" data-fi="${i}" value="${esc(f.rival || '')}" placeholder="⚔ rival" style="margin-top:6px">
+        <input data-ff="secret" data-fi="${i}" value="${esc(f.secret || '')}" placeholder="🔒 secret (GM only)" style="margin-top:6px"></div><div class="sr"><button class="ghost sm" data-fx="${i}">✕</button></div></div>`).join('')}</div>
         <button class="ghost sm" id="weAddFac">＋ Add faction</button></div>
       <div class="panel"><h2>// PEOPLE <small>more appear during play</small></h2><div class="stylelist">${(w.npcs || []).map((n, i) => { const c = npcCard(n);
         return `<div class="stylerow"><div class="npcrow" style="flex:1">${c?.avatar ? `<img src="${c.avatar}" data-zoom>` : `<div class="ini">${esc((n.name || '?')[0])}</div>`}<div style="flex:1">
           <input data-nf="name" data-ni="${i}" value="${esc(n.name)}" placeholder="name"> <input data-nf="role" data-ni="${i}" value="${esc(n.role || '')}" placeholder="role" style="margin-top:4px">
-          <input data-nf="look" data-ni="${i}" value="${esc(n.look || '')}" placeholder="look" style="margin-top:4px"><small class="hint" id="wnst${i}"></small></div></div>
+          <input data-nf="look" data-ni="${i}" value="${esc(n.look || '')}" placeholder="look" style="margin-top:4px">
+          <input data-nf="want" data-ni="${i}" value="${esc(n.want || '')}" placeholder="🎯 wants" style="margin-top:4px"><input data-nf="secret" data-ni="${i}" value="${esc(n.secret || '')}" placeholder="🔒 secret (GM only)" style="margin-top:4px"><small class="hint" id="wnst${i}"></small></div></div>
           <div class="sr">${n.sketch === false ? '<span class="pill ok">full</span>' : `<button class="ghost sm" data-nfull="${i}">✨ Full character</button>`}<button class="ghost sm" data-nx="${i}">✕</button></div></div>`; }).join('')}</div>
         <div class="row wrap"><button class="ghost sm" id="weAddNpc">＋ Add person</button><button class="ghost sm" id="weMoreNpc">✨ Suggest 3 more</button></div></div>
     </div>
+    <div class="panel"><h2>// LOREBOOK <small>${(w.lorebook || []).length} entries · the GM only reads an entry when its keywords come up in the chat</small></h2>
+      <div class="stylelist">${(w.lorebook || []).map((e, i) => `<div class="stylerow"><div style="flex:1">
+        <div class="row wrap"><select data-lf="kind" data-li="${i}">${LORE_KINDS.map(k => `<option ${k === e.kind ? 'selected' : ''}>${k}</option>`).join('')}</select>
+          <input data-lf="title" data-li="${i}" value="${esc(e.title || '')}" placeholder="title" style="flex:1;min-width:140px">
+          <input data-lf="keys" data-li="${i}" value="${esc((e.keys || []).join(', '))}" placeholder="trigger words, comma separated" style="flex:1;min-width:160px"></div>
+        <textarea data-lf="text" data-li="${i}" rows="2" style="margin-top:6px">${esc(e.text || '')}</textarea></div><div class="sr"><button class="ghost sm" data-lx="${i}">✕</button></div></div>`).join('')}</div>
+      <div class="row wrap"><button class="ghost sm" id="weAddLore">＋ Add entry</button><button class="ghost sm" id="weMoreLore">✨ Suggest 4 more</button></div></div>
     <div class="row end" style="margin:10px 0 40px">${w.id ? '<button class="ghost" id="wePlay">▶ Start an adventure here</button>' : ''}<button class="primary" id="weSave2">💾 Save world</button></div>
   </div>`;
   bindWorldEditor();
@@ -141,6 +159,10 @@ function readWorldEditor() {
     r[f] = f === 'shop' ? x.checked : f === 'danger' ? +x.value : f === 'links' ? x.value.split(',').map(s => s.trim()).filter(Boolean) : x.value.trim(); });
   document.querySelectorAll('[data-ff]').forEach(x => { const f = w.factions[+x.dataset.fi]; if (f) f[x.dataset.ff] = x.value.trim(); });
   document.querySelectorAll('[data-nf]').forEach(x => { const n = w.npcs[+x.dataset.ni]; if (n) n[x.dataset.nf] = x.value.trim(); });
+  if ($('#we_conflict')) { w.conflict = v('we_conflict'); w.naming = v('we_naming'); w.clock = [...document.querySelectorAll('[data-ck]')].map(x => x.value.trim()).filter(Boolean); }
+  w.lorebook ||= [];
+  document.querySelectorAll('[data-lf]').forEach(x => { const e = w.lorebook[+x.dataset.li]; if (!e) return; const f = x.dataset.lf;
+    e[f] = f === 'keys' ? x.value.split(',').map(k => k.trim().toLowerCase()).filter(Boolean) : x.value.trim(); });
 }
 function bindWorldEditor() {
   const w = WE.w, re = () => { readWorldEditor(); renderWorldEditor(); };
@@ -149,10 +171,10 @@ function bindWorldEditor() {
   $('#weNew').onclick = () => openWorldEditor(null, false);
   document.querySelectorAll('[data-wg]').forEach(b => b.onclick = () => { w.genre = b.dataset.wg; document.querySelectorAll('[data-wg]').forEach(x => x.classList.toggle('on', x === b)); });
   $('#weGen').onclick = async () => {
-    readWorldEditor(); const b = $('#weGen'); b.disabled = true; st('Dreaming up a world… (~20 s)');
+    readWorldEditor(); const b = $('#weGen'); b.disabled = true; st('Dreaming up a world… (~1 min, 5 steps)');
     const keep = !$('#weIdea').value.trim() && w.name && w.lore ? { name: w.name, tagline: w.tagline, tone: w.tone, lore: w.lore } : null;   // fill in the rest, keep your basics
     try { const g = await aiWorld($('#weIdea').value.trim(), w.genre, st, keep);
-      Object.assign(w, { name: g.name || w.name, tagline: g.tagline || '', tone: g.tone || '', lore: g.lore || '', factions: (g.factions || []).map(f => ({ name: f.name, desc: f.desc, leader: f.leader || '' })),
+      Object.assign(w, worldExtras(g), { name: g.name || w.name, tagline: g.tagline || '', tone: g.tone || '', lore: g.lore || '', factions: (g.factions || []).map(f => ({ ...f })),
         regions: g.regions.map(r => ({ ...r })), npcs: [...(w.npcs || []).filter(n => n.sketch === false), ...(g.npcs || []).map(n => ({ ...n, sketch: true }))] });
       w.rules = { ...w.rules, ...g.rules };
       w.start = { region: (g.regions.find(r => r.name === g.start?.region) || g.regions.find(r => (r.danger || 0) <= 1) || g.regions[0])?.name || '', hook: g.start?.hook || '' }; w.map = null;
@@ -163,11 +185,21 @@ function bindWorldEditor() {
   document.querySelectorAll('[data-rx]').forEach(b => b.onclick = () => { readWorldEditor(); const r = w.regions.splice(+b.dataset.rx, 1)[0]; w.regions.forEach(o => { o.links = (o.links || []).filter(n => n !== r.name); }); renderWorldEditor(); });
   $('#weAddFac').onclick = () => { readWorldEditor(); w.factions.push({ name: 'New faction', desc: '' }); renderWorldEditor(); };
   document.querySelectorAll('[data-fx]').forEach(b => b.onclick = () => { readWorldEditor(); w.factions.splice(+b.dataset.fx, 1); renderWorldEditor(); });
+  $('#weAddLore').onclick = () => { readWorldEditor(); w.lorebook.push({ title: '', kind: 'other', keys: [], text: '' }); renderWorldEditor(); };
+  document.querySelectorAll('[data-lx]').forEach(b => b.onclick = () => { readWorldEditor(); w.lorebook.splice(+b.dataset.lx, 1); renderWorldEditor(); });
+  $('#weMoreLore').onclick = async () => { readWorldEditor(); const b = $('#weMoreLore'); b.disabled = true; b.textContent = 'Thinking…';
+    try { const have = new Set(w.lorebook.map(e => e.kind)), want = LORE_KINDS.filter(k => k !== 'other' && !have.has(k)).concat(['creature', 'mystery', 'history']).slice(0, 4);
+      const j = await strictJSON('You write lorebook entries for an RPG world. All adults. One JSON object only. Never use double quotes inside strings. ' + CLICHE,
+        `World: ${w.name}. ${w.tagline}\nLore: ${w.lore.slice(0, 700)}\nConflict: ${w.conflict || '-'}\nRegions: ${w.regions.map(r => r.name).join(', ')}\nFactions: ${w.factions.map(f => f.name).join(', ')}\nExisting entries: ${w.lorebook.map(e => e.title).join(', ') || 'none'}\n\n` +
+        `Add 4 NEW entries, kinds: ${want.join(', ')}. {"lorebook":[{"title":"","kind":"${LORE_KINDS.join('|')}","keys":["2-4 trigger words"],"text":"2-3 concrete sentences"}]}`, 900, 0.9, j => Array.isArray(j.lorebook) && j.lorebook.length);
+      j.lorebook.filter(e => e?.title && e?.text).slice(0, 4).forEach(e => w.lorebook.push({ title: e.title, kind: LORE_KINDS.includes(e.kind) ? e.kind : 'other', keys: (Array.isArray(e.keys) ? e.keys : []).map(k => String(k).toLowerCase().trim()).filter(Boolean), text: e.text })); }
+    catch (e) { toast(e.message); }
+    renderWorldEditor(); };
   $('#weAddNpc').onclick = () => { readWorldEditor(); w.npcs.push({ name: '', role: '', look: '', sketch: true }); renderWorldEditor(); };
   document.querySelectorAll('[data-nx]').forEach(b => b.onclick = () => { readWorldEditor(); w.npcs.splice(+b.dataset.nx, 1); renderWorldEditor(); });
   $('#weMoreNpc').onclick = async () => { readWorldEditor(); const b = $('#weMoreNpc'); b.disabled = true; b.textContent = 'Thinking…';
-    try { const j = await jsonLLM('You add memorable people to an RPG world. All adults. One JSON object only.', `World: ${w.name}. ${w.tagline}\nLore: ${w.lore.slice(0, 600)}\nRegions: ${w.regions.map(r => r.name).join(', ')}\nFactions: ${w.factions.map(f => f.name).join(', ')}\nExisting people: ${w.npcs.map(n => n.name).join(', ')}\n\nAdd 3 NEW distinct people (mixed genders, at least one woman) tied to the regions and factions. {"npcs":[{"name":"","role":"","look":"5-10 words","personality":"5-10 words"}]}`, 400, 0.9);
-      (j.npcs || []).slice(0, 3).forEach(n => w.npcs.push({ ...n, sketch: true })); } catch (e) { toast(e.message); }
+    try { const j = await jsonLLM('You add memorable people to an RPG world. All adults. One JSON object only.', `World: ${w.name}. ${w.tagline}\nLore: ${w.lore.slice(0, 600)}\nRegions: ${w.regions.map(r => r.name).join(', ')}\nFactions: ${w.factions.map(f => f.name).join(', ')}\nExisting people: ${w.npcs.map(n => n.name).join(', ')}\n\nAdd 3 NEW distinct people (mixed genders, at least one woman) tied to the regions and factions. ${w.naming ? 'Naming style: ' + w.naming + '. ' : ''}${CLICHE} {"npcs":[{"name":"","role":"","look":"8-14 words","personality":"8-14 words incl. a flaw","want":"","secret":"","faction":"a faction or none"}]}`, 700, 0.9);
+      (j.npcs || []).filter(n => n?.name && !isMinor(n)).slice(0, 3).forEach(n => w.npcs.push({ ...n, sketch: true })); } catch (e) { toast(e.message); }
     renderWorldEditor(); };
   document.querySelectorAll('[data-nfull]').forEach(b => b.onclick = async () => { readWorldEditor(); if (!w.id) { await putWorld(w); } const i = +b.dataset.nfull; b.disabled = true;
     try { await makeFullCharacter(w, w.npcs[i], true, (t) => { const s = $('#wnst' + i); if (s) s.textContent = t; }); renderWorldEditor(); } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; } });
@@ -231,8 +263,12 @@ async function travel(to) {
   const w = curWorld(), h = R(), from = hereRegion(); if (!from || busy || h.enemy) return toast(h.enemy ? 'You cannot leave in the middle of a fight' : 'Busy');
   const days = travelDays(from, to), danger = Math.max(from.danger || 0, to.danger || 0) + (+w.rules?.danger || 0) / 2;
   let encounter = null;
+  const ck0 = Math.floor((h.clockTicks || 0) / 4); h.clockTicks = (h.clockTicks || 0) + days;
+  const clock = w.clock || [], ck1 = Math.floor(h.clockTicks / 4);
+  if (clock.length && ck1 > ck0 && ck0 < clock.length - 1) toast('⏳ While you travel, the world moves: ' + clock[Math.min(clock.length - 1, ck1)], 6000);
   for (let d0 = 0; d0 < days && !encounter; d0++) if (Math.random() < 0.08 + danger * 0.08 + DF().dc * 0.02) {
-    const pool = BESTIARY[to.kind] || BESTIARY[from.kind] || ['Bandits']; const L = h.lvl, dg = to.danger || 1;
+    const own = (w.lorebook || []).filter(e => e.kind === 'creature').map(e => e.title), base = BESTIARY[to.kind] || BESTIARY[from.kind] || ['Bandits'];
+    const pool = own.length && Math.random() < 0.5 ? own : base; const L = h.lvl, dg = to.danger || 1;
     encounter = { n: pool[Math.floor(Math.random() * pool.length)], hp: Math.round((8 + L * 4 + dg * 2) * DF().foe), atk: Math.round((2 + Math.floor(L / 2) + Math.floor(dg / 2)) * Math.sqrt(DF().foe)), def: 10 + Math.floor(L / 2) + Math.floor(dg / 2) + Math.round(DF().dc / 2) };
     encounter.max = encounter.hp; encounter.day = d0 + 1;
   }
