@@ -433,3 +433,35 @@ small.err{color:#ff7a8a;max-width:220px;text-align:right}
 #view-system,#view-studio{overflow-y:auto;overscroll-behavior:contain}
 #view-system>.sys,#view-studio>.studio{flex:none;align-content:start}
 #view-system>.sys{padding-bottom:60px}
+
+/* v14 world creator, map, deck worlds */
+.crtype{display:flex;gap:6px;padding:14px 28px 0;flex:none}
+.crtype button{padding:8px 16px;border-radius:99px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);font:inherit;cursor:pointer}
+.crtype button.on{border-color:transparent;background:linear-gradient(90deg,rgba(255,62,165,.4),rgba(139,92,255,.4))}
+#view-create .create{height:auto;flex:1;min-height:0}
+.create[hidden]{display:none!important}
+.wed{flex:1;overflow-y:auto;min-height:0}
+.wed-in{padding:16px 28px;display:flex;flex-direction:column;gap:16px;max-width:1200px}
+.wed-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+.wed textarea,.wed input,.wed select{width:100%}
+.wed .row input,.wed .row select{width:auto}
+.wcover{width:100%;border-radius:14px;margin-top:8px;cursor:zoom-in}
+.wmap{position:relative;width:100%;aspect-ratio:16/11;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#16131f center/cover no-repeat;background-color:#1a1626}
+.wmap svg{position:absolute;inset:0;width:100%;height:100%}
+.wmap .road{stroke:#ffe7b0;stroke-width:.5;stroke-dasharray:1.4 1;opacity:.85;vector-effect:non-scaling-stroke}
+.wmap .wmap-empty{position:absolute;inset:auto 0 10px;text-align:center;color:var(--dim);font-size:12px}
+.pin{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:1px;background:none;border:0;cursor:pointer;color:#fff;font:inherit;padding:0}
+.pin i{font-style:normal;font-size:18px;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:rgba(12,10,20,.78);border:2px solid #ffd27a;box-shadow:0 2px 10px rgba(0,0,0,.6)}
+.pin b{font-size:11px;padding:1px 6px;border-radius:6px;background:rgba(12,10,20,.75);white-space:nowrap;text-shadow:0 1px 2px #000}
+.pin.d3 i{border-color:#ff9b3e}.pin.d4 i{border-color:#ff3e3e}.pin.d0 i{border-color:#6ee7a8}
+.pin.here i{border-color:#ff3ea5;box-shadow:0 0 0 4px rgba(255,62,165,.35),0 0 18px #ff3ea5}
+.pin.reach i{animation:pinglow 1.6s infinite}
+@keyframes pinglow{0%,100%{box-shadow:0 0 0 0 rgba(110,231,168,.6)}50%{box-shadow:0 0 0 7px rgba(110,231,168,0)}}
+.wmap.edit .pin{cursor:grab}
+.wreg.on{border-color:#ff3ea5}
+.switch.sm{font-size:12px}
+.deckh{margin-top:6px}
+.wcard img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:12px}
+@media (max-width:820px){ .crtype{padding:calc(8px + env(safe-area-inset-top)) 12px 0} .wed-in{padding:12px} .pin b{font-size:9px} .pin i{width:26px;height:26px;font-size:14px} }
+.dchar.wcard{width:210px}.dchar.wcard img,.dchar.wcard .ini{width:210px;height:130px;object-position:center}
+@media (max-width:820px){ .dchar.wcard{width:170px}.dchar.wcard img,.dchar.wcard .ini{width:170px;height:106px} }

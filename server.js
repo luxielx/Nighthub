@@ -880,7 +880,7 @@ const server = http.createServer(async (r, res) => {
     if (p === '/api/worlds' || p.startsWith('/api/worlds/')) {   // RPG worlds (lore, regions, factions, people)
       const dir = path.join(ROOT, 'data', 'worlds'); fs.mkdirSync(dir, { recursive: true });
       const id = safe(p.slice(12)).replace(/\.json$/, '');
-      if (!id && r.method === 'GET') return json(res, 200, fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => { try { const w = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); return { id: w.id, name: w.name, tagline: w.tagline, npcs: (w.npcs || []).length, updated: w.updated }; } catch (e) { return null; } }).filter(Boolean).sort((a, b) => (b.updated || 0) - (a.updated || 0)));
+      if (!id && r.method === 'GET') return json(res, 200, fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => { try { const w = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); return { id: w.id, name: w.name, tagline: w.tagline, genre: w.genre, cover: w.cover || null, npcs: (w.npcs || []).length, regions: (w.regions || []).length, updated: w.updated }; } catch (e) { return null; } }).filter(Boolean).sort((a, b) => (b.updated || 0) - (a.updated || 0)));
       const f = path.join(dir, id + '.json');
       if (r.method === 'GET') return fs.existsSync(f) ? serveFile(res, f) : json(res, 404, { error: 'no such world' });
       if (r.method === 'PUT') { const b = JSON.parse(await readBody(r)); b.id = id; b.updated = Date.now(); fs.writeFileSync(f, JSON.stringify(b)); return json(res, 200, { ok: true, id }); }

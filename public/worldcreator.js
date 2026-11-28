@@ -1,0 +1,255 @@
+// NIGHTDECK World creator (full page in Create), world map, travel & shops for the RPG.
+
+const REGION_KINDS = ['city', 'town', 'village', 'castle', 'forest', 'mountains', 'wilderness', 'ruins', 'dungeon', 'coast', 'sea', 'swamp', 'desert', 'tundra', 'underground', 'sky'];
+const KIND_ICON = { city: '🏙', town: '🏘', village: '🛖', castle: '🏰', forest: '🌲', mountains: '⛰', wilderness: '🌾', ruins: '🏛', dungeon: '🕳', coast: '⚓', sea: '🌊', swamp: '🐸', desert: '🏜', tundra: '❄', underground: '⛏', sky: '☁' };
+const DANGER = ['Safe', 'Low', 'Medium', 'High', 'Deadly'];
+const BESTIARY = {
+  city: ['Cutpurse gang', 'Hired thugs', 'Corrupt watchmen'], town: ['Drunken brawlers', 'Bandit lookouts'], village: ['Feral dogs', 'Desperate raiders'], castle: ['Castle guards', 'Knight errant'],
+  forest: ['Dire wolves', 'Forest bandits', 'Giant spider'], mountains: ['Mountain troll', 'Rock wyrm', 'Hill raiders'], wilderness: ['Highwaymen', 'Wild boar'], ruins: ['Restless skeletons', 'Grave robbers', 'Cultists'],
+  dungeon: ['Ghoul', 'Skeleton knight', 'Shadow stalker'], coast: ['Smugglers', 'Drowned dead'], sea: ['Pirates', 'Sea serpent'], swamp: ['Bog lurker', 'Swamp hag'], desert: ['Sand raiders', 'Giant scorpion'],
+  tundra: ['Frost wolves', 'Ice wraith'], underground: ['Tunnel crawler', 'Deep dwellers'], sky: ['Harpies', 'Storm elemental'],
+};
+const WE = { w: null, sel: null };
+
+// ---------- layout helpers ----------
+function autoLayout(w, force = false) {
+  const rs = w.regions || []; const n = rs.length;
+  rs.forEach((r, i) => {
+    r.kind ||= guessKind(r.name, true) || guessKind(r.desc || ''); r.danger ??= Math.min(4, Math.max(0, Math.round(i * 4 / Math.max(1, n - 1)) - (i === 0 ? 0 : 0)));
+    if (force || r.x == null) { const a = (i / n) * Math.PI * 2 + 0.6, rad = i === 0 ? 0 : 26 + (i % 2) * 12; r.x = Math.round(50 + Math.cos(a) * rad * (i === 0 ? 0 : 1)); r.y = Math.round(50 + Math.sin(a) * rad * 0.8 * (i === 0 ? 0 : 1)); }
+    if (r.shop === undefined) r.shop = ['city', 'town', 'village', 'castle', 'coast'].includes(r.kind);
+  });
+  if (force || !rs.some(r => r.links?.length)) autoRoads(w);
+}
+function guessKind(t, strict = false) {
+  t = String(t || '').toLowerCase();
+  const k = /(port|harbo|dock|wharf|pier)/.test(t) ? 'coast' : /(wood|grove|forest|thicket)/.test(t) ? 'forest' : /(peak|mount|crag|cliff|pass)/.test(t) ? 'mountains' : /(crypt|tomb|catacomb|cave|depths|dungeon)/.test(t) ? 'dungeon'
+    : /(ruin|temple|shrine)/.test(t) ? 'ruins' : /(swamp|marsh|bog|fen)/.test(t) ? 'swamp' : /(market|quarter|district|capital|warrens|slum|city)/.test(t) ? 'city' : REGION_KINDS.find(x => t.includes(x));
+  return k || (strict ? null : 'wilderness');
+}
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function autoRoads(w) {
+  const rs = w.regions || []; rs.forEach(r => { r.links = []; });
+  rs.forEach(r => { [...rs].filter(o => o !== r).sort((a, b) => dist(r, a) - dist(r, b)).slice(0, 2).forEach(o => { if (!r.links.includes(o.name)) r.links.push(o.name); if (!o.links.includes(r.name)) o.links.push(r.name); }); });
+}
+const regionOf = (w, name) => (w?.regions || []).find(r => r.name.toLowerCase() === String(name || '').toLowerCase());
+const travelDays = (a, b) => Math.max(1, Math.round(dist(a, b) / 16));
+
+// ---------- map component ----------
+function mapHtml(w, { here = null, editable = false } = {}) {
+  const rs = w.regions || [];
+  const lines = []; const seen = new Set();
+  rs.forEach(r => (r.links || []).forEach(n => { const o = regionOf(w, n); if (!o) return; const k = [r.name, o.name].sort().join('|'); if (seen.has(k)) return; seen.add(k);
+    lines.push(`<line x1="${r.x}" y1="${r.y}" x2="${o.x}" y2="${o.y}" class="road"/>`); }));
+  const hereR = regionOf(w, here);
+  return `<div class="wmap ${editable ? 'edit' : ''}" style="${w.map ? `background-image:url('${w.map}')` : ''}">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines.join('')}</svg>
+    ${rs.map((r, i) => { const reach = hereR && (hereR.links || []).some(n => n.toLowerCase() === r.name.toLowerCase());
+      return `<button class="pin ${hereR === r ? 'here' : ''} ${reach ? 'reach' : ''} d${r.danger || 0}" data-pin="${i}" style="left:${r.x}%;top:${r.y}%" title="${esc(r.name)}"><i>${KIND_ICON[r.kind] || '📍'}</i><b>${esc(r.name)}</b></button>`; }).join('')}
+    ${!w.map ? '<div class="wmap-empty">No map art yet</div>' : ''}</div>`;
+}
+function bindMapDrag(box, w, onChange) {
+  box.querySelectorAll('.pin').forEach(p => {
+    p.onpointerdown = (e) => { e.preventDefault(); p.setPointerCapture(e.pointerId); const rect = box.querySelector('.wmap').getBoundingClientRect(); let moved = false;
+      p.onpointermove = (ev) => { moved = true; const r = w.regions[+p.dataset.pin]; r.x = Math.max(2, Math.min(98, Math.round((ev.clientX - rect.left) / rect.width * 100))); r.y = Math.max(3, Math.min(97, Math.round((ev.clientY - rect.top) / rect.height * 100))); p.style.left = r.x + '%'; p.style.top = r.y + '%'; };
+      p.onpointerup = () => { p.onpointermove = null; if (moved) onChange(true); else onChange(false, +p.dataset.pin); }; };
+  });
+}
+
+// ---------- full-page World editor ----------
+function crType(t) {
+  document.querySelectorAll('[data-ct]').forEach(b => b.classList.toggle('on', b.dataset.ct === t));
+  $('#view-create .create').hidden = t !== 'char'; $('#worldEd').hidden = t !== 'world';
+  if (t === 'world' && !WE.w) openWorldEditor(null, false);
+}
+async function openWorldEditor(id = null, go = true) {
+  if (go) { show('create'); }
+  document.querySelectorAll('[data-ct]').forEach(b => b.classList.toggle('on', b.dataset.ct === 'world'));
+  $('#view-create .create').hidden = true; $('#worldEd').hidden = false;
+  await listWorlds();
+  WE.w = id ? JSON.parse(JSON.stringify(await getWorld(id))) : { name: '', tagline: '', genre: '', tone: '', lore: '', rules: { currency: 'gold', magic: '', tech: '', danger: 2, diff: 'normal' }, regions: [], factions: [], npcs: [], start: { region: '', hook: '' } };
+  WE.w.rules ||= { currency: 'gold', magic: '', tech: '', danger: 2, diff: 'normal' }; WE.sel = null;
+  if (WE.w.regions?.length) autoLayout(WE.w);
+  renderWorldEditor();
+}
+openWorldBuilder = (id) => openWorldEditor(id);   // the old pop-up builder now opens the full editor
+
+function renderWorldEditor() {
+  const w = WE.w, el = $('#worldEd'), R0 = w.rules;
+  const facOpts = (sel) => `<option value="">—</option>` + (w.factions || []).map(f => `<option ${f.name === sel ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
+  el.innerHTML = `<div class="wed-in">
+    <div class="chead"><h1>${w.id ? 'Editing ' + esc(w.name) : 'New world'}</h1><div class="grow"></div>
+      <select id="weLoad" class="vsel"><option value="">Open a world…</option>${WORLDS.map(x => `<option value="${x.id}" ${x.id === w.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+      <button class="ghost" id="weNew">＋ Blank</button>${w.id ? '<button class="ghost" id="weDel" title="Move to trash">🗑</button>' : ''}<button class="primary" id="weSave">💾 Save world</button></div>
+    <div class="panel"><h2>// IDEA <small>let the AI draft everything, then make it yours</small></h2>
+      <div class="chips">${Object.keys(GENRES).map(g => `<button class="chip ${w.genre === g ? 'on' : ''}" data-wg="${esc(g)}">${esc(g)}</button>`).join('')}</div>
+      <textarea id="weIdea" rows="2" placeholder="e.g. A floating archipelago where storms carry magic, and I'm a disgraced sky-captain"></textarea>
+      <div class="row"><button class="primary" id="weGen">✨ ${w.regions.length ? 'Regenerate world' : 'Generate world'}</button><span class="hint" id="weSt"></span></div></div>
+    <div class="wed-grid">
+      <div class="panel"><h2>// BASICS</h2>
+        <label class="glabel">Name<input id="we_name" value="${esc(w.name)}"></label>
+        <label class="glabel">Tagline<input id="we_tagline" value="${esc(w.tagline || '')}"></label>
+        <label class="glabel">Tone<input id="we_tone" value="${esc(w.tone || '')}" placeholder="grim, witty, romantic…"></label>
+        <label class="glabel">Lore<textarea id="we_lore" rows="7">${esc(w.lore || '')}</textarea></label>
+        <div class="row"><button class="ghost sm" id="weCover">🎨 ${w.cover ? 'Redo' : 'Make'} cover art</button></div>
+        ${w.cover ? `<img class="wcover" src="${w.cover}" data-zoom>` : ''}</div>
+      <div class="panel"><h2>// RULES</h2>
+        <label class="glabel">Currency<input id="we_currency" value="${esc(R0.currency || 'gold')}"></label>
+        <label class="glabel">Magic<textarea id="we_magic" rows="2" placeholder="none / rare and feared / everyday spells…">${esc(R0.magic || '')}</textarea></label>
+        <label class="glabel">Technology<textarea id="we_tech" rows="2" placeholder="swords and sail / steam / cyberware…">${esc(R0.tech || '')}</textarea></label>
+        <label class="glabel">How dangerous<select id="we_danger">${DANGER.map((d, i) => `<option value="${i}" ${+R0.danger === i ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+        <label class="glabel">Default difficulty<select id="we_diff">${Object.entries(RPG_DIFF).map(([k, v]) => `<option value="${k}" ${R0.diff === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
+        <label class="glabel">Starting region<select id="we_start">${(w.regions || []).map(r => `<option ${r.name === w.start?.region ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+        <label class="glabel">Opening hook<textarea id="we_hook" rows="3">${esc(w.start?.hook || '')}</textarea></label></div>
+    </div>
+    <div class="panel"><h2>// MAP <small>drag pins to move · click a pin to edit it · roads connect regions for travel</small></h2>
+      <div id="weMap">${mapHtml(w, { editable: true })}</div>
+      <div class="row wrap"><button class="ghost sm" id="weMapArt">🎨 ${w.map ? 'Redo' : 'Paint'} map art</button><button class="ghost sm" id="weRoads">🛤 Auto roads</button><button class="ghost sm" id="weLayout">🔀 Re-arrange pins</button><span class="hint" id="weMapSt"></span></div></div>
+    <div class="panel"><h2>// REGIONS <small>${(w.regions || []).length}</small></h2><div class="stylelist">${(w.regions || []).map((r, i) => `
+      <div class="stylerow wreg ${WE.sel === i ? 'on' : ''}" id="wreg${i}"><div style="flex:1">
+        <div class="row wrap"><input data-rf="name" data-ri="${i}" value="${esc(r.name)}" style="flex:1;min-width:140px">
+          <select data-rf="kind" data-ri="${i}">${REGION_KINDS.map(k => `<option ${k === r.kind ? 'selected' : ''}>${k}</option>`).join('')}</select>
+          <select data-rf="danger" data-ri="${i}">${DANGER.map((d, k) => `<option value="${k}" ${+r.danger === k ? 'selected' : ''}>⚠ ${d}</option>`).join('')}</select>
+          <select data-rf="faction" data-ri="${i}" title="Controlled by">${facOpts(r.faction)}</select>
+          <label class="switch sm"><input type="checkbox" data-rf="shop" data-ri="${i}" ${r.shop ? 'checked' : ''}><span></span>🛒 Shop</label></div>
+        <textarea data-rf="desc" data-ri="${i}" rows="2" style="margin-top:6px">${esc(r.desc || '')}</textarea>
+        <input data-rf="links" data-ri="${i}" value="${esc((r.links || []).join(', '))}" placeholder="roads to (comma separated)" style="margin-top:6px"></div>
+        <div class="sr"><button class="ghost sm" data-rx="${i}">✕</button></div></div>`).join('')}</div>
+      <button class="ghost sm" id="weAddReg">＋ Add region</button></div>
+    <div class="wed-grid">
+      <div class="panel"><h2>// FACTIONS</h2><div class="stylelist">${(w.factions || []).map((f, i) => `<div class="stylerow"><div style="flex:1">
+        <input data-ff="name" data-fi="${i}" value="${esc(f.name)}"><textarea data-ff="desc" data-fi="${i}" rows="2" style="margin-top:6px" placeholder="goal and methods">${esc(f.desc || '')}</textarea>
+        <input data-ff="leader" data-fi="${i}" value="${esc(f.leader || '')}" placeholder="leader" style="margin-top:6px"></div><div class="sr"><button class="ghost sm" data-fx="${i}">✕</button></div></div>`).join('')}</div>
+        <button class="ghost sm" id="weAddFac">＋ Add faction</button></div>
+      <div class="panel"><h2>// PEOPLE <small>more appear during play</small></h2><div class="stylelist">${(w.npcs || []).map((n, i) => { const c = npcCard(n);
+        return `<div class="stylerow"><div class="npcrow" style="flex:1">${c?.avatar ? `<img src="${c.avatar}" data-zoom>` : `<div class="ini">${esc((n.name || '?')[0])}</div>`}<div style="flex:1">
+          <input data-nf="name" data-ni="${i}" value="${esc(n.name)}" placeholder="name"> <input data-nf="role" data-ni="${i}" value="${esc(n.role || '')}" placeholder="role" style="margin-top:4px">
+          <input data-nf="look" data-ni="${i}" value="${esc(n.look || '')}" placeholder="look" style="margin-top:4px"><small class="hint" id="wnst${i}"></small></div></div>
+          <div class="sr">${n.sketch === false ? '<span class="pill ok">full</span>' : `<button class="ghost sm" data-nfull="${i}">✨ Full character</button>`}<button class="ghost sm" data-nx="${i}">✕</button></div></div>`; }).join('')}</div>
+        <div class="row wrap"><button class="ghost sm" id="weAddNpc">＋ Add person</button><button class="ghost sm" id="weMoreNpc">✨ Suggest 3 more</button></div></div>
+    </div>
+    <div class="row end" style="margin:10px 0 40px">${w.id ? '<button class="ghost" id="wePlay">▶ Start an adventure here</button>' : ''}<button class="primary" id="weSave2">💾 Save world</button></div>
+  </div>`;
+  bindWorldEditor();
+}
+function readWorldEditor() {
+  const w = WE.w, v = (id) => $('#' + id)?.value?.trim() ?? '';
+  Object.assign(w, { name: v('we_name'), tagline: v('we_tagline'), tone: v('we_tone'), lore: v('we_lore') });
+  Object.assign(w.rules, { currency: v('we_currency') || 'gold', magic: v('we_magic'), tech: v('we_tech'), danger: +v('we_danger'), diff: v('we_diff') || 'normal' });
+  w.start = { ...(w.start || {}), region: v('we_start'), hook: v('we_hook'), place: v('we_start') };
+  document.querySelectorAll('[data-rf]').forEach(x => { const r = w.regions[+x.dataset.ri]; if (!r) return; const f = x.dataset.rf;
+    r[f] = f === 'shop' ? x.checked : f === 'danger' ? +x.value : f === 'links' ? x.value.split(',').map(s => s.trim()).filter(Boolean) : x.value.trim(); });
+  document.querySelectorAll('[data-ff]').forEach(x => { const f = w.factions[+x.dataset.fi]; if (f) f[x.dataset.ff] = x.value.trim(); });
+  document.querySelectorAll('[data-nf]').forEach(x => { const n = w.npcs[+x.dataset.ni]; if (n) n[x.dataset.nf] = x.value.trim(); });
+}
+function bindWorldEditor() {
+  const w = WE.w, re = () => { readWorldEditor(); renderWorldEditor(); };
+  const st = (t) => { const e = $('#weSt'); if (e) e.textContent = t; };
+  $('#weLoad').onchange = () => $('#weLoad').value && openWorldEditor($('#weLoad').value, false);
+  $('#weNew').onclick = () => openWorldEditor(null, false);
+  document.querySelectorAll('[data-wg]').forEach(b => b.onclick = () => { w.genre = b.dataset.wg; document.querySelectorAll('[data-wg]').forEach(x => x.classList.toggle('on', x === b)); });
+  $('#weGen').onclick = async () => {
+    readWorldEditor(); const b = $('#weGen'); b.disabled = true; st('Dreaming up a world… (~20 s)');
+    try { const g = await aiWorld($('#weIdea').value.trim(), w.genre);
+      Object.assign(w, { name: g.name || w.name, tagline: g.tagline || '', tone: g.tone || '', lore: g.lore || '', factions: (g.factions || []).map(f => ({ name: f.name, desc: f.desc })),
+        regions: (g.regions || []).map(r => ({ name: r.name, desc: r.desc })), npcs: [...(w.npcs || []).filter(n => n.sketch === false), ...(g.npcs || []).map(n => ({ ...n, sketch: true }))] });
+      w.start = { region: g.regions?.[0]?.name || '', hook: g.start?.hook || '' }; w.map = null;
+      autoLayout(w, true); renderWorldEditor(); st('Edit anything, then save. Paint the map art when the regions look right.'); }
+    catch (e) { st('⚠️ ' + e.message); b.disabled = false; }
+  };
+  $('#weAddReg').onclick = () => { readWorldEditor(); w.regions.push({ name: 'New region', kind: 'wilderness', danger: 1, desc: '', x: 50, y: 50, links: [], shop: false }); renderWorldEditor(); };
+  document.querySelectorAll('[data-rx]').forEach(b => b.onclick = () => { readWorldEditor(); const r = w.regions.splice(+b.dataset.rx, 1)[0]; w.regions.forEach(o => { o.links = (o.links || []).filter(n => n !== r.name); }); renderWorldEditor(); });
+  $('#weAddFac').onclick = () => { readWorldEditor(); w.factions.push({ name: 'New faction', desc: '' }); renderWorldEditor(); };
+  document.querySelectorAll('[data-fx]').forEach(b => b.onclick = () => { readWorldEditor(); w.factions.splice(+b.dataset.fx, 1); renderWorldEditor(); });
+  $('#weAddNpc').onclick = () => { readWorldEditor(); w.npcs.push({ name: '', role: '', look: '', sketch: true }); renderWorldEditor(); };
+  document.querySelectorAll('[data-nx]').forEach(b => b.onclick = () => { readWorldEditor(); w.npcs.splice(+b.dataset.nx, 1); renderWorldEditor(); });
+  $('#weMoreNpc').onclick = async () => { readWorldEditor(); const b = $('#weMoreNpc'); b.disabled = true; b.textContent = 'Thinking…';
+    try { const j = await jsonLLM('You add memorable people to an RPG world. All adults. One JSON object only.', `World: ${w.name}. ${w.tagline}\nLore: ${w.lore.slice(0, 600)}\nRegions: ${w.regions.map(r => r.name).join(', ')}\nFactions: ${w.factions.map(f => f.name).join(', ')}\nExisting people: ${w.npcs.map(n => n.name).join(', ')}\n\nAdd 3 NEW distinct people (mixed genders, at least one woman) tied to the regions and factions. {"npcs":[{"name":"","role":"","look":"5-10 words","personality":"5-10 words"}]}`, 400, 0.9);
+      (j.npcs || []).slice(0, 3).forEach(n => w.npcs.push({ ...n, sketch: true })); } catch (e) { toast(e.message); }
+    renderWorldEditor(); };
+  document.querySelectorAll('[data-nfull]').forEach(b => b.onclick = async () => { readWorldEditor(); if (!w.id) { await putWorld(w); } const i = +b.dataset.nfull; b.disabled = true;
+    try { await makeFullCharacter(w, w.npcs[i], true, (t) => { const s = $('#wnst' + i); if (s) s.textContent = t; }); renderWorldEditor(); } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; } });
+  // map
+  bindMapDrag($('#weMap'), w, (moved, i) => { if (!moved && i != null) { readWorldEditor(); WE.sel = i; renderWorldEditor(); document.getElementById('wreg' + i)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
+  $('#weRoads').onclick = () => { readWorldEditor(); autoRoads(w); renderWorldEditor(); };
+  $('#weLayout').onclick = () => { readWorldEditor(); autoLayout(w, true); renderWorldEditor(); };
+  $('#weMapArt').onclick = async () => { readWorldEditor(); const b = $('#weMapArt'); b.disabled = true; $('#weMapSt').textContent = 'Painting the map… (~40 s)';
+    try { const kinds = [...new Set(w.regions.map(r => r.kind))].join(', ');
+      const res = await runImages({ pos: `masterpiece, best quality, (old map:1.2), top-down view, hand-drawn cartography, painted parchment, ${w.genre || 'fantasy'} world, ${w.tone || ''} mood, ${kinds}, detailed terrain, no text`, neg: 'text, letters, words, labels, watermark, signature, people, person, character, 1girl, 1boy, frame, border, compass rose', w: 1216, h: 832, count: 1, style: 'anime' }, () => {});
+      if (res[0]?.url) { w.map = res[0].url; renderWorldEditor(); } } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; } };
+  $('#weCover').onclick = async () => { readWorldEditor(); const b = $('#weCover'); b.disabled = true; b.textContent = 'Painting…';
+    try { const res = await runImages({ pos: `${stylePos('anime')}, scenery, no humans, ${w.tagline || w.name}, ${w.genre || ''}, ${w.tone || ''}, epic landscape, dramatic lighting, wide shot`, neg: styleNeg('anime') + ', 1girl, people, text', w: 1216, h: 832, count: 1, style: 'anime' }, () => {});
+      if (res[0]?.url) { w.cover = res[0].url; renderWorldEditor(); } } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; } };
+  // save / play / delete
+  const save = async () => { readWorldEditor(); if (!w.name) return toast('Give the world a name'); autoLayout(w); await putWorld(w); await listWorlds(); renderDeckWorlds(); toast(`🌍 ${w.name} saved`); renderWorldEditor(); };
+  $('#weSave').onclick = save; $('#weSave2').onclick = save;
+  const pl = $('#wePlay'); if (pl) pl.onclick = async () => { await save(); openAdventureSheet(w.id); };
+  const del = $('#weDel'); if (del) del.onclick = async () => { if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Delete? tap again'; return; }
+    await fetch('/api/worlds/' + w.id, { method: 'DELETE' }); delete WCACHE[w.id]; await listWorlds(); renderDeckWorlds(); toast('World moved to trash'); openWorldEditor(null, false); };
+  document.querySelectorAll('#worldEd [data-zoom]').forEach(x => x.onclick = () => zoom(x.src, 'IMG'));
+}
+
+// ---------- Deck: world cards ----------
+async function renderDeckWorlds() {
+  const box = $('#deckWorlds'); if (!box) return; if (!WORLDS.length) await listWorlds();
+  box.innerHTML = WORLDS.map(w => `<div class="dchar wcard" data-wid="${w.id}">${w.cover ? `<img src="${w.cover}">` : '<div class="ini">🌍</div>'}<b>${esc(w.name)}</b><small>${w.regions || 0} regions · ${w.npcs} people</small></div>`).join('')
+    + `<div class="dchar add" data-newworld><div class="ini">＋</div><b>New world</b><small>Build a setting</small></div>`;
+  box.querySelectorAll('[data-wid]').forEach(t => t.onclick = () => { const w = WORLDS.find(x => x.id === t.dataset.wid);
+    sheet(`<h3>🌍 ${esc(w.name)}</h3><p class="hint">${esc(w.tagline || '')}</p><div class="row end"><button class="ghost" id="dwEdit">✏ Edit world</button><button class="primary" id="dwPlay">▶ Start adventure</button></div>`);
+    $('#dwEdit').onclick = () => { closeSheet(); openWorldEditor(w.id); }; $('#dwPlay').onclick = () => openAdventureSheet(w.id); });
+  box.querySelector('[data-newworld]').onclick = () => openWorldEditor(null);
+}
+
+// ---------- in-game: travel & shops ----------
+function hereRegion() { const w = curWorld(); if (!w?.regions?.length) return null; const h = R(); if (!h.loc || !regionOf(w, h.loc)) h.loc = (regionOf(w, w.start?.region) || w.regions[0]).name; return regionOf(w, h.loc); }
+function openTravel() {
+  const w = curWorld(); const here = hereRegion(); if (!w || !here) return toast('This world has no map');
+  sheet(`<h3>🗺 ${esc(w.name)} · you are in ${esc(here.name)}</h3><p class="hint">Glowing pins are reachable by road. Travel takes days, and the roads can be dangerous.</p>
+    <div id="trMap">${mapHtml(w, { here: here.name })}</div><div id="trInfo" class="hint" style="margin-top:8px">${esc(here.desc || '')}</div>`);
+  $('#trMap').querySelectorAll('.pin').forEach(p => p.onclick = () => { const r = w.regions[+p.dataset.pin];
+    if (r === here) return; const reach = (here.links || []).some(n => n.toLowerCase() === r.name.toLowerCase());
+    $('#trInfo').innerHTML = `<b>${KIND_ICON[r.kind] || ''} ${esc(r.name)}</b> · ${r.kind} · danger ${DANGER[r.danger || 0]}${r.faction ? ' · ' + esc(r.faction) : ''}<br>${esc(r.desc || '')}<br>` +
+      (reach ? `<button class="primary sm" id="trGo" style="margin-top:8px">Travel there · ${travelDays(here, r)} day(s)</button>` : '<i>No road from here. Travel through a connected region.</i>');
+    const go = $('#trGo'); if (go) go.onclick = () => { closeSheet(); travel(r); }; });
+}
+async function travel(to) {
+  const w = curWorld(), h = R(), from = hereRegion(); if (!from || busy || h.enemy) return toast(h.enemy ? 'You cannot leave in the middle of a fight' : 'Busy');
+  const days = travelDays(from, to), danger = Math.max(from.danger || 0, to.danger || 0) + (+w.rules?.danger || 0) / 2;
+  let encounter = null;
+  for (let d0 = 0; d0 < days && !encounter; d0++) if (Math.random() < 0.08 + danger * 0.08 + DF().dc * 0.02) {
+    const pool = BESTIARY[to.kind] || BESTIARY[from.kind] || ['Bandits']; const L = h.lvl, dg = to.danger || 1;
+    encounter = { n: pool[Math.floor(Math.random() * pool.length)], hp: Math.round((8 + L * 4 + dg * 2) * DF().foe), atk: Math.round((2 + Math.floor(L / 2) + Math.floor(dg / 2)) * Math.sqrt(DF().foe)), def: 10 + Math.floor(L / 2) + Math.floor(dg / 2) + Math.round(DF().dc / 2) };
+    encounter.max = encounter.hp; encounter.day = d0 + 1;
+  }
+  h.loc = to.name; ensureState().location = to.name;
+  if (encounter) h.enemy = encounter;
+  systemLine(`🗺 ${S.user} travels from ${from.name} to ${to.name} (${days} day${days > 1 ? 's' : ''}).` + (encounter ? ` On day ${encounter.day}: ⚔ ${encounter.n} attack on the road!` : ' The journey is uneventful; they arrive.'));
+  saveChat(); renderHud(); renderMsgs(); await narrateShort();
+}
+async function openShop() {
+  const w = curWorld(), here = hereRegion(), h = R(); if (!here?.shop) return toast('No shop here');
+  const cur$ = w.rules?.currency || 'gold';
+  if (!here.stock?.length) {
+    sheet(`<h3>🛒 ${esc(here.name)}</h3><p class="hint">Opening the shop…</p>`);
+    try { const j = await jsonLLM('You stock shops in an RPG. One compact JSON object only.', `World: ${w.name} (${w.tone || ''}). Magic: ${w.rules?.magic || '?'}. Tech: ${w.rules?.tech || '?'}.\nPlace: ${here.name}, a ${here.kind}. ${here.desc || ''}\n\n` +
+      `Stock 7 items that fit this place: weapons, armor, potions, tools. {"keeper":"shopkeeper name and one trait","items":[{"name":"","type":"weapon|armor|potion|item","value":0,"price":0}]} value: weapon/armor bonus 1-4, potion heal 6-20, item 0; price 5-120.`, 450, 0.8);
+      here.keeper = j.keeper || ''; here.stock = (j.items || []).filter(i => i?.name).slice(0, 8).map(i => ({ n: String(i.name).slice(0, 40), t: ['weapon', 'armor', 'potion', 'item'].includes(i.type) ? i.type : 'item', v: Math.max(0, Math.min(i.type === 'potion' ? 20 : 4, +i.value || 0)), p: Math.max(2, Math.min(200, +i.price || 10)) })).map(it => ({ ...it, p: Math.max(it.p, it.t === 'weapon' || it.t === 'armor' ? 8 + it.v * 12 : it.t === 'potion' ? 3 + it.v : it.p) }));   // good gear is never dirt cheap
+      await putWorld(w);
+    } catch (e) { return sheet(`<h3>🛒 ${esc(here.name)}</h3><p class="hint">⚠️ ${esc(e.message)}</p>`); }
+  }
+  here.stock = here.stock.map(it => ({ ...it, p: Math.max(it.p, it.t === 'weapon' || it.t === 'armor' ? 8 + it.v * 12 : it.t === 'potion' ? 3 + it.v : it.p) }));
+  const repv = here.faction ? (h.rep?.[here.faction] || 0) : 0;
+  const mult = Math.max(0.6, Math.min(1.8, (1 + DF().dc * 0.05) * (1 - repv / 200)));
+  const price = (it) => Math.max(1, Math.round(it.p * mult));
+  const sellPrice = (it) => Math.max(1, Math.round((it.t === 'potion' ? 4 + it.v : it.t === 'item' ? 6 : 10 + it.v * 15) * 0.4));
+  sheet(`<h3>🛒 ${esc(here.name)} · 🪙 ${h.gold} ${esc(cur$)}</h3>${here.keeper ? `<p class="hint">Shopkeeper: ${esc(here.keeper)}${repv ? ` · your standing with ${esc(here.faction)}: ${repv > 0 ? '+' : ''}${repv}` : ''}</p>` : ''}
+    <p class="hint" style="margin:6px 0 2px">Buy</p><div class="stylelist">${here.stock.map((it, k) => `<div class="stylerow"><div><b>${esc(it.n)}</b><p class="hint">${it.t}${it.v ? (it.t === 'potion' ? ' · heals ' + it.v : ' · +' + it.v) : ''}</p></div><div class="sr"><button class="ghost sm" data-buy="${k}" ${h.gold < price(it) ? 'disabled' : ''}>${price(it)} ${esc(cur$)}</button></div></div>`).join('')}</div>
+    <p class="hint" style="margin:10px 0 2px">Sell</p><div class="stylelist">${h.inv.filter(i => i.n !== h.eq.w && i.n !== h.eq.a).map(i => `<div class="stylerow"><div><b>${esc(i.n)}${i.q > 1 ? ' ×' + i.q : ''}</b></div><div class="sr"><button class="ghost sm" data-sell="${esc(i.n)}">+${sellPrice(i)} ${esc(cur$)}</button></div></div>`).join('') || '<p class="hint">Nothing to sell (equipped gear is kept).</p>'}</div>`);
+  document.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => { const it = here.stock[+b.dataset.buy], pr = price(it); if (h.gold < pr) return;
+    h.gold -= pr; const ex = item(it.n); if (ex) ex.q = (ex.q || 1) + 1; else h.inv.push({ n: it.n, t: it.t, v: it.v, q: 1 }); saveChat(); renderHud(); toast(`Bought ${it.n}`); openShop(); });
+  document.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => { const i = item(b.dataset.sell); if (!i) return; h.gold += sellPrice(i); i.q = (i.q || 1) - 1; if (i.q <= 0) h.inv.splice(h.inv.indexOf(i), 1); saveChat(); renderHud(); openShop(); });
+}
+
+// wiring
+document.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => crType(b.dataset.ct));
+listWorlds().then(renderDeckWorlds);

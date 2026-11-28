@@ -56,7 +56,9 @@ function worldBlock() {
   const w = curWorld(); if (!w) return '';
   const party = new Set((R().party || []).map(x => x.toLowerCase()));
   const people = (w.npcs || []).slice(-14).map(n => `${n.name} (${[n.role, n.look].filter(Boolean).join(', ')})${party.has(n.name.toLowerCase()) ? ' [in party]' : ''}`).join('; ');
+  const ru = w.rules || {};
   return `[World: ${w.name}] ${w.tagline || ''} Tone: ${w.tone || '-'}\nLore: ${(w.lore || '').slice(0, 600)}\n` +
+    (ru.magic || ru.tech ? `Rules: magic: ${ru.magic || '-'}; technology: ${ru.tech || '-'}; currency: ${ru.currency || 'gold'}\n` : '') +
     `Regions: ${(w.regions || []).map(r => r.name).join(', ')} | Factions: ${(w.factions || []).map(f => `${f.name} (${(f.desc || '').slice(0, 60)})`).join('; ')}\n` +
     (people ? `Known people (reuse them, keep them consistent): ${people}` : '');
 }
@@ -182,7 +184,7 @@ async function openAdventureSheet(worldId = null) {
   sheet(`<h3>⚔ New adventure</h3>
     <label class="glabel">World<select id="advWorld"><option value="">— pick a world —</option>${WORLDS.map(x => `<option value="${x.id}" ${x.id === worldId ? 'selected' : ''}>${esc(x.name)} · ${x.npcs} people</option>`).join('')}<option value="__new">🌍 Build a new world…</option><option value="__quick">⚡ Quick start (no world file)</option></select></label>
     ${w ? `<p class="hint"><b>${esc(w.tagline || '')}</b> ${esc((w.lore || '').slice(0, 220))}… <a href="#" id="advEditW">edit world</a></p>` : ''}
-    <label class="glabel">Difficulty<select id="advDiff">${Object.entries(RPG_DIFF).map(([k, v]) => `<option value="${k}" ${k === 'normal' ? 'selected' : ''}>${v.name}: ${v.desc}</option>`).join('')}</select></label>
+    <label class="glabel">Difficulty<select id="advDiff">${Object.entries(RPG_DIFF).map(([k, v]) => `<option value="${k}" ${k === (w?.rules?.diff || 'normal') ? 'selected' : ''}>${v.name}: ${v.desc}</option>`).join('')}</select></label>
     <label class="glabel">Your class<select id="advCls">${Object.entries(CLASSES).map(([k, c]) => `<option value="${k}">${c.name}: ${Object.entries(c.st).map(([s, v]) => s + v).join(' ')}, ${c.hp} HP, skill ${c.skill}</option>`).join('')}</select></label>
     <p class="hint" style="margin-bottom:4px">Start with companions (optional, up to 2) — more can join during the story</p>
     <div class="gpick">${people.map(n => { const c = npcCard(n); return `<button class="gpc" data-ap="${esc(n.name)}">${c ? avatarHtml(c) : `<div class="ini">${esc(n.name[0])}</div>`}<b>${esc(n.name)}</b><small>${esc(n.role || '')}</small></button>`; }).join('')}
@@ -200,7 +202,7 @@ async function openAdventureSheet(worldId = null) {
     await putWorld(w);
     let opening = '';
     try { opening = await llmOnce('You are the Game Master of a text RPG. Write vivid, concise openings in second person, present tense.',
-      `World: ${w.name}. ${w.tagline}\nLore: ${(w.lore || '').slice(0, 500)}\nStart: ${w.start?.place || ''}. ${w.start?.hook || ''}\nPlayer: ${S.user}, a ${CLASSES[cls].name}.${party.length ? ' Companions: ' + party.join(', ') + '.' : ''}\nWrite the opening scene in 2 short paragraphs and end with a hook and a choice. No tags.`, 300, 0.9); } catch (e) {}
+      `World: ${w.name}. ${w.tagline}\nLore: ${(w.lore || '').slice(0, 500)}\nStart: ${w.start?.region || w.start?.place || ''}. ${w.start?.hook || ''}\nPlayer: ${S.user}, a ${CLASSES[cls].name}.${party.length ? ' Companions: ' + party.join(', ') + '.' : ''}\nWrite the opening scene in 2 short paragraphs and end with a hook and a choice. No tags.`, 300, 0.9); } catch (e) {}
     const file = 'Adventure_' + Date.now().toString(36) + '.json';
     const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: `${w.name} · ${CLASSES[cls].name}`, description: w.tagline || w.name, personality: '', scenario: w.lore || '', first_mes: opening.trim() || `*${w.start?.hook || 'Your adventure begins.'}*`, tags: ['adventure', 'rpg'],
       extensions: { nightdeck: { rpg: { world: w.id, setting: `${w.name}: ${w.tagline}`, cls, diff, companions: party } } } } };

@@ -54,7 +54,8 @@ function rpgStateLine() {
   const q = h.quests.filter(x => x.s === 'active').map(x => x.t).join('; ') || 'none';
   const e = h.enemy ? `${h.enemy.n} ${h.enemy.hp}/${h.enemy.max} HP` : 'none';
   const reps = Object.entries(h.rep || {}).filter(([, v]) => Math.abs(v) >= 5).slice(-10).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v} (${repWord(v)})`).join(', ');
-  return (reps ? `[Attitudes toward ${S.user}] ${reps}\n` : '') + `[Game state] ${S.user}: Lv${h.lvl} ${c.name} HP ${h.hp}/${h.maxHp} XP ${h.xp}/${xpNeed()} Gold ${h.gold} | STR${h.st.STR} DEX${h.st.DEX} INT${h.st.INT} CHA${h.st.CHA} | ` +
+  const loc = typeof hereRegion === 'function' ? hereRegion() : null;
+  return (reps ? `[Attitudes toward ${S.user}] ${reps}\n` : '') + (loc ? `[Location] ${loc.name} (${loc.kind}, danger ${['safe', 'low', 'medium', 'high', 'deadly'][loc.danger || 0]}${loc.faction ? ', controlled by ' + loc.faction : ''}): ${(loc.desc || '').slice(0, 160)}\n` : '') + `[Game state] ${S.user}: Lv${h.lvl} ${c.name} HP ${h.hp}/${h.maxHp} XP ${h.xp}/${xpNeed()} ${(typeof curWorld === 'function' && curWorld()?.rules?.currency) || 'Gold'} ${h.gold} | STR${h.st.STR} DEX${h.st.DEX} INT${h.st.INT} CHA${h.st.CHA} | ` +
     `Weapon ${h.eq.w || '-'}${weapon() ? '(+' + weapon().v + ')' : ''} Armor ${h.eq.a || '-'}${armor() ? '(+' + armor().v + ')' : ''} | Bag: ${bag} | Quests: ${q} | Enemy: ${e}`;
 }
 function rpgSystemPrompt() {
@@ -215,12 +216,12 @@ function renderHud() {
       <span class="hbar hp" title="HP"><i style="width:${100 * h.hp / h.maxHp}%"></i><em>❤ ${h.hp}/${h.maxHp}</em></span>
       <span class="hbar xp" title="XP"><i style="width:${100 * h.xp / xpNeed()}%"></i><em>✨ ${h.xp}/${xpNeed()}</em></span>
       <span>🪙 ${h.gold}</span>
-      <button class="ghost sm" data-rs="bag">🎒</button><button class="ghost sm" data-rs="quests">📜${h.quests.filter(q => q.s === 'active').length || ''}</button><button class="ghost sm" data-rs="stats">🧍${h.pts ? ' +' + h.pts : ''}</button>${curWorldId() ? `<button class="ghost sm" data-rs="people" title="People & party">👥${h.party?.length ? ' ' + h.party.length : ''}</button><button class="ghost sm" data-rs="world" title="World">🌍</button>` : ''}</div>
+      <button class="ghost sm" data-rs="bag">🎒</button><button class="ghost sm" data-rs="quests">📜${h.quests.filter(q => q.s === 'active').length || ''}</button><button class="ghost sm" data-rs="stats">🧍${h.pts ? ' +' + h.pts : ''}</button>${curWorldId() && curWorld()?.regions?.length ? `<button class="ghost sm" data-rs="map" title="Map & travel">🗺</button>${hereRegion()?.shop ? '<button class="ghost sm" data-rs="shop" title="Shop">🛒</button>' : ''}` : ''}${curWorldId() ? `<button class="ghost sm" data-rs="people" title="People & party">👥${h.party?.length ? ' ' + h.party.length : ''}</button><button class="ghost sm" data-rs="world" title="World">🌍</button>` : ''}</div>
     ${e ? `<div class="hudrow fight"><b>⚔ ${esc(e.n)}</b><span class="hbar foe"><i style="width:${100 * e.hp / e.max}%"></i><em>${e.hp}/${e.max}</em></span>
       <button class="primary sm" data-cb="attack">Attack</button><button class="ghost sm" data-cb="skill">✨ ${CLASSES[h.cls].skill}</button>
       <button class="ghost sm" data-cb="potion">🧪 Potion</button><button class="ghost sm" data-cb="defend">🛡 Defend</button><button class="ghost sm" data-cb="flee">🏃 Flee</button></div>` : ''}`;
   el.querySelectorAll('[data-cb]').forEach(b => b.onclick = () => combat(b.dataset.cb));
-  el.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => b.dataset.rs === 'people' ? openRoster() : b.dataset.rs === 'world' ? openWorldBuilder(curWorldId(), () => openRoster()) : rpgSheet(b.dataset.rs));
+  el.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => b.dataset.rs === 'map' ? openTravel() : b.dataset.rs === 'shop' ? openShop() : b.dataset.rs === 'people' ? openRoster() : b.dataset.rs === 'world' ? openWorldBuilder(curWorldId(), () => openRoster()) : rpgSheet(b.dataset.rs));
 }
 function rpgSheet(kind) {
   const h = R();

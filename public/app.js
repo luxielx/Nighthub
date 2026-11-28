@@ -84,7 +84,7 @@ function renderCharList() {
       + `<div class="dchar addg"><div class="ini">👥</div><b>Group</b><small>Chat with several</small></div>`
       + `<div class="dchar adda"><div class="ini">⚔</div><b>Adventure</b><small>Text RPG</small></div>`;
     dc.querySelectorAll('.dchar[data-i]').forEach(el => el.onclick = () => openChar(chars[+el.dataset.i]));
-    dc.querySelector('.add').onclick = () => show('create');
+    dc.querySelector('.add').onclick = () => { show('create'); if (typeof crType === 'function') crType('char'); };
     dc.querySelector('.addg').onclick = () => openGroupSheet();
     dc.querySelector('.adda').onclick = () => openAdventureSheet();
   }
