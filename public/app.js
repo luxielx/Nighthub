@@ -924,7 +924,19 @@ $('#vdGo').onclick = async () => {
 $('#btnPower').onclick = () => { $('#modal').hidden = false; };
 $('#mNo').onclick = () => { $('#modal').hidden = true; };
 $('#modal').onclick = (e) => { if (e.target.id === 'modal') $('#modal').hidden = true; };
-$('#mYes').onclick = () => { stopSpeak(); $('#btnShutdown').click(); };
+$('#mApp').onclick = () => { stopSpeak(); $('#btnShutdown').click(); };
+const power = (action, extra = {}) => fetch('/api/power', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) }).then(r => r.json()).catch(() => ({}));
+function powerOverlay(html) { document.querySelector('#pwrOv')?.remove(); document.body.insertAdjacentHTML('beforeend', `<div id="pwrOv" class="pwrov"><div class="mbox">${html}</div></div>`); }
+async function shutdownCountdown(at) {
+  powerOverlay(`<h3>⏻ PC shutting down</h3><p class="bigcount" id="pwrCount"></p><p class="hint">Save anything open on the PC.</p><div class="row end"><button class="primary" id="pwrCancel">Cancel shutdown</button></div>`);
+  $('#pwrCancel').onclick = async () => { await power('cancel'); document.querySelector('#pwrOv')?.remove(); toast('Shutdown cancelled'); };
+  const tick = () => { const s = Math.max(0, Math.round((at - Date.now()) / 1000)); const el = $('#pwrCount'); if (!el) return; el.textContent = s ? `${s} s` : 'Bye 👋'; if (s) setTimeout(tick, 500); };
+  tick();
+}
+$('#mOff').onclick = async () => { const b = $('#mOff'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.querySelector('small').textContent = 'Tap again to confirm'; return; }
+  $('#modal').hidden = true; stopSpeak(); const r = await power('shutdown', { delay: 60 }); if (r.at) shutdownCountdown(r.at); else toast('⚠️ Could not shut down'); };
+$('#mSleep').onclick = async () => { $('#modal').hidden = true; stopSpeak(); await power('sleep'); powerOverlay('<h3>💤 PC is going to sleep</h3><p class="hint">Wake it with the power button or keyboard. NIGHTDECK will be right where you left it.</p>'); };
+power('status').then(r => { if (r.at) shutdownCountdown(r.at); });   // a shutdown started from another device shows here too
 
 // ---------- deck ----------
 function renderHero() {
@@ -1011,3 +1023,5 @@ $('#btnMore').onclick = (e) => { e.stopPropagation(); $('#moreMenu').hidden = !$
 $('#moreMenu').addEventListener('click', () => { setTimeout(() => { $('#moreMenu').hidden = true; }, 50); });
 document.addEventListener('click', (e) => { if (!e.target.closest('.morewrap')) $('#moreMenu').hidden = true; });
 setInterval(() => { const d = document.querySelector('#btnMore .mdot'); if (d) d.hidden = !(chatState?.director?.text || chatState?.mode === 'text'); }, 1500);
+
+document.querySelectorAll('[data-pwr]').forEach(b => b.onclick = () => { $('#modal').hidden = false; const t = $('#' + b.dataset.pwr); if (b.dataset.pwr === 'mOff') { t.dataset.armed = ''; t.querySelector('small').textContent = 'Tap to confirm: shuts down in 60 seconds, you can still cancel'; } t.focus(); t.classList.add('pulse'); setTimeout(() => t.classList.remove('pulse'), 900); });

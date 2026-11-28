@@ -216,6 +216,7 @@
     <!-- SETTINGS -->
     <section id="view-system" class="view">
       <div class="sys">
+        <div class="panel wide pwrpanel"><h2>// POWER</h2><div class="row wrap"><button class="ghost" data-pwr="mSleep">💤 Sleep PC</button><button class="ghost dangerb" data-pwr="mOff">⏻ Shut down PC</button><button class="ghost" data-pwr="mApp">Close NIGHTDECK</button></div></div>
         <div class="panel">
           <h2>// YOU</h2>
           <label>Your name in chats <input id="setUser"></label>
@@ -307,7 +308,13 @@
   <button data-view="studio"><i>🎨</i><span>Studio</span></button>
   <button data-view="system"><i>⚙️</i><span>Settings</span></button>
 </nav>
-<div id="modal" hidden><div class="mbox"><h3>Shut down NIGHTDECK?</h3><p class="hint">This closes the chat AI, voice and ComfyUI. Any running picture or video job is stopped. Start again with NIGHTDECK.bat.</p><div class="row"><button class="ghost" id="mNo">Cancel</button><button class="primary danger-fill" id="mYes">⏻ Shut down</button></div></div></div>
+<div id="modal" hidden><div class="mbox"><h3>⏻ Power</h3><p class="hint">Works from your phone too. Any running picture or video job is stopped.</p>
+  <div class="pwrlist">
+    <button class="pwr" id="mApp"><b>Close NIGHTDECK</b><small>Stops the chat AI and ComfyUI. The PC stays on.</small></button>
+    <button class="pwr" id="mSleep"><b>💤 Sleep PC</b><small>Instant, resumes where you left off.</small></button>
+    <button class="pwr danger" id="mOff"><b>⏻ Shut down PC</b><small>In 60 seconds; you can still cancel.</small></button>
+  </div>
+  <div class="row end"><button class="ghost" id="mNo">Cancel</button></div></div></div>
 <div id="lightbox" hidden></div>
 <script src="app.js"></script>
 <script src="media.js"></script>

@@ -465,3 +465,14 @@ small.err{color:#ff7a8a;max-width:220px;text-align:right}
 @media (max-width:820px){ .crtype{padding:calc(8px + env(safe-area-inset-top)) 12px 0} .wed-in{padding:12px} .pin b{font-size:9px} .pin i{width:26px;height:26px;font-size:14px} }
 .dchar.wcard{width:210px}.dchar.wcard img,.dchar.wcard .ini{width:210px;height:130px;object-position:center}
 @media (max-width:820px){ .dchar.wcard{width:170px}.dchar.wcard img,.dchar.wcard .ini{width:170px;height:106px} }
+
+/* v15 power menu */
+.pwrlist{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.pwr{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);font:inherit;cursor:pointer}
+.pwr small{color:var(--dim);font-size:12px}.pwr:hover{border-color:var(--vio)}
+.pwr.danger{border-color:rgba(255,77,94,.5)}.pwr.danger b{color:#ff7a8a}
+.pwrov{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(5,4,10,.82);backdrop-filter:blur(8px)}
+.pwrov .mbox{min-width:280px;max-width:90vw}
+.bigcount{font-size:48px;font-weight:700;text-align:center;margin:10px 0;background:linear-gradient(90deg,#ff3ea5,#8b5cff);-webkit-background-clip:text;color:transparent}
+.dangerb{color:#ff7a8a!important;border-color:rgba(255,77,94,.45)!important}
+.pwr.pulse{box-shadow:0 0 0 3px rgba(255,62,165,.5)}

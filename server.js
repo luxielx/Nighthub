@@ -100,6 +100,7 @@ const svc = {
   comfy: { name: 'ComfyUI', state: 'stopped', proc: null, pid: null, health: '/system_stats', startTimeout: 240e3, crashes: [], pausedBy: null, since: Date.now() },
 };
 const portOf = (n) => CFG[n].port;
+let pcShutdownAt = 0;
 let visionUsed = 0;
 setInterval(() => { if (['running', 'external'].includes(svc.vision?.state) && Date.now() - visionUsed > 180e3) { log('Vision idle: stopping to free VRAM'); stop('vision'); } }, 30e3);
 const setState = (n, s) => { if (svc[n].state !== s) { svc[n].state = s; svc[n].since = Date.now(); log(`${svc[n].name}: ${s}`); } };
@@ -1042,6 +1043,23 @@ const server = http.createServer(async (r, res) => {
       return;
     }
     if (p === '/api/shutdown' && r.method === 'POST') { json(res, 200, { ok: true }); setTimeout(shutdown, 300); return; }
+    if (p === '/api/power' && r.method === 'POST') {   // shut down / sleep the whole PC (e.g. from the phone)
+      const b = JSON.parse(await readBody(r)); const ps = (cmd) => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true }, () => {});
+      if (b.action === 'shutdown') {
+        const secs = Math.max(10, Math.min(600, +b.delay || 60));
+        execFile('shutdown.exe', ['/s', '/t', String(secs), '/c', `NIGHTDECK: shutting down in ${secs} seconds`], { windowsHide: true }, (e) => { if (e) log('PC shutdown failed: ' + e.message); });
+        pcShutdownAt = Date.now() + secs * 1000; log(`PC shutdown requested from ${isLocal(r) ? 'this PC' : 'phone'} (in ${secs}s)`);
+        return json(res, 200, { ok: true, at: pcShutdownAt });
+      }
+      if (b.action === 'cancel') { execFile('shutdown.exe', ['/a'], { windowsHide: true }, () => {}); pcShutdownAt = 0; log('PC shutdown cancelled'); return json(res, 200, { ok: true }); }
+      if (b.action === 'sleep') {
+        log(`PC sleep requested from ${isLocal(r) ? 'this PC' : 'phone'}`); json(res, 200, { ok: true });
+        setTimeout(() => ps("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"), 1500);
+        return;
+      }
+      if (b.action === 'status') return json(res, 200, { at: pcShutdownAt > Date.now() ? pcShutdownAt : 0 });
+      return json(res, 400, { error: 'unknown action' });
+    }
 
     if (p === '/api/characters' && r.method === 'GET') return json(res, 200, fs.readdirSync(CHARS).filter(f => /\.(png|json)$/i.test(f)).sort());
     if (p === '/api/characters' && r.method === 'POST') {
