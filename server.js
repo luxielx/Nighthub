@@ -168,7 +168,11 @@ function commandFor(n) {
   if (n === 'kobold') {
     const c = CFG.kobold, m = activeChatModel();
     const args = [...c.args]; const ci = args.indexOf('--contextsize'); if (ci >= 0) args[ci + 1] = String(m.ctx);
-    if (m.noQuantKV) { const qi = args.indexOf('--quantkv'); if (qi >= 0) args.splice(qi, 2); }   // quantized KV + flash attention falls back to CPU on Vulkan for this model
+    if (m.noQuantKV || CFG.gpuSafe !== false) { const qi = args.indexOf('--quantkv'); if (qi >= 0) args.splice(qi, 2); }   // quantized KV + flash attention falls back to CPU on Vulkan for this model
+    if (CFG.gpuSafe !== false) {   // GPU-safe: flash attention on Vulkan/AMD can hang the driver under long generations; smaller batches = shorter GPU bursts
+      const fi = args.indexOf('--flashattention'); if (fi >= 0) args.splice(fi, 1);
+      const bi = args.indexOf('--blasbatchsize'); if (bi >= 0) args.splice(bi, 2); args.push('--blasbatchsize', '256');
+    }
     return { cmd: c.exe, args: ['--model', path.join(chatModelDir(), m.file), '--port', String(c.port), ...args], cwd: path.dirname(c.exe) };
   }
   if (n === 'vision') {
@@ -283,7 +287,7 @@ const NODE_PHASE = { UNETLoader: 'Loading video model', CLIPLoader: 'Loading tex
 
 async function comfyFree() { try { await req(CFG.comfy.port, '/free', { method: 'POST', body: { unload_models: true, free_memory: true } }); await sleep(1200); } catch (e) {} }
 const LIVE = ['running', 'starting', 'external'];
-const VRAM_OF = { vision: () => 3.3, kobold: () => activeChatModel().vram || CFG.koboldVramGB, tts: () => ((engine().py || CFG.tts.gpu) ? engine().vramGB : 0) };
+const VRAM_OF = { vision: () => 3.3, kobold: () => (activeChatModel().vram || CFG.koboldVramGB) + (CFG.gpuSafe !== false ? 1.3 : 0) /* full-size KV cache without flash attention */, tts: () => ((engine().py || CFG.tts.gpu) ? engine().vramGB : 0) };
 const PAUSE_ORDER = ['vision', 'tts', 'kobold'];   // cheapest to reload first
 function budgetGB(excluding = []) { return CFG.gpuVramGB - CFG.reserveGB - Object.keys(VRAM_OF).filter(n => LIVE.includes(svc[n].state) && !excluding.includes(n)).reduce((a, n) => a + VRAM_OF[n](), 0); }
 
@@ -1003,6 +1007,12 @@ const server = http.createServer(async (r, res) => {
         const gb = (fs.statSync(fp).size / 1e9).toFixed(1); fs.unlinkSync(fp); out.push(`${f} (${gb} GB)`); log('Deleted unused model ' + f);
       }
       return json(res, 200, { deleted: out, freeGB: await diskFreeGB(chatModelDir()) });
+    }
+    if (p === '/api/gpusafe' && r.method === 'GET') return json(res, 200, { on: CFG.gpuSafe !== false });
+    if (p === '/api/gpusafe' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r)); saveCfgPatch({ gpuSafe: !!b.on }); log(`GPU-safe mode ${b.on ? 'on' : 'off'}`);
+      if (svc.kobold.state !== 'paused') { await stop('kobold'); ensure('kobold', 'GPU-safe mode changed'); }
+      return json(res, 200, { ok: true, on: !!b.on });
     }
     if (p === '/api/chatmodels/use' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id);

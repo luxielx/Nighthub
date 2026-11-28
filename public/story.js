@@ -251,11 +251,17 @@ async function replyIdeas() {
 
 // ---------- chat brain (fast / smart model) ----------
 const m_gb = (id, j) => j.models.find(m => m.id === id)?.gb ?? '?';
+document.addEventListener('change', async (e) => { if (e.target?.id !== 'gpuSafe') return;
+  const on = e.target.checked; toast(on ? 'GPU-safe mode on · restarting the chat AI…' : 'GPU-safe mode off · restarting the chat AI…');
+  await fetch('/api/gpusafe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }).catch(() => {}); window.GPU_SAFE = on; loadBrains(); });
 async function loadBrains() {
   const box = $('#brainBox'); if (!box) return;
   const j = await fetch('/api/chatmodels').then(r => r.json()).catch(() => null); if (!j) return;
   window.MODEL_CTX = j.models.find(m => m.id === j.active)?.ctx || 16384;
-  box.innerHTML = '<p class="hint" style="margin:0">Chat brain</p>' + j.models.map(m => {
+  const gs = await fetch('/api/gpusafe').then(r => r.json()).catch(() => ({ on: true })); window.GPU_SAFE = gs.on;
+  box.innerHTML = `<div class="stylerow ${gs.on ? 'on' : ''}"><div><b>🛡 GPU-safe mode</b><p class="hint">Recommended for AMD cards. Turns off flash attention, uses smaller GPU batches and short pauses between AI calls. Stops long jobs (like world generation) from crashing the graphics driver. Slightly more VRAM, a little slower.</p></div>
+    <div class="sr"><label class="switch"><input type="checkbox" id="gpuSafe" ${gs.on ? 'checked' : ''}><span></span></label></div></div>` +
+    '<p class="hint" style="margin:8px 0 0">Chat brain</p>' + j.models.map(m => {
     const d = m.dl, on = j.active === m.id;
     const right = on ? '<span class="pill ok">✓ in use</span>'
       : m.installed ? `<button class="ghost sm" data-buse="${m.id}">Use this</button>${m.builtin ? '' : `<button class="ghost sm" data-brm="${m.id}" title="Delete this model file">🗑</button>`}`

@@ -88,6 +88,14 @@ function sortedChars() {
   });
 }
 function sortSelect(id) { return `<select id="${id}" class="sortsel" title="Sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === (S.charSort || 'recent') ? 'selected' : ''}>${v}</option>`).join('')}</select>`; }
+// long-press (phone) or right-click (PC) on a card opens its menu
+function holdMenu(el, fn) {
+  let t = null, fired = false;
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); fn(); });
+  el.addEventListener('touchstart', () => { fired = false; t = setTimeout(() => { fired = true; navigator.vibrate?.(15); fn(); }, 550); }, { passive: true });
+  ['touchend', 'touchmove', 'touchcancel'].forEach(ev => el.addEventListener(ev, (e) => { clearTimeout(t); if (fired && ev === 'touchend') e.preventDefault(); }));
+  el.addEventListener('click', (e) => { if (fired) { e.stopImmediatePropagation(); e.preventDefault(); fired = false; } }, true);
+}
 function cardMenu(c) {
   const kind = cardKind(c), n = esc(c.name);
   sheet(`<h3>${avatarHtml(c)} ${n}</h3><p class="hint">${kind === 'adventure' ? 'Adventure' : kind === 'group' ? 'Group chat' : 'Character'}${CMETA[c.file]?.last ? ' · last played ' + new Date(CMETA[c.file].last).toLocaleString() : ''}</p>
@@ -113,6 +121,7 @@ function renderCharList() {
   $('#charList').innerHTML = list.map(({ c, i }) => `<div class="char ${cur && cur.file === c.file ? 'act' : ''}" data-i="${i}">
     ${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${esc((c.data.tags || []).slice(0, 3).join(' · '))}</small></div><button class="cmore" data-more="${i}" title="More">⋯</button></div>`).join('')
     || '<p class="hint">No characters yet. Click ＋ to import a card.</p>';
+  document.querySelectorAll('#charList .char').forEach(el => holdMenu(el, () => cardMenu(chars[+el.dataset.i])));
   document.querySelectorAll('#charList .char').forEach(el => el.onclick = (e) => { const c = chars[+el.dataset.i]; if (e.target.closest('[data-more]')) return cardMenu(c); if (e.target.tagName === 'IMG') return zoom(c.avatar); openChar(c); });
   const dc = $('#deckChars');
   if (dc) {
@@ -121,6 +130,7 @@ function renderCharList() {
       + `<div class="dchar add" data-go="create"><div class="ini">＋</div><b>New</b><small>Create a character</small></div>`
       + `<div class="dchar addg"><div class="ini">👥</div><b>Group</b><small>Chat with several</small></div>`
       + `<div class="dchar adda"><div class="ini">⚔</div><b>Adventure</b><small>Text RPG</small></div>`;
+    dc.querySelectorAll('.dchar[data-i]').forEach(el => holdMenu(el, () => cardMenu(chars[+el.dataset.i])));
     dc.querySelectorAll('.dchar[data-i]').forEach(el => el.onclick = (e) => { const c = chars[+el.dataset.i]; if (e.target.closest('[data-more]')) return cardMenu(c); openChar(c); });
     dc.querySelector('.add').onclick = () => { show('create'); if (typeof crType === 'function') crType('char'); };
     dc.querySelector('.addg').onclick = () => openGroupSheet();
@@ -452,7 +462,13 @@ async function streamReply(cont = null) {
     if (!cont && target.text && !target.text.startsWith('⚠️') && voiceOn() && S.autoSpeak && voiceFor(cur)) speak(target.text, voiceFor(cur), $('#msgs').lastElementChild?.querySelector('.speakbtn'), S.voiceLen === 'short');
   }
 }
+// GPU-safe: leave the card a short breather between back-to-back AI jobs (world generation runs 5-7 in a row)
+let llmLastEnd = 0;
 async function llmOnce(system, user, max = 160, temp = 0.5) {
+  if (window.GPU_SAFE !== false) { const wait = llmLastEnd + 2500 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait)); }
+  try { return await llmOnce0(system, user, max, temp); } finally { llmLastEnd = Date.now(); }
+}
+async function llmOnce0(system, user, max, temp) {
   const r = await fetch('/kobold/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: max, temperature: temp }) });
   if (r.status === 503) throw Object.assign(new Error('paused'), { paused: true });

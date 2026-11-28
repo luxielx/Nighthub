@@ -219,7 +219,7 @@ function clearForm() {
 function loadCard(c) {
   const d = c.data, nd = d.extensions?.nightdeck || {};
   clearForm();
-  CR.file = c.file; $('#crTitle').textContent = 'Editing ' + c.name;
+  CR.file = c.file; $('#crTitle').textContent = 'Editing ' + c.name; const del = $('#crDelete'); if (del) { del.hidden = false; del.onclick = () => cardMenu(c); }
   setVal('name', d.name); setVal('tags', (d.tags || []).join(', ')); setVal('age', nd.age || '');
   ['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'creator_notes'].forEach(k => setVal(k, d[k] || ''));
   setVal('alternate_greetings', (d.alternate_greetings || []).join('\n\n---\n\n'));
@@ -275,6 +275,7 @@ $('#crVDesign').onclick = designVoice;
 $('#crVoice').onchange = renderPreview;
 $('#crVTest').onclick = (e) => { const v = $('#crVoice').value; if (!v) return toast('Pick a voice first.'); const line = (val('first_mes').match(/"([^"]{10,180})"/) || [])[1] || "Hey... I've been waiting for you."; speak(`"${line}"`, v, e.target); };
 $('#crSave').onclick = () => save(false);
+const _clearForm0 = clearForm; clearForm = function () { _clearForm0(); const del = $('#crDelete'); if (del) del.hidden = true; };
 $('#crSaveNew').onclick = () => save(true);
 $('#crChat').onclick = async () => { const c = await save(false); if (c) openChar(c); };
 $('#crNew').onclick = clearForm;

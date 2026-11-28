@@ -95,10 +95,12 @@ async function aiWorld(premise, genre, onStep, keep = null) {
     `"secret":"something they hide","wants_player":"what they would ask of an outsider","rival":"name of the faction they oppose"}]}\nGive 3-5 factions with clashing goals. No faction is purely good; each has a reasonable point and a dark side.`, 1200, 0.9, j => Array.isArray(j.factions) && j.factions.length >= 2);
   const facs = c.factions.filter(f => f?.name);
   S5(4, 'Lorebook');
-  const d = await strictJSON(sys, `${ctx}\nRegions: ${regs.map(r => r.name).join(', ')}\nFactions: ${facs.map(f => f.name).join(', ')}\n\n` +
-    `Write lorebook entries the game master looks up when a keyword appears. Each entry is encyclopedic and standalone (no instructions).\n` +
-    `Return {"lorebook":[{"title":"","kind":"${LORE_KINDS.join('|')}","keys":["2-4 trigger words people would actually say"],"text":"2-3 concrete sentences"}]}\n` +
-    `Do NOT write entries about the regions or factions above (they are already described); write about everything else.\nGive 10-12 entries: 2 history (a past war or founding), 2 creatures (with a weakness), 1 artifact, 1 custom or taboo, 1 belief or religion, 1 law or punishment, 1 food or drink, 1 festival or slang, 1 unsolved mystery.`, 2000, 0.9, j => Array.isArray(j.lorebook) && j.lorebook.length >= 5);
+  const loreAsk = (what, n) => strictJSON(sys, `${ctx}\nRegions: ${regs.map(r => r.name).join(', ')}\nFactions: ${facs.map(f => f.name).join(', ')}\n\n` +
+    `Write lorebook entries the game master looks up when a keyword appears. Each entry is encyclopedic and standalone (no instructions). Do NOT write about the regions or factions above.\n` +
+    `Return {"lorebook":[{"title":"","kind":"${LORE_KINDS.join('|')}","keys":["2-4 trigger words people would actually say"],"text":"2-3 concrete sentences"}]}\nGive ${n} entries: ${what}.`, 1100, 0.9, j => Array.isArray(j.lorebook) && j.lorebook.length >= 2);
+  const d1 = await loreAsk('2 history (a past war or founding), 2 creatures (each with a weakness), 1 artifact, 1 unsolved mystery', 6);
+  const d2 = await loreAsk('1 custom or taboo, 1 belief or religion, 1 law or punishment, 1 food or drink, 1 festival, 1 piece of local slang', 6).catch(() => ({ lorebook: [] }));
+  const d = { lorebook: [...(d1.lorebook || []), ...(d2.lorebook || [])] };
   S5(5, 'People and the opening');
   const e = await strictJSON(sys, `${ctx}\nRegions: ${regs.map(r => r.name).join(', ')}\nFactions: ${facs.map(f => `${f.name} (leader ${f.leader || '?'})`).join(', ')}\n\n` +
     `Return {"npcs":[{"name":"","role":"","look":"8-14 words","personality":"8-14 words incl. a flaw","want":"what they want","secret":"what they hide","faction":"a faction or none","home":"one of the regions"}],` +

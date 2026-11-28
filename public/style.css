@@ -481,8 +481,10 @@ small.err{color:#ff7a8a;max-width:220px;text-align:right}
 .sortsel{font-size:11px;padding:2px 6px;border-radius:8px;margin-left:6px;background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--dim)}
 .sech .sortsel{font-size:12px;letter-spacing:0;text-transform:none;font-family:inherit}
 .char{position:relative}
-.cmore{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:rgba(0,0,0,.45);color:#fff;border-radius:8px;padding:2px 8px;font-size:16px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
-.char:hover .cmore,.dchar:hover .cmore{opacity:1}
+.cmore{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:8px;padding:4px 10px;font-size:16px;line-height:1;cursor:pointer;opacity:.8;transition:opacity .15s;z-index:2}
+.cmore:hover,.char:hover .cmore,.dchar:hover .cmore{opacity:1}
+.char{position:relative}.char>div{min-width:0;padding-right:34px}
+button.danger{color:#ff7a8a;border-color:rgba(255,90,110,.4)}
 .dchar{position:relative}.dchar .cmore{top:8px;right:8px;transform:none}
 @media (hover:none){ .cmore{opacity:.85} }
 .bub .narr+.say,.bub .say+.narr,.bub .say+.say{margin-top:10px}
