@@ -14,14 +14,34 @@ const curWorld = () => WCACHE[curWorldId()] || null;
 const npcCard = (n) => n?.file ? chars.find(c => c.file === n.file) : null;
 
 // ---------- AI: world & people ----------
-async function aiWorld(premise, genre) {
-  return jsonLLM('You are a worldbuilder for a mature text RPG. All characters are adults. Output one JSON object only, concise and evocative.',
-    `Genre: ${genre || 'any'}${GENRES[genre] ? ' (' + GENRES[genre] + ')' : ''}\nPlayer's idea: ${premise || '(surprise me)'}\n\n` +
-    `Return {"name":"world name","tagline":"one line hook","tone":"3-5 words","lore":"80-120 words: history, what is wrong right now, what makes it special",` +
-    `"regions":[{"name":"","desc":"one sentence"}] (4-6),"factions":[{"name":"","desc":"one sentence: goal + methods"}] (3-4),` +
-    `"npcs":[{"name":"","role":"","look":"5-10 words","personality":"5-10 words"}] (4-6 memorable people, mixed genders, at least two women),` +
-    `"start":{"place":"where the player starts","hook":"one or two sentences: the situation that kicks off the adventure"}}`, 1100, 0.9);
+// built in 3 small steps: one big JSON reply gets cut off or broken, small ones are reliable
+async function strictJSON(system, user, max, temp, check, tries = 2) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { const t = await llmOnce(system, user, max, temp); const j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); if (check(j)) return j; last = new Error('incomplete answer'); }
+    catch (e) { last = e; }
+  }
+  throw last;
 }
+async function aiWorld(premise, genre, onStep, keep = null) {
+  const sys = 'You are a worldbuilder for a mature text RPG. All characters are adults. Output ONE valid JSON object only, no other text. Never use double quotes inside strings.';
+  const g0 = `Genre: ${genre || 'any'}${GENRES[genre] ? ' (' + GENRES[genre] + ')' : ''}\nPlayer's idea: ${premise || '(surprise me)'}`;
+  onStep?.(keep ? '1/3 · Rules for your world…' : '1/3 · Lore and rules…');
+  const a = keep ? { ...keep, ...(await strictJSON(sys, `World: ${keep.name}. ${keep.tagline || ''}\nLore: ${keep.lore}\n\nReturn {"magic":"one sentence: how magic works here or none","tech":"one sentence: technology level","currency":"name of the money","tone":"3-5 words"}`, 300, 0.7, j => j.tech || j.magic).catch(() => ({}))), tone: keep.tone || undefined } : await strictJSON(sys, `${g0}\n\nReturn {"name":"world name","tagline":"one line hook","tone":"3-5 words","lore":"80-120 words: history, what is wrong right now, what makes it special",` +
+    `"magic":"one sentence: how magic works here or none","tech":"one sentence: technology level","currency":"name of the money"}`, 600, 0.9, j => j.name && j.lore);
+  const ctx = `World: ${a.name}. ${a.tagline}\nTone: ${a.tone}\nLore: ${a.lore}`;
+  onStep?.('2/3 · Regions and factions…');
+  const b = await strictJSON(sys, `${ctx}\n\nReturn {"regions":[{"name":"","kind":"city|town|village|castle|forest|mountains|wilderness|ruins|dungeon|coast|sea|swamp|desert|tundra|underground|sky","danger":0,"desc":"one sentence"}],` +
+    `"factions":[{"name":"","desc":"one sentence: goal and methods","leader":"name"}]}\nGive 5-7 regions (danger 0 safe .. 4 deadly; mix safe hubs and dangerous places) and 3-4 factions.`, 900, 0.85, j => Array.isArray(j.regions) && j.regions.length >= 3);
+  onStep?.('3/3 · People and the opening…');
+  const c = await strictJSON(sys, `${ctx}\nRegions: ${b.regions.map(r => r.name).join(', ')}\nFactions: ${(b.factions || []).map(f => f.name).join(', ')}\n\n` +
+    `Return {"npcs":[{"name":"","role":"","look":"5-10 words","personality":"5-10 words","home":"one of the regions"}],"start":{"region":"one of the regions (a safe one)","hook":"one or two sentences that kick off the adventure"}}\n` +
+    `Give 4-6 memorable people, mixed genders, at least two women, tied to the factions.`, 800, 0.9, j => Array.isArray(j.npcs) && j.npcs.length >= 2);
+  return { name: a.name, tagline: a.tagline, tone: a.tone, lore: a.lore, rules: { magic: a.magic || '', tech: a.tech || '', currency: a.currency || 'gold' },
+    regions: b.regions.filter(r => r?.name).map(r => ({ name: r.name, kind: REGION_KINDS_OK(r.kind), danger: Math.max(0, Math.min(4, +r.danger || 0)), desc: r.desc || '' })),
+    factions: (b.factions || []).filter(f => f?.name), npcs: c.npcs.filter(n => n?.name), start: c.start || {} };
+}
+const REGION_KINDS_OK = (k) => ['city', 'town', 'village', 'castle', 'forest', 'mountains', 'wilderness', 'ruins', 'dungeon', 'coast', 'sea', 'swamp', 'desert', 'tundra', 'underground', 'sky'].includes(String(k).toLowerCase()) ? String(k).toLowerCase() : undefined;
 async function aiPerson(w, sketch) {
   return jsonLLM('You create detailed RPG characters. All characters are adults (18+). Output one JSON object only.',
     `World: ${w.name}. ${w.tagline || ''} Tone: ${w.tone || ''}\nLore: ${(w.lore || '').slice(0, 500)}\nCharacter sketch: ${sketch.name}, ${sketch.role || ''}. Look: ${sketch.look || '?'}. Personality: ${sketch.personality || '?'}\n\n` +
@@ -217,7 +237,7 @@ function quickAdventure() {   // old one-click setup with preset settings
   $('#qaCancel').onclick = closeSheet;
   $('#qaGo').onclick = async () => {   // build a world file from the preset so people get tracked too
     const b = $('#qaGo'); b.disabled = true; b.textContent = 'Building…';
-    try { const g = await aiWorld(SETTINGS[$('#qaSet').value], ''); const w = await putWorld({ name: g.name, tagline: g.tagline, tone: g.tone, lore: g.lore, regions: g.regions || [], factions: g.factions || [], start: g.start || {}, npcs: (g.npcs || []).map(n => ({ ...n, sketch: true })) });
+    try { const g = await aiWorld(SETTINGS[$('#qaSet').value], ''); const w = await putWorld({ name: g.name, tagline: g.tagline, tone: g.tone, lore: g.lore, rules: g.rules, regions: g.regions || [], factions: g.factions || [], start: g.start || {}, npcs: (g.npcs || []).map(n => ({ ...n, sketch: true })) });
       await listWorlds(); openAdventureSheet(w.id); }
     catch (e) { toast('⚠️ ' + e.message); b.disabled = false; b.textContent = 'Start'; }
   };

@@ -15,7 +15,7 @@ const WE = { w: null, sel: null };
 function autoLayout(w, force = false) {
   const rs = w.regions || []; const n = rs.length;
   rs.forEach((r, i) => {
-    r.kind ||= guessKind(r.name, true) || guessKind(r.desc || ''); r.danger ??= Math.min(4, Math.max(0, Math.round(i * 4 / Math.max(1, n - 1)) - (i === 0 ? 0 : 0)));
+    r.kind ||= guessKind(r.name, true) || guessKind(r.desc || ''); r.danger ??= Math.min(4, Math.round(i * 4 / Math.max(1, n - 1)));
     if (force || r.x == null) { const a = (i / n) * Math.PI * 2 + 0.6, rad = i === 0 ? 0 : 26 + (i % 2) * 12; r.x = Math.round(50 + Math.cos(a) * rad * (i === 0 ? 0 : 1)); r.y = Math.round(50 + Math.sin(a) * rad * 0.8 * (i === 0 ? 0 : 1)); }
     if (r.shop === undefined) r.shop = ['city', 'town', 'village', 'castle', 'coast'].includes(r.kind);
   });
@@ -84,7 +84,7 @@ function renderWorldEditor() {
     <div class="panel"><h2>// IDEA <small>let the AI draft everything, then make it yours</small></h2>
       <div class="chips">${Object.keys(GENRES).map(g => `<button class="chip ${w.genre === g ? 'on' : ''}" data-wg="${esc(g)}">${esc(g)}</button>`).join('')}</div>
       <textarea id="weIdea" rows="2" placeholder="e.g. A floating archipelago where storms carry magic, and I'm a disgraced sky-captain"></textarea>
-      <div class="row"><button class="primary" id="weGen">✨ ${w.regions.length ? 'Regenerate world' : 'Generate world'}</button><span class="hint" id="weSt"></span></div></div>
+      <div class="row"><button class="primary" id="weGen">✨ ${w.name && w.lore && !w.regions.length ? 'Fill in the rest' : w.regions.length ? 'Regenerate world' : 'Generate world'}</button><span class="hint" id="weSt">${w.name && w.lore ? 'Leave the idea empty to keep your name and lore and only generate what is missing. Type an idea to start over.' : ''}</span></div></div>
     <div class="wed-grid">
       <div class="panel"><h2>// BASICS</h2>
         <label class="glabel">Name<input id="we_name" value="${esc(w.name)}"></label>
@@ -150,10 +150,12 @@ function bindWorldEditor() {
   document.querySelectorAll('[data-wg]').forEach(b => b.onclick = () => { w.genre = b.dataset.wg; document.querySelectorAll('[data-wg]').forEach(x => x.classList.toggle('on', x === b)); });
   $('#weGen').onclick = async () => {
     readWorldEditor(); const b = $('#weGen'); b.disabled = true; st('Dreaming up a world… (~20 s)');
-    try { const g = await aiWorld($('#weIdea').value.trim(), w.genre);
-      Object.assign(w, { name: g.name || w.name, tagline: g.tagline || '', tone: g.tone || '', lore: g.lore || '', factions: (g.factions || []).map(f => ({ name: f.name, desc: f.desc })),
-        regions: (g.regions || []).map(r => ({ name: r.name, desc: r.desc })), npcs: [...(w.npcs || []).filter(n => n.sketch === false), ...(g.npcs || []).map(n => ({ ...n, sketch: true }))] });
-      w.start = { region: g.regions?.[0]?.name || '', hook: g.start?.hook || '' }; w.map = null;
+    const keep = !$('#weIdea').value.trim() && w.name && w.lore ? { name: w.name, tagline: w.tagline, tone: w.tone, lore: w.lore } : null;   // fill in the rest, keep your basics
+    try { const g = await aiWorld($('#weIdea').value.trim(), w.genre, st, keep);
+      Object.assign(w, { name: g.name || w.name, tagline: g.tagline || '', tone: g.tone || '', lore: g.lore || '', factions: (g.factions || []).map(f => ({ name: f.name, desc: f.desc, leader: f.leader || '' })),
+        regions: g.regions.map(r => ({ ...r })), npcs: [...(w.npcs || []).filter(n => n.sketch === false), ...(g.npcs || []).map(n => ({ ...n, sketch: true }))] });
+      w.rules = { ...w.rules, ...g.rules };
+      w.start = { region: (g.regions.find(r => r.name === g.start?.region) || g.regions.find(r => (r.danger || 0) <= 1) || g.regions[0])?.name || '', hook: g.start?.hook || '' }; w.map = null;
       autoLayout(w, true); renderWorldEditor(); st('Edit anything, then save. Paint the map art when the regions look right.'); }
     catch (e) { st('⚠️ ' + e.message); b.disabled = false; }
   };
