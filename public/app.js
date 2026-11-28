@@ -181,7 +181,7 @@ function closeSheet() { const m = $('#sheet'); m.classList.remove('open'); setTi
 // 'single-quoted speech' -> "double-quoted" (keeps apostrophes like I'm / don't intact)
 const normQuotes = (t) => String(t || '').replace(/(^|[\s*(—-])['‘]((?:(?!['‘’]\s).)+?[.!?,…—~-])['’](?=[\s*)]|$)/gm, '$1"$2"');
 function fmt(t) {
-  t = normQuotes(String(t || '').replace(/\[\[\w+:[^\]]*\]\]/g, '').replace(/^\[selfie\]$/gim, ''));
+  t = normQuotes(stripThink(String(t || '')).replace(/\[\[\w+:[^\]]*\]\]/g, '').replace(/^\[selfie\]$/gim, ''));
   return esc(fill(t)).replace(/\*([^*\n]+)\*/g, '<em>$1</em>').replace(/&quot;([^\n]*?)&quot;|“([^”\n]*?)”/g, (m, a, b) => `<q>${a ?? b}</q>`);
 }
 function mediaHtml(md, mi, msgIndex) {
@@ -333,6 +333,8 @@ async function streamPass(target, messages, extra = {}) {
   }
   return { finish, added };
 }
+// reasoning models may think out loud first: never show or keep that part
+const stripThink = (t) => String(t || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/gi, '').replace(/<think(?:ing)?>[\s\S]*$/i, '');
 const looksFinished = (t) => /[.!?…"”*)~♡♥]\s*$/.test(t.trim());
 // cont: an existing char message to keep writing (the ➜ button); otherwise a new reply.
 async function streamReply(cont = null) {
@@ -375,7 +377,7 @@ async function streamReply(cont = null) {
   } catch (e) {
     if (e.name !== 'AbortError') target.text += (target.text ? '\n\n' : '') + `⚠️ ${e.message}`;
   } finally {
-    target.streaming = false; target.text = target.text.trim();
+    target.streaming = false; target.text = stripThink(target.text).trim();
     if (window.MAX_OVERRIDE && !looksFinished(target.text)) { const k = Math.max(target.text.lastIndexOf('. '), target.text.lastIndexOf('." '), target.text.lastIndexOf('!'), target.text.lastIndexOf('.\n')); if (k > 40) target.text = target.text.slice(0, k + 1).trim(); }
     if (target.who) { const c = charOf(target); if (c) { const re = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); target.text = target.text.replace(new RegExp(`^\\**(${re(c.name)}|${re(c.name.split(' ')[0])})\\**\\s*:\\s*`, 'i'), ''); } }
     if (!target.text) msgs.splice(msgs.indexOf(target), 1);
@@ -391,7 +393,7 @@ async function llmOnce(system, user, max = 160, temp = 0.5) {
   if (r.status === 503) throw Object.assign(new Error('paused'), { paused: true });
   if (!r.ok) throw new Error('The chat AI is not running');
   const j = await r.json();
-  return (j.choices?.[0]?.message?.content || '').trim();
+  return stripThink(j.choices?.[0]?.message?.content || '').trim();
 }
 
 // ---------- ComfyUI ----------

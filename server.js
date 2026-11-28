@@ -151,7 +151,11 @@ async function installAddon(a) {
 
 // chat "brains": the user can switch between a fast and a smart model
 const CHAT_MODELS = [
-  { id: 'fast', name: 'Fast', model: 'Mag-Mell 12B', desc: 'Quick replies (~4 s), lighter on the GPU so pictures rarely pause the chat.', file: 'MN-12B-Mag-Mell-R1-Q4_K_M.gguf', builtin: true, vram: 9.5, ctx: 16384 },
+  { id: 'fast', name: 'Fast', model: 'Mag-Mell 12B', desc: 'The original model (Mag-Mell 12B). Quick, but more of a yes-girl than Rocinante-X.', file: 'MN-12B-Mag-Mell-R1-Q4_K_M.gguf', builtin: true, vram: 9.5, ctx: 16384 },
+  { id: 'rocx', name: 'Rocinante-X', model: 'Rocinante-X 12B v1', desc: 'Recommended. Won the NIGHTDECK test: firmer personalities, resists "I win" moves, cleanest game/feelings tracking. Same speed as Fast.', gb: 7.48, vram: 9.5, ctx: 16384,
+    file: 'TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf', url: 'https://huggingface.co/bartowski/TheDrummer_Rocinante-X-12B-v1-GGUF/resolve/main/TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf' },
+  { id: 'gemmar1', name: 'Gemma-R1', model: 'Gemma 3 R1 12B', desc: 'Gemma 3 tune with "less positivity": sharper, less agreeable characters.', gb: 7.3, vram: 9.8, ctx: 16384, noQuantKV: true,
+    file: 'TheDrummer_Gemma-3-R1-12B-v1-Q4_K_M.gguf', url: 'https://huggingface.co/bartowski/TheDrummer_Gemma-3-R1-12B-v1-GGUF/resolve/main/TheDrummer_Gemma-3-R1-12B-v1-Q4_K_M.gguf' },
   { id: 'smart', name: 'Smart', model: 'Cydonia 24B v4.3', desc: 'Twice the size: sharper personalities and better at saying no. On a 16 GB card it is slow (about 30-50 s per reply) and pauses for every picture/video. Close games and heavy apps for best speed.',
     file: 'TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf', gb: 11.5, vram: 12.6, ctx: 8192, noQuantKV: true,
     url: 'https://huggingface.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF/resolve/main/TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf' },
@@ -983,6 +987,13 @@ const server = http.createServer(async (r, res) => {
           .then(() => { d.state = 'done'; log(`Chat model ready: ${m.model}`); }).catch(e => { d.state = 'error'; d.error = e.message; log(`Chat model download failed: ${e.message}`); });
       }
       return json(res, 200, { ok: true });
+    }
+    if (p === '/api/chatmodels/remove' && r.method === 'POST') {   // delete a downloaded chat model that is not in use
+      const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id);
+      if (!m || m.builtin) return json(res, 400, { error: 'cannot remove this model' });
+      if (activeChatModel().id === m.id) return json(res, 400, { error: 'switch to another model first' });
+      const fp = path.join(chatModelDir(), m.file); if (fs.existsSync(fp)) { fs.unlinkSync(fp); log('Deleted chat model ' + m.file); }
+      return json(res, 200, { ok: true, freeGB: await diskFreeGB(chatModelDir()) });
     }
     if (p === '/api/chatmodels/cleanup' && r.method === 'POST') {   // remove rejected trial downloads
       const keep = new Set(CHAT_MODELS.map(m => m.file)); const out = [];

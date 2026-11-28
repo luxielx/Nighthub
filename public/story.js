@@ -250,6 +250,7 @@ async function replyIdeas() {
 }
 
 // ---------- chat brain (fast / smart model) ----------
+const m_gb = (id, j) => j.models.find(m => m.id === id)?.gb ?? '?';
 async function loadBrains() {
   const box = $('#brainBox'); if (!box) return;
   const j = await fetch('/api/chatmodels').then(r => r.json()).catch(() => null); if (!j) return;
@@ -257,12 +258,14 @@ async function loadBrains() {
   box.innerHTML = '<p class="hint" style="margin:0">Chat brain</p>' + j.models.map(m => {
     const d = m.dl, on = j.active === m.id;
     const right = on ? '<span class="pill ok">✓ in use</span>'
-      : m.installed ? `<button class="ghost sm" data-buse="${m.id}">Use this</button>`
+      : m.installed ? `<button class="ghost sm" data-buse="${m.id}">Use this</button>${m.builtin ? '' : `<button class="ghost sm" data-brm="${m.id}" title="Delete this model file">🗑</button>`}`
       : d?.state === 'downloading' ? `<div class="pbar"><i style="width:${(d.progress * 100).toFixed(1)}%"></i></div><small>${d.gotGB} / ${m.gb} GB</small>`
       : `<button class="primary sm" data-binst="${m.id}">⬇ Install · ${m.gb} GB</button>${d?.state === 'error' ? `<small class="err">${esc(d.error || '')}</small>` : ''}`;
     return `<div class="stylerow ${on ? 'on' : ''}"><div><b>${esc(m.name)}</b> <small>${esc(m.model)}</small><p class="hint">${esc(m.desc)}</p></div><div class="sr">${right}</div></div>`;
   }).join('');
   box.querySelectorAll('[data-binst]').forEach(b => b.onclick = async () => { b.disabled = true; const r = await fetch('/api/chatmodels/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.binst }) }).then(r => r.json()); if (r.error) toast(r.error); loadBrains(); });
+  box.querySelectorAll('[data-brm]').forEach(b => b.onclick = async () => { if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = `Delete ${m_gb(b.dataset.brm, j)} GB? Tap again`; return; }
+    const r = await fetch('/api/chatmodels/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.brm }) }).then(r => r.json()); toast(r.error ? '⚠️ ' + r.error : 'Deleted'); loadBrains(); });
   box.querySelectorAll('[data-buse]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Switching…'; await fetch('/api/chatmodels/use', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.buse }) }); toast('Chat brain switched: loading the new model…'); loadBrains(); });
   if (j.models.some(m => m.dl?.state === 'downloading')) setTimeout(loadBrains, 3000);
 }
