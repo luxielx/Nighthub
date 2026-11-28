@@ -1,0 +1,314 @@
+// NIGHTDECK story engine: relationship & personality, long-term memory, director notes, reply ideas.
+// Per-chat state is saved with the chat (chatState).
+
+const DIFF = {
+  easy:   { name: 'Easy',   start: 45, gain: 1.4, loss: 0.7, intimacy: 50, desc: 'Warm and open. Still has her own personality, but likes you quickly.' },
+  normal: { name: 'Normal', start: 22, gain: 1.0, loss: 1.0, intimacy: 70, desc: 'A real person. Has to get to know you. Says no when she means it.' },
+  hard:   { name: 'Hard',   start: 8,  gain: 0.6, loss: 1.4, intimacy: 82, desc: 'Guarded, proud and picky. Winning her over takes real effort over many talks.' },
+  brutal: { name: 'Brutal', start: 0,  gain: 0.4, loss: 1.8, intimacy: 92, desc: 'Cold or hostile at first. Mistakes cost a lot. A true challenge.' },
+};
+const STAGES = [
+  [0, 'Cold', 'distant and unimpressed; short answers, suspicious of his motives, will shut down advances firmly or walk away'],
+  [16, 'Stranger', 'polite but guarded; keeps him at arm\'s length, deflects flirting, does not share personal things'],
+  [32, 'Acquaintance', 'friendly on the surface but still testing him; may tease back lightly, refuses anything intimate'],
+  [48, 'Friend', 'enjoys his company and opens up a little; flirting is possible but she sets the pace and can say no'],
+  [64, 'Close', 'clearly likes him; flirty, affectionate, a bit vulnerable; physical closeness only if the moment feels right to her'],
+  [80, 'Romantic', 'in love or deeply attracted; intimate and passionate, but still herself, with her own opinions and limits'],
+  [92, 'Devoted', 'deeply bonded and trusting; completely herself with him'],
+];
+const MOODS = ['neutral', 'happy', 'playful', 'flirty', 'shy', 'annoyed', 'angry', 'sad', 'jealous', 'bored', 'curious', 'aroused', 'hurt', 'excited'];
+
+let chatState = null;
+let pendingState = null;      // promise of the post-reply state update
+let directorNote = null;      // {text, keep}
+
+function defaultState(diffKey) {
+  const d = diffKey || S.charDiff?.[cur?.file] || 'normal';
+  const st = DIFF[d] || DIFF.normal;
+  const carry = S.sharedMemory && !diffKey && typeof META !== 'undefined' ? META[cur?.file]?.mem?.rel : null;   // she remembers how she feels about you
+  if (carry) return { difficulty: carry.d || d, affection: carry.a, trust: carry.t, mood: 'neutral', lastChange: null, location: '', expression: 'neutral', memory: { summary: '', facts: [], upto: 0 }, director: null };
+  return { difficulty: d, affection: st.start, trust: st.start, mood: 'neutral', lastChange: null, location: '', expression: 'neutral',
+    memory: { summary: '', facts: [], upto: 0 }, director: null };
+}
+function ensureState() { if (!chatState) chatState = defaultState(); chatState.memory ||= { summary: '', facts: [], upto: 0 }; return chatState; }
+// relationship numbers: per chat, or per member inside a group chat
+function relState(file) {
+  const st = ensureState();
+  if (!isGroup()) return st;
+  st.members ||= {};
+  if (!st.members[file]) { const d = S.charDiff?.[file] || 'normal', v = (DIFF[d] || DIFF.normal).start; st.members[file] = { difficulty: d, affection: v, trust: v, mood: 'neutral', lastChange: null }; }
+  return st.members[file];
+}
+const stageOf = (a) => [...STAGES].reverse().find(s => a >= s[0]) || STAGES[0];
+const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
+
+// ---------- prompt block ----------
+function storyBlock() {
+  const me = who(), chat = ensureState(), st = relState(me.file), d = DIFF[st.difficulty] || DIFF.normal, n = me.name, u = S.user;
+  const [, stage, behave] = stageOf(st.affection);
+  const intimacyOk = st.affection >= d.intimacy && st.trust >= d.intimacy - 15;
+  const lines = [
+    `\n[Who ${n} really is]`,
+    `${n} is a real person, not an assistant and not a fantasy that exists to please ${u}. She has her own goals, plans, opinions, pride, insecurities, a life outside this conversation, and her personality as written above. She is not obligated to like ${u}, agree with him or do what he says.`,
+    `- She reacts to how ${u} actually treats her. Charm, humor, kindness, respect, patience, listening and effort slowly win her over. Rudeness, arrogance, neediness, being pushy, boring or creepy makes her colder: she pushes back, mocks him, sets boundaries, changes the subject, gets angry, or leaves.`,
+    `- She can say no, disagree, argue, make demands, have her own agenda, be busy, get jealous, sulk or hold a grudge. She does not forgive instantly. Her mood changes only for a reason.`,
+    `- Do not give in just because ${u} asks, insists or describes it happening. If ${u} writes actions for her or forces the scene, she reacts in character (pulls away, slaps his hand, laughs at him, refuses) instead of complying.`,
+    `- Keep her consistent: her speech style, values and quirks from the description always apply, at every relationship level.`,
+    `\n[Relationship right now]`,
+    `Affection ${st.affection}/100 (${stage}), trust ${st.trust}/100, mood: ${st.mood}.`,
+    `At this level she is ${behave}.`,
+    intimacyOk ? `She is now open to romance and intimacy with ${u} if it fits the moment and her mood, and she can still decline when she is not in the mood.`
+      : `She is NOT ready for sex or heavy intimacy with ${u} yet. If he pushes for it, she refuses in character (that is part of the challenge); she might hint at what would earn it.`,
+    st.difficulty === 'hard' || st.difficulty === 'brutal' ? `She is hard to impress. Compliments alone do nothing; she respects confidence, wit and actions, and she tests him.` : '',
+  ];
+  const m = chat.memory;
+  if (m.summary) lines.push(`\n[Story so far (earlier events, older than the chat below)]\n${m.summary}`);
+  if (m.facts?.length) lines.push(`\n[Facts to remember]\n${m.facts.map(f => '- ' + f).join('\n')}`);
+  if (chat.location) lines.push(`\n[Current place] ${chat.location}`);
+  const dn = chat.director;
+  if (dn?.text) lines.push(`\n[Director's note for the next reply; follow it naturally, never mention it] ${dn.text}`);
+  return fill(lines.filter(Boolean).join('\n') + (typeof lifeBlock === 'function' ? lifeBlock(me) : ''));
+}
+
+// ---------- after each reply: update relationship, mood, facts, place ----------
+async function jsonLLM(system, user, max = 220, temp = 0.3) {
+  const t = await llmOnce(system, user, max, temp);
+  const body = t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
+  try { return JSON.parse(body); } catch (e) {   // lenient fallback: pick out simple fields
+    const o = {};
+    for (const m of body.matchAll(/"(\w+)"\s*:\s*(-?\d+(?:\.\d+)?|"[^"]*")/g)) o[m[1]] = m[2].startsWith('"') ? m[2].slice(1, -1) : +m[2];
+    const f = body.match(/"facts"\s*:\s*\[([\s\S]*?)\]/); o.facts = f ? [...f[1].matchAll(/"([^"]{6,200})"/g)].map(x => x[1]) : [];
+    if (!Object.keys(o).length) throw e; return o;
+  }
+}
+function afterReply(target) {
+  if (!cur || !target?.text || target.text.startsWith('⚠️')) return;
+  if (isAdventure()) { pendingState = rpgAfter(target).then(() => compressMemory()).catch(() => {}); return pendingState; }   // RPG: engine tags only, no extra AI call
+  const chat = ensureState(), ch = charOf(target) || cur, st = relState(ch.file);
+  chat.lastSeen = Date.now(); chat.awayGap = 0;
+  if (/^\[selfie\]$/im.test(target.text)) { target.text = target.text.replace(/^\[selfie\]$/gim, '').trim(); setTimeout(() => autoSelfie(target, ch, true), 300); }
+  if (chat.director && !chat.director.keep) chat.director = null;
+  const iu = msgs.lastIndexOf(target), userMsg = [...msgs.slice(0, iu)].reverse().find(m => m.role === 'user');
+  const file = cur.file, chatId = curChat;
+  pendingState = (async () => {
+    try {
+      const j = await jsonLLM('Rate a roleplay turn. Output one compact JSON object only.',
+        `${ch.name}: ${(ch.data.personality || ch.data.description || '').replace(/\s+/g, ' ').slice(0, 400)}\nNow: affection ${st.affection}, trust ${st.trust}, mood ${st.mood}, place ${chat.location || '?'}\n` +
+        `${S.user}: ${(userMsg?.text || '-').slice(0, 700)}\n${ch.name}: ${target.text.slice(0, 1000)}\n` +
+        `How does SHE feel about his last message, by HER personality? Small talk 0, nice +1..+3, great +4..+6, rude/arrogant/pushy -4..-10, unwanted touch or sex -6..-12.\n` +
+        `{"affection":n,"trust":n,"mood":"${MOODS.join('|')}","reason":"<=8 words","place":"2-5 words","facts":["<=2 new lasting facts (names, promises, plans, likes)"],` + lifeJsonAsk(ch) + `,"selfie":true only if she would send/show a picture right now}`, 170, 0.3);
+      if (file !== cur?.file || chatId !== curChat) return;   // user switched chat meanwhile
+      const d = DIFF[st.difficulty] || DIFF.normal;
+      const sc = (v) => { v = Math.max(-15, Math.min(8, +v || 0)); return v > 0 ? v * d.gain : v * d.loss; };
+      const da = sc(j.affection), dt = sc(j.trust);
+      st.affection = clamp(st.affection + da); st.trust = clamp(st.trust + dt);
+      if (MOODS.includes(String(j.mood).toLowerCase())) st.mood = String(j.mood).toLowerCase();
+      const oldPlace = placeKey(chat.location);
+      if (j.place && String(j.place).length < 60) chat.location = String(j.place);
+      target.mood = st.mood; lifeAfter(j, ch, target);
+      if (placeKey(chat.location) !== oldPlace) placeChanged();
+      if (j.selfie === true || j.selfie === 'true') setTimeout(() => autoSelfie(target, ch), 300);
+      const newFacts = [];
+      for (const f of (Array.isArray(j.facts) ? j.facts : []).slice(0, 2)) {
+        const t = String(f || '').trim(); if (t.length > 5 && t.length < 200 && !chat.memory.facts.some(x => x.toLowerCase() === t.toLowerCase())) { chat.memory.facts.push(t); newFacts.push(t); }
+      }
+      chat.memory.facts = chat.memory.facts.slice(-30);
+      st.lastChange = { a: Math.round(da), t: Math.round(dt), reason: String(j.reason || '').slice(0, 60), at: Date.now() };
+      target.rel = st.lastChange;
+      if (typeof shareMemory === 'function') shareMemory(ch, { facts: newFacts, rel: { a: st.affection, t: st.trust, mood: st.mood, d: st.difficulty } });
+      renderRel(true); saveChat();
+    } catch (e) { /* the chat still works without the update */ }
+    try { await compressMemory(); } catch (e) {}
+  })();
+  return pendingState;
+}
+
+// ---------- long-term memory: summarize what fell out of the window ----------
+function historyStart(limitChars) {
+  let n = 0;
+  for (let i = msgs.length - 1; i >= 0; i--) { n += (msgs[i].text || '').length; if (n > limitChars) return i + 1; }
+  return 0;
+}
+let compressing = false;
+async function compressMemory(force = false) {
+  const st = ensureState(); if (compressing) return;
+  const start = historyStart(Math.min(+S.ctx, ((window.MODEL_CTX || 16384) - 2500) * 3.2) * 0.85);   // summarize a bit before it actually falls out
+  if (start - st.memory.upto < (force ? 1 : 6)) return;
+  compressing = true; renderRel();
+  try {
+    while (st.memory.upto < start) {
+      let end = st.memory.upto, chars = 0;
+      while (end < start && chars < 9000) { chars += (msgs[end].text || '').length; end++; }
+      const part = msgs.slice(st.memory.upto, end).map(m => `${nameOf(m)}: ${(m.text || '').replace(/\s+/g, ' ')}`).join('\n');
+      const t = await llmOnce('You keep the memory of a long roleplay. Write in past tense, third person, plain prose.',
+        `Characters: ${members().map(c => c.name).join(', ')} and ${S.user}.\n\nSummary so far:\n${st.memory.summary || '(nothing yet)'}\n\nNext part of the chat:\n${part}\n\n` +
+        `Write the updated summary of the whole story so far (max 250 words). Keep: key events in order, how their relationship developed, promises, conflicts, secrets, names, places, ` +
+        `and anything ${members().map(c => c.name).join(' or ')} would remember or resent. Drop small talk. Output only the summary.`, 450);
+      if (!t || t.length < 40) break;
+      st.memory.summary = t.trim(); st.memory.upto = end; saveChat();
+      if (!isGroup() && typeof shareMemory === 'function') shareMemory(cur, { summary: st.memory.summary, chatId: curChat });
+    }
+  } finally { compressing = false; renderRel(); }
+}
+
+// ---------- relationship chip + sheet ----------
+function renderRel(pulse = false) {
+  const el = $('#relChip'); if (!el || !cur) return;
+  el.hidden = isAdventure(); if (el.hidden) return;
+  if (isGroup()) {
+    el.innerHTML = members().map(c => { const r = relState(c.file), lc = r.lastChange, fresh = lc && Date.now() - lc.at < 20000 && lc.a;
+      return `<span class="gm">${c.avatar ? `<img src="${c.avatar}">` : ''}<span class="heart">❤</span><b>${r.affection}</b>${fresh ? `<span class="delta ${lc.a >= 0 ? 'up' : 'down'}">${lc.a >= 0 ? '+' : ''}${lc.a}</span>` : ''}</span>`; }).join('') + (compressing ? '<span class="spin sm"></span>' : '');
+    el.title = members().map(c => `${c.name}: ${stageOf(relState(c.file).affection)[1]}, ${relState(c.file).mood}`).join(' · ');
+    if (pulse) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
+    return;
+  }
+  const st = ensureState(), [, stage] = stageOf(st.affection), lc = st.lastChange;
+  const fresh = lc && Date.now() - lc.at < 20000 && (lc.a || lc.t);
+  el.innerHTML = `<span class="heart" style="--p:${st.affection}%">❤</span><b>${st.affection}</b><span class="stg">${stage}</span>${fresh ? `<span class="delta ${lc.a >= 0 ? 'up' : 'down'}">${lc.a >= 0 ? '+' : ''}${lc.a}</span>` : ''}${compressing ? '<span class="spin sm"></span>' : ''}`;
+  el.title = `${DIFF[st.difficulty].name} · mood: ${st.mood}${lc?.reason ? ' · ' + lc.reason : ''}`;
+  if (pulse && fresh) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
+}
+function openRelSheet(file) {
+  const ms = members(), me = ms.find(c => c.file === file) || (isGroup() ? who() : cur);
+  const chat = ensureState(), st = relState(me.file), [, stage, behave] = stageOf(st.affection), d = DIFF[st.difficulty];
+  sheet(`${isGroup() ? `<div class="chips">${ms.map(c => `<button class="chip ${c.file === me.file ? 'on' : ''}" data-rm="${esc(c.file)}">${esc(c.name)}</button>`).join('')}</div>` : ''}<h3>❤ ${esc(me.name)} &amp; you</h3>
+    <div class="relbars">
+      <label>Affection <b>${st.affection}</b> · ${stage}<div class="pbar big"><i style="width:${st.affection}%"></i></div></label>
+      <label>Trust <b>${st.trust}</b><div class="pbar big trust"><i style="width:${st.trust}%"></i></div></label>
+      <p class="hint">Mood: <b>${esc(st.mood)}</b>${st.location ? ` · Place: <b>${esc(st.location)}</b>` : ''}${st.lastChange?.reason ? ` · Last: ${st.lastChange.a >= 0 ? '+' : ''}${st.lastChange.a} (${esc(st.lastChange.reason)})` : ''}</p>
+      <p class="hint">Right now she is ${esc(fill(behave))}. Intimacy unlocks around ${d.intimacy} affection.</p>
+    </div>
+    <details class="adv"><summary>🏆 Milestones</summary>${timelineHtml(me.file)}</details>
+    <label class="glabel">Difficulty for ${esc(me.name)}<select id="relDiff">${Object.entries(DIFF).map(([k, v]) => `<option value="${k}" ${k === st.difficulty ? 'selected' : ''}>${v.name}: ${v.desc}</option>`).join('')}</select></label>
+    <label class="glabel">Story so far <small>(her long-term memory, edit freely)</small><textarea id="relSum" rows="5" placeholder="Fills in automatically as the chat gets long.">${esc(chat.memory.summary)}</textarea></label>
+    <label class="glabel">Facts she remembers <small>(one per line)</small><textarea id="relFacts" rows="4" placeholder="Names, promises, preferences… added automatically.">${esc(chat.memory.facts.join('\n'))}</textarea></label>
+    <div class="row wrap">
+      ${me.avatar ? `<button class="ghost sm" id="relExpr" title="8 portraits (happy, shy, angry…) that switch with her mood">🎭 ${exprCache[me.file] && Object.keys(exprCache[me.file]).length ? 'Redo' : 'Make'} mood avatars</button>` : ''}
+      <button class="ghost sm" id="relSumNow">🧠 Summarize older messages now</button>
+      <button class="ghost sm" id="relReset" title="Back to the starting values of this difficulty">↺ Reset relationship</button>
+    </div>
+    <div class="row end"><button class="primary" id="relSave">Save</button></div>`);
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => openRelSheet(b.dataset.rm));
+  const ex = $('#relExpr'); if (ex) ex.onclick = async () => { ex.disabled = true; ex.textContent = '🎭 Queued…';
+    try { await makeExpressions(me, (d, n) => { ex.textContent = `🎭 ${d}/${n} done…`; }); ex.textContent = '✓ Mood avatars ready'; renderedCount = msgs.length; renderMsgs(); }
+    catch (e) { ex.textContent = '⚠️ ' + e.message; ex.disabled = false; } };
+  $('#relSave').onclick = () => {
+    const nd = $('#relDiff').value;
+    if (nd !== st.difficulty) { st.difficulty = nd; S.charDiff = { ...(S.charDiff || {}), [me.file]: nd }; saveSettings(); }
+    chat.memory.summary = $('#relSum').value.trim();
+    chat.memory.facts = $('#relFacts').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 40);
+    saveChat(); renderRel(); closeSheet();
+  };
+  $('#relReset').onclick = () => { const b = $('#relReset'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Reset? Tap again'; return; }
+    const v = DIFF[$('#relDiff').value].start; Object.assign(st, { difficulty: $('#relDiff').value, affection: v, trust: v, mood: 'neutral', lastChange: null }); saveChat(); renderRel(); closeSheet(); toast('Relationship reset'); };
+  $('#relSumNow').onclick = async () => { const b = $('#relSumNow'); b.disabled = true; b.textContent = 'Summarizing…';
+    try { await compressMemory(true); $('#relSum').value = chat.memory.summary; b.textContent = chat.memory.summary ? '✓ Updated' : 'Chat is still short: nothing to summarize'; } catch (e) { b.textContent = '⚠️ ' + e.message; } };
+}
+
+// ---------- director ----------
+const DIRECTOR_IDEAS = ['She gets a call from someone and gets jealous / suspicious', 'Time skip to that evening', 'It suddenly starts pouring rain', 'Someone from her past shows up',
+  'She is in a bad mood today for her own reasons', 'She challenges him to a game with a bet', 'She has a secret she is hiding', 'Make the scene more romantic', 'Raise the tension: an argument starts', 'She teases him mercilessly'];
+function openDirector() {
+  const st = ensureState(), dn = st.director;
+  sheet(`<h3>🎬 Scene director</h3><p class="hint">Steer the story without saying it in the chat. ${esc(isGroup() ? 'They' : cur.name)} won't know it came from you.</p>
+    <p class="hint" style="margin:6px 0 0">Special scenes (unlock with affection)</p>${scenesHtml()}
+    <div class="chips">${DIRECTOR_IDEAS.map((t, i) => `<button class="chip" data-di="${i}">${esc(t)}</button>`).join('')}</div>
+    <label class="glabel">Your direction<textarea id="dirText" rows="3" placeholder="e.g. She is secretly nervous about her exam tomorrow">${esc(dn?.text || '')}</textarea></label>
+    <label class="switch"><input type="checkbox" id="dirKeep" ${dn?.keep ? 'checked' : ''}><span></span> Keep it for every reply until I clear it <small class="hint">(off = next reply only)</small></label>
+    <div class="row end"><button class="ghost" id="dirClear">Clear</button><button class="primary" id="dirOk">Set direction</button></div>`);
+  document.querySelectorAll('[data-di]').forEach(b => b.onclick = () => { $('#dirText').value = DIRECTOR_IDEAS[+b.dataset.di]; });
+  document.querySelectorAll('[data-scene]').forEach(b => b.onclick = () => { $('#dirText').value = SPECIAL_SCENES[+b.dataset.scene][1] + '. Set it up naturally in this reply.'; });
+  $('#dirClear').onclick = () => { st.director = null; saveChat(); renderDirector(); closeSheet(); };
+  $('#dirOk').onclick = () => { const t = $('#dirText').value.trim(); st.director = t ? { text: t, keep: $('#dirKeep').checked } : null; saveChat(); renderDirector(); closeSheet(); };
+}
+function renderDirector() { const b = $('#btnDirect'); if (!b) return; const dn = chatState?.director; b.classList.toggle('on', !!dn?.text); b.title = dn?.text ? 'Direction: ' + dn.text : 'Steer the scene'; }
+
+// ---------- reply ideas ----------
+async function replyIdeas() {
+  if (!cur || busy) return;
+  const box = $('#ideas'); box.hidden = false; box.innerHTML = '<span class="spin sm"></span> Thinking of replies…';
+  try {
+    await pendingState;
+    const recent = msgs.filter(m => !m.streaming).slice(-6).map(m => `${nameOf(m)}: ${fill(m.text || '').slice(0, 700)}`).join('\n');
+    const tg = who(), st = relState(tg.file);
+    const ask = () => llmOnce(`You suggest what ${S.user} could say next in a roleplay. Output one JSON object only. Inside JSON strings never use double quotes; write speech without quote marks.`,
+      `${tg.name}'s personality: ${(tg.data.personality || '').slice(0, 500)}\nRelationship: affection ${st.affection}/100, her mood: ${st.mood}\n\nRecent chat:\n${recent}\n\n` +
+      `Write 3 short options for ${S.user}'s NEXT message. Each one is said or done BY ${S.user}${isGroup() ? '' : ` TO ${tg.name}`}, in first person ("I", "me"), never in ${tg.name}'s voice. ` +
+      `Max 20 words each, may include a short *action*. Option 1 charming or flirty, option 2 bold or teasing, option 3 moves the story forward. ` +
+      `Pick what would actually work on ${tg.name} given HER personality and mood. Return {"ideas":[{"tag":"Flirty","text":"..."},{"tag":"Bold","text":"..."},{"tag":"Story","text":"..."}]}`, 220, 0.8);
+    const parse = (t) => { try { return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)).ideas || []; }
+      catch (e) { return [...t.matchAll(/"tag"\s*:\s*"([^"]*)"\s*,\s*"text"\s*:\s*"([\s\S]*?)"\s*}/g)].map(m => ({ tag: m[1], text: m[2].replace(/\\"/g, '"') })); } };
+    let list = parse(await ask()); if (list.length < 2) list = parse(await ask());
+    const j = { ideas: list };
+    const bad = new RegExp(`^\\*?(${members().map(c => c.name.split(' ')[0]).join('|')})\\b|,\\s*${S.user}\\b|^${S.user}\\b`, 'i');
+    const ideas = (j.ideas || []).filter(x => x?.text && !bad.test(x.text)).slice(0, 3);
+    if (!ideas.length) throw new Error('try again');
+    box.innerHTML = ideas.map((x, i) => `<button class="idea" data-ii="${i}"><b>${esc(x.tag || 'Idea')}</b>${esc(x.text)}</button>`).join('') + '<button class="idea x" data-ix>✕</button>';
+    box.querySelectorAll('[data-ii]').forEach(b => b.onclick = () => { input.value = ideas[+b.dataset.ii].text; input.dispatchEvent(new Event('input')); input.focus(); box.hidden = true; });
+    box.querySelector('[data-ix]').onclick = () => { box.hidden = true; };
+  } catch (e) { box.innerHTML = `<span class="hint">No ideas right now (${esc(e.message)})</span>`; setTimeout(() => { box.hidden = true; }, 3000); }
+}
+
+// ---------- chat brain (fast / smart model) ----------
+async function loadBrains() {
+  const box = $('#brainBox'); if (!box) return;
+  const j = await fetch('/api/chatmodels').then(r => r.json()).catch(() => null); if (!j) return;
+  window.MODEL_CTX = j.models.find(m => m.id === j.active)?.ctx || 16384;
+  box.innerHTML = '<p class="hint" style="margin:0">Chat brain</p>' + j.models.map(m => {
+    const d = m.dl, on = j.active === m.id;
+    const right = on ? '<span class="pill ok">✓ in use</span>'
+      : m.installed ? `<button class="ghost sm" data-buse="${m.id}">Use this</button>`
+      : d?.state === 'downloading' ? `<div class="pbar"><i style="width:${(d.progress * 100).toFixed(1)}%"></i></div><small>${d.gotGB} / ${m.gb} GB</small>`
+      : `<button class="primary sm" data-binst="${m.id}">⬇ Install · ${m.gb} GB</button>${d?.state === 'error' ? `<small class="err">${esc(d.error || '')}</small>` : ''}`;
+    return `<div class="stylerow ${on ? 'on' : ''}"><div><b>${esc(m.name)}</b> <small>${esc(m.model)}</small><p class="hint">${esc(m.desc)}</p></div><div class="sr">${right}</div></div>`;
+  }).join('');
+  box.querySelectorAll('[data-binst]').forEach(b => b.onclick = async () => { b.disabled = true; const r = await fetch('/api/chatmodels/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.binst }) }).then(r => r.json()); if (r.error) toast(r.error); loadBrains(); });
+  box.querySelectorAll('[data-buse]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Switching…'; await fetch('/api/chatmodels/use', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.buse }) }); toast('Chat brain switched: loading the new model…'); loadBrains(); });
+  if (j.models.some(m => m.dl?.state === 'downloading')) setTimeout(loadBrains, 3000);
+}
+loadBrains();
+
+// ---------- group chats ----------
+function renderGroupBar() {
+  const bar = $('#groupBar'); if (!bar) return;
+  if (!isGroup()) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.innerHTML = '<span class="hint">Let someone talk:</span>' + members().map(c => `<button class="gbtn" data-talk="${esc(c.file)}" title="${esc(c.name)} speaks next">${c.avatar ? `<img src="${c.avatar}">` : ''}${esc(c.name.split(' ')[0])}</button>`).join('');
+  bar.querySelectorAll('[data-talk]').forEach(b => b.onclick = () => { if (busy) return; speaker = chars.find(c => c.file === b.dataset.talk); streamReply(); });
+}
+function openGroupSheet(group = null) {
+  const solo = chars.filter(c => !isGroup(c));
+  const sel = new Set(group ? group.data.extensions.nightdeck.group : []);
+  sheet(`<h3>👥 ${group ? 'Edit group' : 'New group chat'}</h3><p class="hint">Pick 2–4 characters. Each keeps her own personality and her own feelings about you; they can also get along or clash with each other.</p>
+    <div class="gpick">${solo.map(c => `<button class="gpc ${sel.has(c.file) ? 'on' : ''}" data-gp="${esc(c.file)}">${avatarHtml(c)}<b>${esc(c.name)}</b></button>`).join('')}</div>
+    <label class="glabel">Scene <small>(where are you all, what is going on)</small><textarea id="gScene" rows="3" placeholder="e.g. A rainy Friday night at Rin's bar; Sakura stops by after closing her ramen stall.">${esc(group?.data.scenario || '')}</textarea></label>
+    <div class="row wrap"><button class="ghost sm" id="gIdea">✨ Write a scene for me</button></div>
+    <div class="row end"><button class="ghost" id="gCancel">Cancel</button><button class="primary" id="gSave">${group ? 'Save' : 'Start group chat'}</button></div>`);
+  document.querySelectorAll('[data-gp]').forEach(b => b.onclick = () => { const f = b.dataset.gp; if (sel.has(f)) sel.delete(f); else if (sel.size < 4) sel.add(f); b.classList.toggle('on', sel.has(f)); });
+  $('#gCancel').onclick = closeSheet;
+  $('#gIdea').onclick = async () => {
+    const ms = solo.filter(c => sel.has(c.file)); if (ms.length < 2) return toast('Pick at least 2 characters first');
+    const b = $('#gIdea'); b.disabled = true; b.textContent = 'Writing…';
+    try { $('#gScene').value = (await llmOnce('You write short, juicy setups for group roleplay scenes. All characters are adults.',
+      `Characters:\n${ms.map(c => `- ${c.name}: ${(c.data.description || '').replace(/\s+/g, ' ').slice(0, 400)}`).join('\n')}\n\nWrite a 2-3 sentence scene setup where ${S.user} is together with all of them. Give it some tension or fun (rivalry, a secret, a bet, an awkward coincidence). Output only the setup.`, 160, 0.9)).trim(); }
+    catch (e) { toast(e.message); }
+    b.disabled = false; b.textContent = '✨ Write a scene for me';
+  };
+  $('#gSave').onclick = async () => {
+    const ms = solo.filter(c => sel.has(c.file)); if (ms.length < 2) return toast('Pick at least 2 characters');
+    const scene = $('#gScene').value.trim();
+    const name = ms.map(c => c.name.split(' ')[0]).join(' & ');
+    const file = group?.file || ('Group_' + ms.map(c => c.name.split(' ')[0]).join('_').replace(/[^\w]/g, '') + '.json');
+    const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: `Group chat with ${ms.map(c => c.name).join(', ')}.`, personality: '', scenario: scene,
+      first_mes: scene ? `*${scene}*` : `*${ms.map(c => c.name).join(' and ')} are both here with you.*`, tags: ['group'], extensions: { nightdeck: { group: ms.map(c => c.file) } } } };
+    await fetch('/api/characters?file=' + encodeURIComponent(file), { method: 'POST', body: JSON.stringify(card) });
+    closeSheet(); await loadChars(); const g = chars.find(c => c.file === file); if (g) openChar(g);
+  };
+}
+
+// ---------- wiring ----------
+$('#relChip').onclick = () => cur && openRelSheet();
+$('#btnDirect').onclick = () => cur && openDirector();
+$('#btnIdeas').onclick = replyIdeas;
+$('#btnGroup') && ($('#btnGroup').onclick = () => openGroupSheet());
+setInterval(() => renderRel(), 5000);

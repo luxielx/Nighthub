@@ -1,0 +1,23 @@
+# Personal data: never commit (backed up locally to ../backups instead)
+nightdeck.config.json
+characters/
+data/
+voices/
+voices.json
+logs/
+tts-gpu/
+backups/
+
+# Models & binaries
+*.gguf
+*.safetensors
+*.pth
+*.ckpt
+*.zip
+
+# Misc
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

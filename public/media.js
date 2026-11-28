@@ -1,0 +1,193 @@
+// NIGHTDECK media extras: add-ons, face reference, enhance/upscale, expressions, auto selfies, scene backgrounds.
+
+let ADDONS = [];
+const addonOk = (id) => !!ADDONS.find(a => a.id === id)?.installed;
+async function loadAddons() {
+  try { ADDONS = await fetch('/api/addons').then(r => r.json()); } catch (e) {}
+  renderAddons();
+  if (ADDONS.some(a => a.dl?.state === 'downloading')) setTimeout(loadAddons, 2500);
+}
+function renderAddons() {
+  const box = $('#addonList'); if (!box) return;
+  const missing = ADDONS.filter(a => !a.installed && a.dl?.state !== 'downloading');
+  box.innerHTML = ADDONS.map(a => {
+    const d = a.dl;
+    const right = a.installed ? '<span class="pill ok">✓ installed</span>'
+      : d?.state === 'downloading' ? `<div class="pbar"><i style="width:${((d.progress || 0) * 100).toFixed(1)}%"></i></div><small>${esc(d.phase || '')}</small>`
+      : `<button class="primary sm" data-ainst="${a.id}">⬇ ${a.mb >= 1000 ? (a.mb / 1000).toFixed(1) + ' GB' : a.mb + ' MB'}</button>${d?.state === 'error' ? `<small class="err">${esc(d.error || '')}</small>` : ''}`;
+    return `<div class="stylerow"><div><b>${esc(a.name)}</b><p class="hint">${esc(a.desc)}</p></div><div class="sr">${right}</div></div>`;
+  }).join('') + (missing.length > 1 ? `<button class="primary" id="addonAll">⬇ Install all (${missing.map(a => a.mb).reduce((x, y) => x + y, 0) >= 1000 ? (missing.map(a => a.mb).reduce((x, y) => x + y, 0) / 1000).toFixed(1) + ' GB' : missing.map(a => a.mb).reduce((x, y) => x + y, 0) + ' MB'})</button>` : '');
+  const go = async (ids) => { await fetch('/api/addons/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }); loadAddons(); };
+  box.querySelectorAll('[data-ainst]').forEach(b => b.onclick = () => { b.disabled = true; go([b.dataset.ainst]); });
+  const all = $('#addonAll'); if (all) all.onclick = () => { all.disabled = true; go(missing.map(a => a.id)); };
+}
+
+// ---------- face reference (IP-Adapter): her avatar, uploaded once ----------
+const faceRefs = {};
+async function faceRefFor(c) {
+  if (!c?.avatar || !addonOk('face')) return null;
+  if (faceRefs[c.file]) return faceRefs[c.file];
+  const { name } = await uploadToComfy(c.avatar, `face_${c.file.replace(/[^\w]/g, '_')}.png`);
+  return (faceRefs[c.file] = name);
+}
+
+// ---------- enhance (hi-res fix) & upscale ----------
+function mediaMeta(url) {
+  const g = gallery.find(x => x.url === url); if (g) return g;
+  for (const m of msgs) for (const x of (m.media || [])) if (x.url === url) return { ...x, char: m.who || cur?.file };
+  return { url };
+}
+async function enhanceImage(url, mode) {
+  const meta = mediaMeta(url), styleId = styleById(meta.style || S.style).id, st = styleById(styleId);
+  const { name, blob } = await uploadToComfy(url);
+  const bmp = await createImageBitmap(blob);
+  let wf;
+  if (mode === 'upscale') {
+    wf = { '1': { class_type: 'LoadImage', inputs: { image: name } },
+      '2': { class_type: 'UpscaleModelLoader', inputs: { model_name: 'RealESRGAN_x4plus_anime_6B.pth' } },
+      '3': { class_type: 'ImageUpscaleWithModel', inputs: { upscale_model: ['2', 0], image: ['1', 0] } },
+      '4': { class_type: 'ImageScaleBy', inputs: { image: ['3', 0], upscale_method: 'lanczos', scale_by: 0.5 } },
+      '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/up', images: ['4', 0] } } };
+  } else {   // re-draw at 1.5x with low denoise: sharper face, eyes, hands and details
+    const pos = meta.prompt || stylePos(styleId), scale = Math.min(1.5, 2048 / Math.max(bmp.width, bmp.height));
+    const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
+    wf = { '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } },
+      '1': { class_type: 'LoadImage', inputs: { image: name } },
+      '2': { class_type: 'ImageScaleBy', inputs: { image: ['1', 0], upscale_method: 'lanczos', scale_by: scale } },
+      '5': { class_type: 'VAEEncode', inputs: { pixels: ['2', 0], vae: ['4', 2] } },
+      '6': { class_type: 'CLIPTextEncode', inputs: { text: pos + ', highly detailed face, detailed eyes, detailed hands, sharp focus', clip } },
+      '7': { class_type: 'CLIPTextEncode', inputs: { text: `${styleNeg(styleId)}, ${SAFE_NEG}`, clip } },
+      '3': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: 24, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 0.38, model: ['4', 0], positive: ['6', 0], negative: ['7', 0], latent_image: ['5', 0] } },
+      '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } },
+      '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/enh', images: ['8', 0] } } };
+    if (st.clipSkip > 1) wf['10'] = { class_type: 'CLIPSetLastLayer', inputs: { stop_at_clip_layer: -st.clipSkip, clip: ['4', 1] } };
+  }
+  const out = await jobRun('image', wf, (l) => { const b = $('#lbStatus'); if (b) b.textContent = l; });
+  const x = { ...out[0], prompt: meta.prompt || '', style: styleId };
+  addToGallery([x], meta.char || null);
+  return x;
+}
+function lightboxExtras(src, tag) {   // called by zoom()
+  if (tag === 'VIDEO') return '';
+  return `<button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
+}
+function bindLightboxExtras(src) {
+  const run = async (mode, b) => {
+    b.disabled = true; const st = $('#lbStatus'); st.textContent = 'Queued…';
+    try { const x = await enhanceImage(src, mode); zoom(x.url, 'IMG'); toast(mode === 'upscale' ? 'Upscaled 2× · saved to gallery' : 'Enhanced · saved to gallery'); }
+    catch (e) { st.textContent = '⚠️ ' + e.message; b.disabled = false; }
+  };
+  const e = $('#lbEnh'); if (e) e.onclick = () => run('enhance', e);
+  const u = $('#lbUp'); if (u) u.onclick = () => run('upscale', u);
+}
+
+// ---------- expressions: mood avatars ----------
+const EXPRESSIONS = {
+  neutral: 'calm, slight smile', happy: 'happy, smile, open mouth, sparkling eyes', flirty: 'seductive smile, half-closed eyes, blush, looking at viewer',
+  shy: 'shy, blush, looking away, embarrassed', annoyed: 'annoyed, frown, pout, crossed arms', angry: 'angry, glaring, furrowed brow, clenched teeth',
+  sad: 'sad, teary eyes, frown, looking down', surprised: 'surprised, wide eyes, open mouth',
+};
+const MOOD_TO_EXPR = { neutral: 'neutral', happy: 'happy', playful: 'happy', excited: 'happy', flirty: 'flirty', aroused: 'flirty', shy: 'shy', annoyed: 'annoyed', bored: 'annoyed',
+  angry: 'angry', jealous: 'angry', sad: 'sad', hurt: 'sad', curious: 'surprised' };
+const exprCache = {};
+async function loadExpressions(file) {
+  if (exprCache[file]) return exprCache[file];
+  try { exprCache[file] = await fetch('/api/expressions/' + encodeURIComponent(file)).then(r => r.json()); } catch (e) { exprCache[file] = {}; }
+  return exprCache[file];
+}
+function exprAvatar(c, mood) {
+  const set = exprCache[c?.file]; if (!set || !mood) return null;
+  return set[MOOD_TO_EXPR[mood] || 'neutral'] || null;
+}
+async function makeExpressions(c, onProgress) {
+  const tags = c.data?.extensions?.nightdeck?.image_tags || (await aiOptionsTagsFor(c));
+  const keys = Object.keys(EXPRESSIONS); let done = 0;
+  const faceRef = await faceRefFor(c).catch(() => null);
+  const styleId = styleById(S.charStyle?.[c.file] || S.style).id;
+  await Promise.all(keys.map(async (k) => {
+    const pos = `${stylePos(styleId)}, 1girl, solo, (${EXPRESSIONS[k]}:1.35), ${tags}, upper body, portrait, facing viewer, simple background`;
+    const neg = styleNeg(styleId) + (k === 'neutral' || k === 'happy' || k === 'flirty' ? '' : ', smile, smiling, grin');
+    const out = await jobRun(faceRef ? 'imageface' : 'image', sdxlWF(pos, neg, 832, 1216, styleId, { face: faceRef, faceWeight: 0.45, faceEnd: 0.6 }), () => {});
+    await fetch('/api/expressions/' + encodeURIComponent(c.file), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood: k, url: out[0].url }) });
+    onProgress?.(++done, keys.length);
+  }));
+  delete exprCache[c.file]; await loadExpressions(c.file);
+}
+async function aiOptionsTagsFor(c) {
+  const t = await llmOnce('You convert character descriptions into Danbooru tags for an anime image model. Output tags only, comma separated.',
+    `Character: ${c.name}\n${(c.data.description || '').slice(0, 1200)}\n\n15-25 tags for her permanent look only (hair color/length/style, eye color, body, signature outfit, accessories). No pose, no expression, no background.`, 160);
+  return t.replace(/_/g, ' ').replace(/\n/g, ' ').trim();
+}
+
+// ---------- auto selfies ----------
+async function autoSelfie(target, ch, asked = false) {
+  if ((!S.autoPics && !asked) || !cur || !ch) return;
+  const recent = msgs.slice(-7); if (!asked && recent.some(m => m.media?.length)) return;   // not too often
+  try {
+    const opts = await aiOptions('image', 'chat', ''); const pick = opts[Math.floor(Math.random() * Math.min(2, opts.length))]; if (!pick) return;
+    const styleId = preferredStyle('chat');
+    const o = { pos: `${stylePos(styleId)}, ${pick.prompt}`, neg: styleNeg(styleId), w: 832, h: 1216, count: 1, style: styleId, face: addonOk('face') && ch.avatar ? ch : null };
+    const msg = { role: 'char', who: isGroup() ? ch.file : undefined, text: `*${ch.name} sends you a picture.*`, media: [{ kind: 'job', label: 'Taking a picture…' }], auto: true };
+    const file = cur.file, chatId = curChat;
+    msgs.push(msg); renderMsgs();
+    const res = await runImages(o, (i, x) => { msg.media[i] = x || { kind: 'job', label: '⚠️ failed' }; if (curChat === chatId) renderMsgs(); });
+    msg.media = res.filter(Boolean);
+    if (!msg.media.length) { const i = msgs.indexOf(msg); if (i >= 0) msgs.splice(i, 1); }
+    else addToGallery(msg.media, ch.file);
+    if (curChat === chatId && cur?.file === file) { renderMsgs(); saveChat(); }
+  } catch (e) { /* skip quietly */ }
+}
+
+// ---------- scene backgrounds ----------
+let bgBusy = null;
+const placeKey = (p) => String(p || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+function applyBackdrop() {
+  if (!cur) return;
+  const st = chatState, bg = st?.bgs?.[placeKey(st.location)];
+  const cover = cur.data?.extensions?.nightdeck?.cover;
+  const src = (S.autoBg && bg) || cover || cur.avatar;
+  $('#backdrop').style.backgroundImage = src ? `url("${src}")` : 'none';
+  $('#backdrop').classList.toggle('scene', !!(S.autoBg && bg));
+}
+async function placeChanged() {
+  if (!S.autoBg || !chatState?.location) return applyBackdrop();
+  const key = placeKey(chatState.location); chatState.bgs ||= {};
+  if (chatState.bgs[key] || bgBusy === key) return applyBackdrop();
+  bgBusy = key; const chatId = curChat;
+  try {
+    const styleId = preferredStyle('chat');
+    const pos = `${stylePos(styleId)}, scenery, no humans, ${chatState.location}, detailed background, atmospheric lighting, depth of field, wide shot`;
+    const out = await jobRun('image', sdxlWF(pos, styleNeg(styleId) + ', 1girl, people, person, character', 1216, 832, styleId), () => {});
+    if (curChat === chatId && out[0]?.url) { chatState.bgs[key] = out[0].url; saveChat(); applyBackdrop(); }
+  } catch (e) {} finally { bgBusy = null; }
+}
+
+// ---------- settings toggles ----------
+if (S.autoPics === undefined) S.autoPics = true;
+if (S.autoBg === undefined) S.autoBg = true;
+function bindMediaSettings() {
+  const a = $('#setAutoPics'), b = $('#setAutoBg');
+  if (a) { a.checked = !!S.autoPics; a.onchange = () => { S.autoPics = a.checked; saveSettings(); }; }
+  if (b) { b.checked = !!S.autoBg; b.onchange = () => { S.autoBg = b.checked; saveSettings(); applyBackdrop(); }; }
+  for (const [id, key] of [['setTextFirst', 'textFirst'], ['setRpgNarrate', 'rpgNarrate'], ['setSharedMem', 'sharedMemory']]) { const x = $('#' + id); if (x) { x.checked = S[key] !== false; x.onchange = () => { S[key] = x.checked; saveSettings(); }; } }
+}
+bindMediaSettings();
+loadAddons();
+
+// ---------- backups ----------
+async function loadBackups() {
+  const box = $('#bkList'); if (!box) return;
+  const j = await fetch('/api/backups').then(r => r.json()).catch(() => null); if (!j) return;
+  $('#bkDir').textContent = j.busy ? 'Backing up…' : `Saved in ${j.dir}`;
+  box.innerHTML = j.list.slice(0, 12).map(b => `<div class="stylerow"><div><b>${new Date(b.t).toLocaleString()}</b> <small>${b.name.includes('-manual') ? 'manual' : b.name.includes('before-restore') ? 'before restore' : 'automatic'} · ${b.mb} MB</small></div>
+    <div class="sr"><button class="ghost sm" data-restore="${esc(b.name)}">Restore</button></div></div>`).join('') || '<p class="hint">No backups yet. The first automatic one runs a minute after start.</p>';
+  box.querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Replace current data? Tap again'; return; }
+    b.disabled = true; b.textContent = 'Restoring…';
+    const r = await fetch('/api/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: b.dataset.restore }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (r.error) { toast('⚠️ ' + r.error); b.disabled = false; b.textContent = 'Restore'; return; }
+    toast('Restored. Reloading…'); setTimeout(() => location.reload(), 1200);
+  });
+}
+$('#bkNow') && ($('#bkNow').onclick = async () => { const b = $('#bkNow'); b.disabled = true; b.textContent = 'Backing up…'; const r = await fetch('/api/backups', { method: 'POST' }).then(r => r.json()).catch(e => ({ error: e.message })); b.disabled = false; b.textContent = '💾 Back up now'; toast(r.error ? '⚠️ ' + r.error : '✓ Backup saved'); loadBackups(); });
+loadBackups();

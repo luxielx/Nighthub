@@ -1,0 +1,1101 @@
+// NIGHTDECK server: web app + process manager + GPU autopilot.
+// - Starts/stops KoboldCpp (chat) and ComfyUI (images/video) itself
+// - Queues image/video jobs; pauses the chat AI when a job needs the VRAM, resumes it after
+// - Restarts crashed services, starts services on demand
+// Run: node server.js   (no npm packages needed)
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { spawn, execFile, execSync } = require('child_process');
+
+const ROOT = __dirname;
+const PUB = path.join(ROOT, 'public');
+const CHARS = path.join(ROOT, 'characters');
+const CHATS = path.join(ROOT, 'data', 'chats');
+const LOGS = path.join(ROOT, 'logs');
+const VOICES = path.join(ROOT, 'voices');
+for (const d of [CHARS, CHATS, LOGS, VOICES]) fs.mkdirSync(d, { recursive: true });
+
+// ---------------- config ----------------
+const CFG_FILE = path.join(ROOT, 'nightdeck.config.json');
+const COMFY_DIR = 'E:\\Comfy-Desktop\\ComfyUI-Installs\\ComfyUI';
+const SHARED = 'E:\\Comfy-Desktop\\ComfyUI-Shared';
+const DEFAULT_CFG = {
+  port: 7860,
+  openBrowser: true,
+  lan: true,                  // reachable from your phone on the same Wi-Fi (PIN protected)
+  gpuVramGB: 16,
+  reserveGB: 1,               // desktop, browser, YouTube
+  koboldVramGB: 9.5,          // what the chat model + context uses
+  needGB: { image: 5, imageface: 7.5, video: 12 },
+  vision: { port: 5003 },
+  kobold: {
+    autoStart: true,
+    exe: 'E:\\OII\\koboldcpp\\koboldcpp.exe',
+    model: 'E:\\OII\\models\\MN-12B-Mag-Mell-R1-Q4_K_M.gguf',
+    port: 5001,
+    args: ['--usevulkan', '--gpulayers', '999', '--contextsize', '16384', '--flashattention', '--quantkv', '1', '--skiplauncher', '--quiet'],
+  },
+  comfy: {
+    autoStart: true,
+    python: [COMFY_DIR + '\\ComfyUI\\.venv\\Scripts\\python.exe', COMFY_DIR + '\\standalone-env\\python.exe'],
+    dir: COMFY_DIR + '\\ComfyUI',
+    port: 8188,
+    args: ['--cuda-device', '1', '--output-directory', SHARED + '\\output', '--input-directory', SHARED + '\\input'],
+    sharedModels: SHARED + '\\models',
+  },
+  tts: {
+    autoStart: true,
+    port: 5002,
+    gpu: false,                 // Qwen3-TTS is as fast on CPU here and leaves the GPU free
+    threads: 8,
+    dir: 'E:\\OII\\models\\tts',
+    engine: 'qwen06',                                      // qwen17 | qwen06 | kokoro (switch in Settings)
+    designModel: 'Qwen3-TTS-12Hz-1.7B-VoiceDesign-Q8_0.gguf', // creates new voices from a description
+    tokenizer: 'qwen3-tts-tokenizer-q8_0.gguf',
+    baseUrl: 'https://huggingface.co/koboldcpp/tts/resolve/main/',
+  },
+  cleanup: { recycle: ['E:\\OII\\SillyTavern', 'E:\\OII\\downloads'], archiveTo: 'E:\\OII\\old-scripts',
+    archive: ['E:\\OII\\INSTALL.bat', 'E:\\OII\\setup.ps1', 'E:\\OII\\get-image-model.bat', 'E:\\OII\\get-video-model.bat', 'E:\\OII\\start-nighthub-only.bat', 'E:\\OII\\start-nightdeck.bat', 'E:\\OII\\hub.html'] },
+};
+function deepMerge(a, b) { for (const k of Object.keys(b || {})) a[k] = (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) ? deepMerge(a[k] || {}, b[k]) : b[k]; return a; }
+let CFG = JSON.parse(JSON.stringify(DEFAULT_CFG));
+try { if (fs.existsSync(CFG_FILE)) deepMerge(CFG, JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'))); else fs.writeFileSync(CFG_FILE, JSON.stringify(DEFAULT_CFG, null, 2)); }
+catch (e) { console.error('Bad nightdeck.config.json, using defaults:', e.message); }
+
+// ComfyUI model folders (ComfyUI-Shared) for the headless launch
+const COMFY_PATHS = path.join(ROOT, 'comfy_paths.yaml');
+const MODEL_DIRS = ['checkpoints', 'clip', 'clip_vision', 'configs', 'controlnet', 'diffusers', 'diffusion_models', 'embeddings', 'gligen', 'hypernetworks',
+  'latent_upscale_models', 'loras', 'model_patches', 'audio_encoders', 'photomaker', 'style_models', 'text_encoders', 'unet', 'upscale_models', 'vae', 'vae_approx',
+  'background_removal', 'frame_interpolation', 'classifiers', 'detection', 'geometry_estimation', 'optical_flow', 'ipadapter'];
+fs.writeFileSync(COMFY_PATHS, `nightdeck:\n  base_path: ${CFG.comfy.sharedModels.replace(/\\/g, '/')}\n` + MODEL_DIRS.map(d => `  ${d}: ${d}`).join('\n') + '\n');
+
+// ---------------- logging ----------------
+const log = (...a) => { const line = `[${new Date().toLocaleTimeString()}] ${a.join(' ')}`; console.log(line); events.push(line); if (events.length > 200) events.shift(); try { fs.appendFileSync(path.join(LOGS, 'nightdeck.log'), line + '\n'); } catch (e) {} };
+const events = [];
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const GB = 2 ** 30;
+
+// ---------------- HTTP helpers ----------------
+function req(port, p, { method = 'GET', body = null, timeout = 4000 } = {}) {
+  return new Promise((ok, bad) => {
+    const data = body == null ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+    const r = http.request({ host: '127.0.0.1', port, path: p, method, timeout, headers: data ? { 'content-type': 'application/json', 'content-length': data.length } : {} }, res => {
+      const parts = []; res.on('data', c => parts.push(c));
+      res.on('end', () => { const t = Buffer.concat(parts).toString(); let j = null; try { j = JSON.parse(t); } catch (e) {} ok({ status: res.statusCode, json: j, text: t }); });
+    });
+    r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', bad);
+    if (data) r.write(data); r.end();
+  });
+}
+const alive = async (port, p) => { try { return (await req(port, p, { timeout: 2500 })).status < 500; } catch (e) { return false; } };
+
+// ---------------- process manager ----------------
+// state: stopped | starting | running | paused | crashed | external
+const svc = {
+  kobold: { name: 'Chat AI (KoboldCpp)', state: 'stopped', proc: null, pid: null, health: '/api/extra/version', startTimeout: 180e3, crashes: [], pausedBy: null, since: Date.now() },
+  tts: { name: 'Voice', state: 'stopped', proc: null, pid: null, health: '/api/extra/version', startTimeout: 420e3, crashes: [], pausedBy: null, since: Date.now(), mode: 'speak' },
+  vision: { name: 'Vision (photo reader)', state: 'stopped', proc: null, pid: null, health: '/api/extra/version', startTimeout: 120e3, crashes: [], pausedBy: null, since: Date.now() },
+  comfy: { name: 'ComfyUI', state: 'stopped', proc: null, pid: null, health: '/system_stats', startTimeout: 240e3, crashes: [], pausedBy: null, since: Date.now() },
+};
+const portOf = (n) => CFG[n].port;
+let visionUsed = 0;
+setInterval(() => { if (['running', 'external'].includes(svc.vision?.state) && Date.now() - visionUsed > 180e3) { log('Vision idle: stopping to free VRAM'); stop('vision'); } }, 30e3);
+const setState = (n, s) => { if (svc[n].state !== s) { svc[n].state = s; svc[n].since = Date.now(); log(`${svc[n].name}: ${s}`); } };
+
+
+// ---------- add-ons for pictures & video (models + one ComfyUI custom node) ----------
+const SM = () => CFG.comfy.sharedModels;
+const ADDONS = [
+  { id: 'rife', name: 'Smooth video (RIFE 4.26)', desc: 'Frame interpolation: doubles video to 48 fps.', mb: 23,
+    files: [{ url: 'https://huggingface.co/Comfy-Org/frame_interpolation/resolve/main/frame_interpolation/rife_v4.26.safetensors', dest: () => path.join(SM(), 'frame_interpolation', 'rife_v4.26.safetensors') }] },
+  { id: 'turbo', name: 'Fast video (Wan 2.2 5B Turbo LoRA)', desc: '4-step video: several times faster renders.', mb: 332,
+    files: [{ url: 'https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/LoRAs/Wan22-Turbo/Wan22_TI2V_5B_Turbo_lora_rank_64_fp16.safetensors', dest: () => path.join(SM(), 'loras', 'Wan22_TI2V_5B_Turbo_lora_rank_64_fp16.safetensors') }] },
+  { id: 'vision', name: 'Photo reader (Qwen2.5-VL 3B)', desc: 'Lets characters see photos you send them.', mb: 2780,
+    files: [{ url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf', dest: () => path.join(chatModelDir(), 'vision', 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf') },
+      { url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf', dest: () => path.join(chatModelDir(), 'vision', 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf') }] },
+  { id: 'upscale', name: 'Anime upscaler (Real-ESRGAN)', desc: 'Sharp 2× upscale for pictures.', mb: 18,
+    files: [{ url: 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth', dest: () => path.join(SM(), 'upscale_models', 'RealESRGAN_x4plus_anime_6B.pth') }] },
+  { id: 'face', name: 'Same face every time (IP-Adapter)', desc: 'Uses her avatar as a face reference for every picture.', mb: 3400, node: 'ComfyUI_IPAdapter_plus',
+    zip: 'https://codeload.github.com/cubiq/ComfyUI_IPAdapter_plus/zip/refs/heads/main',
+    files: [{ url: 'https://huggingface.co/h94/IP-Adapter/resolve/main/sdxl_models/ip-adapter-plus-face_sdxl_vit-h.safetensors', dest: () => path.join(SM(), 'ipadapter', 'ip-adapter-plus-face_sdxl_vit-h.safetensors') },
+      { url: 'https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors', dest: () => path.join(SM(), 'clip_vision', 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors') }] },
+];
+const addonDl = {};
+const nodeDir = (a) => path.join(CFG.comfy.dir, 'custom_nodes', a.node);
+const addonInstalled = (a) => a.files.every(f => fs.existsSync(f.dest())) && (!a.node || fs.existsSync(path.join(nodeDir(a), '__init__.py')));
+async function installAddon(a) {
+  const d = addonDl[a.id] = { state: 'downloading', progress: 0, phase: 'Starting…' };
+  try {
+    if (a.node && !fs.existsSync(path.join(nodeDir(a), '__init__.py'))) {
+      d.phase = 'ComfyUI add-on'; const zip = path.join(ROOT, 'data', a.node + '.zip'); try { fs.unlinkSync(zip); } catch (e) {}
+      await download(a.zip, zip, () => {});
+      const cn = path.join(CFG.comfy.dir, 'custom_nodes'), tmp = path.join(cn, '_nd_tmp_' + a.id);
+      await new Promise((ok, bad) => execFile('powershell.exe', ['-NoProfile', '-Command', `Remove-Item -Recurse -Force '${tmp}' -ErrorAction SilentlyContinue; Expand-Archive -Force '${zip}' '${tmp}'; $d = Get-ChildItem '${tmp}' | Select-Object -First 1; Move-Item $d.FullName '${nodeDir(a)}'; Remove-Item -Recurse -Force '${tmp}'`], { windowsHide: true, timeout: 120e3 }, e => e ? bad(e) : ok()));
+      try { fs.unlinkSync(zip); } catch (e) {}
+    }
+    for (let i = 0; i < a.files.length; i++) {
+      const f = a.files[i], dest = f.dest(); if (fs.existsSync(dest)) continue;
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      d.phase = `${path.basename(dest)} (${i + 1}/${a.files.length})`;
+      await download(f.url, dest, (p) => { d.progress = (i + p) / a.files.length; });
+    }
+    d.state = 'done'; d.progress = 1; d.phase = 'Ready'; log(`Add-on installed: ${a.name}`);
+    if (a.node) { d.phase = 'Restarting ComfyUI…'; await stop('comfy'); ensure('comfy', 'add-on installed').then(() => { d.phase = 'Ready'; }); }
+  } catch (e) { d.state = 'error'; d.error = e.message; log(`Add-on ${a.id} failed: ${e.message}`); }
+}
+
+// chat "brains": the user can switch between a fast and a smart model
+const CHAT_MODELS = [
+  { id: 'fast', name: 'Fast', model: 'Mag-Mell 12B', desc: 'Quick replies (~4 s), lighter on the GPU so pictures rarely pause the chat.', file: 'MN-12B-Mag-Mell-R1-Q4_K_M.gguf', builtin: true, vram: 9.5, ctx: 16384 },
+  { id: 'smart', name: 'Smart', model: 'Cydonia 24B v4.3', desc: 'Twice the size: sharper personalities and better at saying no. On a 16 GB card it is slow (about 30-50 s per reply) and pauses for every picture/video. Close games and heavy apps for best speed.',
+    file: 'TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf', gb: 11.5, vram: 12.6, ctx: 8192, noQuantKV: true,
+    url: 'https://huggingface.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF/resolve/main/TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf' },
+];
+const chatModelDir = () => path.dirname(DEFAULT_CFG.kobold.model);
+const activeChatModel = () => { const m = CHAT_MODELS.find(x => x.id === CFG.chatModel); return m && fs.existsSync(path.join(chatModelDir(), m.file)) ? m : CHAT_MODELS[0]; };
+const chatDl = {};
+function commandFor(n) {
+  if (n === 'kobold') {
+    const c = CFG.kobold, m = activeChatModel();
+    const args = [...c.args]; const ci = args.indexOf('--contextsize'); if (ci >= 0) args[ci + 1] = String(m.ctx);
+    if (m.noQuantKV) { const qi = args.indexOf('--quantkv'); if (qi >= 0) args.splice(qi, 2); }   // quantized KV + flash attention falls back to CPU on Vulkan for this model
+    return { cmd: c.exe, args: ['--model', path.join(chatModelDir(), m.file), '--port', String(c.port), ...args], cwd: path.dirname(c.exe) };
+  }
+  if (n === 'vision') {
+    const vm = path.join(chatModelDir(), 'vision', 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf'), mp = path.join(chatModelDir(), 'vision', 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf');
+    if (!fs.existsSync(vm) || !fs.existsSync(mp)) throw new Error('Vision model not installed (Settings → Add-ons)');
+    return { cmd: CFG.kobold.exe, args: ['--model', vm, '--mmproj', mp, '--port', String(CFG.vision.port), '--usevulkan', '--gpulayers', '999', '--contextsize', '4096', '--skiplauncher', '--quiet'], cwd: path.dirname(CFG.kobold.exe) };
+  }
+  if (n === 'tts') {
+    const t = CFG.tts, k = CFG.kobold;
+    const design = svc.tts.mode === 'design';
+    const e = engine();
+    if (!design && e.py) {
+      if (!engineInstalled(e)) throw new Error('GPU voice engine not installed yet (Settings → Voices)');
+      const py = (Array.isArray(CFG.comfy.python) ? CFG.comfy.python : [CFG.comfy.python]).find(p => fs.existsSync(p));
+      return { cmd: py, cwd: ROOT, args: [path.join(ROOT, 'tts_server.py'), '--port', String(t.port), '--model', hfDir(e), '--voices', VOICES, '--catalog', VOICES_JSON, '--line', VOICE_LINE],
+        env: { PYTHONPATH: OVERLAY, HF_HOME: path.join(HF_DIR, 'cache'), HIP_VISIBLE_DEVICES: '1', CUDA_VISIBLE_DEVICES: '1', PYTHONIOENCODING: 'utf-8' } };
+    }
+    const model = path.join(t.dir, design ? t.designModel : e.model);
+    const args = ['--nomodel', '--port', String(t.port), '--ttsmodel', model, '--skiplauncher', '--quiet', '--ttsthreads', String(t.threads || 6)];
+    if (design || e.tokenizer) args.push('--ttswavtokenizer', path.join(t.dir, t.tokenizer));
+    if (t.gpu || design) args.push('--ttsgpu', '--usevulkan');
+    if (!design && e.clone) args.push('--ttsdir', VOICES);
+    const need = [model, ...((design || e.tokenizer) ? [path.join(t.dir, t.tokenizer)] : [])];
+    for (const f of need) if (!fs.existsSync(f)) throw new Error('Voice model not installed yet (Settings → Voices)');
+    return { cmd: k.exe, args, cwd: path.dirname(k.exe) };
+  }
+  const c = CFG.comfy;
+  const py = (Array.isArray(c.python) ? c.python : [c.python]).find(p => fs.existsSync(p));
+  if (!py) throw new Error('ComfyUI python not found. Check nightdeck.config.json');
+  return { cmd: py, args: ['-s', 'main.py', '--listen', '127.0.0.1', '--port', String(c.port), '--extra-model-paths-config', COMFY_PATHS, ...c.args], cwd: c.dir };
+}
+
+const starting = {};
+async function ensure(n, why = '') {
+  const s = svc[n];
+  if (s.state === 'running' || s.state === 'external') return true;
+  if (starting[n]) return starting[n];
+  starting[n] = (async () => {
+    if (await alive(portOf(n), s.health)) { setState(n, s.proc ? 'running' : 'external'); return true; }
+    let cmd, args, cwd, env;
+    try { ({ cmd, args, cwd, env } = commandFor(n)); } catch (e) { setState(n, 'crashed'); log(`${s.name}: ${e.message}`); return false; }
+    if (!fs.existsSync(cmd)) { setState(n, 'crashed'); log(`${s.name}: missing ${cmd}`); return false; }
+    log(`Starting ${s.name}${why ? ' (' + why + ')' : ''}`);
+    setState(n, 'starting'); s.pausedBy = null;
+    const out = fs.openSync(path.join(LOGS, n + '.log'), 'a');
+    const p = spawn(cmd, args, { cwd, windowsHide: true, stdio: ['ignore', out, out], env: { ...process.env, PYTHONUNBUFFERED: '1', ...(env || {}) } });
+    s.proc = p; s.pid = p.pid; s.intentionalStop = false;
+    p.on('exit', (code) => {
+      if (s.proc !== p) return;            // an older process we already replaced
+      s.proc = null; s.pid = null;
+      if (p.__stopped || s.intentionalStop) return;
+      log(`${s.name} exited unexpectedly (code ${code})`);
+      setState(n, 'crashed');
+      s.crashes = s.crashes.filter(t => Date.now() - t < 5 * 60e3); s.crashes.push(Date.now());
+      if (s.crashes.length <= 3) setTimeout(() => ensure(n, 'auto-restart after crash'), 3000);
+      else log(`${s.name} crashed 3 times in 5 minutes, not restarting. Check logs\\${n}.log`);
+    });
+    const t0 = Date.now();
+    while (Date.now() - t0 < s.startTimeout) {
+      await sleep(1500);
+      if (!s.proc) return false;
+      if (await alive(portOf(n), s.health)) { setState(n, 'running'); return true; }
+    }
+    log(`${s.name} did not come up in time`); return false;
+  })();
+  try { return await starting[n]; } finally { delete starting[n]; }
+}
+
+function killTree(pid) { try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' }); } catch (e) {} }
+function pidOnPort(port) {
+  try {
+    const out = execSync('netstat -ano -p tcp', { encoding: 'utf8' });
+    const line = out.split('\n').find(l => new RegExp(`127\\.0\\.0\\.1:${port}\\s|0\\.0\\.0\\.0:${port}\\s`).test(l) && /LISTENING/.test(l));
+    return line ? +line.trim().split(/\s+/).pop() : null;
+  } catch (e) { return null; }
+}
+async function stop(n, pausedBy = null) {
+  const s = svc[n];
+  s.intentionalStop = true;
+  if (s.proc) s.proc.__stopped = true;
+  if (s.pid) killTree(s.pid);
+  else { const pid = pidOnPort(portOf(n)); if (pid) killTree(pid); }   // started outside NIGHTDECK
+  for (let i = 0; i < 20 && await alive(portOf(n), s.health); i++) await sleep(500);
+  s.proc = null; s.pid = null;
+  s.pausedBy = pausedBy;
+  setState(n, pausedBy ? 'paused' : 'stopped');
+}
+
+// ---------------- ComfyUI progress (websocket) ----------------
+let progress = { prompt: null, value: 0, max: 0, node: null };
+function connectComfyWs() {
+  if (typeof WebSocket === 'undefined') return;   // Node < 22: progress shown as elapsed time only
+  let ws;
+  try { ws = new WebSocket(`ws://127.0.0.1:${CFG.comfy.port}/ws?clientId=nightdeck`); } catch (e) { return setTimeout(connectComfyWs, 5000); }
+  ws.onmessage = (ev) => {
+    if (typeof ev.data !== 'string') return;
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'progress') progress = { ...progress, prompt: m.data.prompt_id, value: m.data.value, max: m.data.max };
+      if (m.type === 'executing') progress = { ...progress, prompt: m.data.prompt_id, node: m.data.node };
+    } catch (e) {}
+  };
+  ws.onclose = () => setTimeout(connectComfyWs, 4000);
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+
+// ---------------- GPU autopilot + job queue ----------------
+const jobs = new Map(); const queue = []; let workerBusy = false; let lastKind = null;
+let jobSeq = 0;
+const NODE_PHASE = { UNETLoader: 'Loading video model', CLIPLoader: 'Loading text encoder', CheckpointLoaderSimple: 'Loading image model', CLIPTextEncode: 'Reading prompt',
+  KSampler: 'Generating', VAEDecode: 'Decoding frames', CreateVideo: 'Encoding video', SaveVideo: 'Saving', SaveImage: 'Saving', VAELoader: 'Loading VAE', LoadImage: 'Loading image' };
+
+async function comfyFree() { try { await req(CFG.comfy.port, '/free', { method: 'POST', body: { unload_models: true, free_memory: true } }); await sleep(1200); } catch (e) {} }
+const LIVE = ['running', 'starting', 'external'];
+const VRAM_OF = { vision: () => 3.3, kobold: () => activeChatModel().vram || CFG.koboldVramGB, tts: () => ((engine().py || CFG.tts.gpu) ? engine().vramGB : 0) };
+const PAUSE_ORDER = ['vision', 'tts', 'kobold'];   // cheapest to reload first
+function budgetGB(excluding = []) { return CFG.gpuVramGB - CFG.reserveGB - Object.keys(VRAM_OF).filter(n => LIVE.includes(svc[n].state) && !excluding.includes(n)).reduce((a, n) => a + VRAM_OF[n](), 0); }
+
+async function runJob(job) {
+  job.state = 'preparing'; job.startedAt = Date.now();
+  try {
+    job.phase = 'Starting ComfyUI';
+    if (!(await ensure('comfy', job.kind + ' job'))) throw new Error('ComfyUI could not start. See logs\\comfy.log');
+    if (lastKind && lastKind !== job.kind) { job.phase = 'Clearing VRAM'; await comfyFree(); }
+    const need = CFG.needGB[job.kind] ?? 6;
+    const toPause = [];
+    for (const n of PAUSE_ORDER) { if (need <= budgetGB(toPause)) break; if (LIVE.includes(svc[n].state)) toPause.push(n); }
+    if (toPause.length) {
+      job.phase = 'Freeing VRAM'; job.paused = toPause; job.pausedChat = toPause.includes('kobold');
+      log(`GPU autopilot: ${job.kind} needs ~${need} GB, ~${budgetGB().toFixed(1)} GB free. Pausing ${toPause.map(n => svc[n].name).join(' + ')}.`);
+      for (const n of toPause) await stop(n, job.id);
+      await comfyFree();
+    }
+    job.phase = 'Queued in ComfyUI';
+    const r = await req(CFG.comfy.port, '/prompt', { method: 'POST', body: { prompt: job.workflow, client_id: 'nightdeck' }, timeout: 30000 });
+    if (!r.json?.prompt_id) throw new Error((r.json?.error?.message || 'ComfyUI rejected the job') + (r.json?.node_errors ? ': ' + JSON.stringify(r.json.node_errors).slice(0, 300) : ''));
+    job.promptId = r.json.prompt_id; job.state = 'running';
+    try { job.logStart = fs.statSync(path.join(LOGS, 'comfy.log')).size; } catch (e) { job.logStart = 0; }
+    const nodes = job.workflow;
+    while (true) {
+      await sleep(1000);
+      if (job.cancel) { await req(CFG.comfy.port, '/interrupt', { method: 'POST', body: {} }).catch(() => {}); throw new Error('Cancelled'); }
+      if (progress.prompt !== job.promptId) {           // no websocket progress: read ComfyUI's own log
+        try {
+          const f = path.join(LOGS, 'comfy.log'), size = fs.statSync(f).size, from = Math.max(job.logStart || 0, size - 4096);
+          const fd = fs.openSync(f, 'r'), buf = Buffer.alloc(Math.max(0, size - from));
+          fs.readSync(fd, buf, 0, buf.length, from); fs.closeSync(fd);
+          const m = [...buf.toString().matchAll(/(\d+)\/(\d+) \[/g)].pop();
+          if (m) { job.step = +m[1]; job.steps = +m[2]; job.phase = +m[1] >= +m[2] ? 'Decoding & saving' : 'Generating'; }
+          else if (job.phase === 'Queued in ComfyUI') job.phase = 'Loading models';
+        } catch (e) {}
+      }
+      if (progress.prompt === job.promptId) {
+        const ct = nodes[progress.node]?.class_type;
+        job.phase = NODE_PHASE[ct] || 'Working';
+        if (ct === 'KSampler') { job.step = progress.value; job.steps = progress.max; }
+      }
+      const h = await req(CFG.comfy.port, '/history/' + job.promptId, { timeout: 8000 }).catch(() => null);
+      const e = h?.json?.[job.promptId];
+      if (!e) { if (svc.comfy.state === 'crashed') throw new Error('ComfyUI crashed during the job (out of memory?). It is restarting; try again.'); continue; }
+      if (e.status?.status_str === 'error') {
+        const m = e.status.messages?.find(x => x[0] === 'execution_error')?.[1];
+        throw new Error('Generation failed: ' + (m?.exception_message || 'unknown error').slice(0, 300));
+      }
+      const files = [];
+      for (const o of Object.values(e.outputs || {})) for (const k of ['images', 'gifs', 'videos', 'video']) for (const f of (o[k] || [])) if (f.filename) files.push(f);
+      job.outputs = files.map(f => ({ kind: /\.(mp4|webm|mov)$/i.test(f.filename) ? 'vid' : 'img',
+        url: `/comfy/view?filename=${encodeURIComponent(f.filename)}&subfolder=${encodeURIComponent(f.subfolder || '')}&type=${f.type || 'output'}` }));
+      job.state = 'done'; job.phase = 'Done';
+      break;
+    }
+  } catch (e) {
+    job.state = 'error'; job.error = e.message; job.phase = 'Failed'; log(`Job ${job.id} failed: ${e.message}`);
+  } finally {
+    job.finishedAt = Date.now(); lastKind = job.kind;
+    if (job.kind === 'video') await comfyFree();      // give the VRAM back for chat + pictures
+  }
+}
+async function worker() {
+  if (workerBusy) return; workerBusy = true;
+  try {
+    while (queue.length) {
+      const job = queue.shift();
+      await runJob(job);
+      // resume paused services unless the next job will need them paused again
+      const next = queue[0];
+      const nextNeed = next ? (CFG.needGB[next.kind] ?? 6) : 0;
+      let freed = false;
+      for (const n of [...PAUSE_ORDER].reverse()) {
+        if (svc[n].state !== 'paused') continue;
+        if (next && nextNeed > CFG.gpuVramGB - CFG.reserveGB - VRAM_OF[n]()) continue;
+        if (!freed && job.kind !== 'video') { await comfyFree(); freed = true; }   // the picture model must leave VRAM or the chat model spills into slow shared memory
+        log(`GPU autopilot: ${job.kind} finished, resuming ${svc[n].name}`);
+        ensure(n, 'resume after ' + job.kind);
+      }
+    }
+  } finally { workerBusy = false; }
+}
+function addJob(kind, workflow) {
+  const job = { id: 'j' + (++jobSeq) + '_' + Date.now().toString(36), kind, workflow, state: 'queued', phase: 'Waiting in queue', createdAt: Date.now(), step: 0, steps: 0 };
+  jobs.set(job.id, job); queue.push(job); worker();
+  for (const [id, j] of jobs) if (j.finishedAt && Date.now() - j.finishedAt > 3600e3) jobs.delete(id);
+  return job;
+}
+const publicJob = (j) => j && ({ id: j.id, kind: j.kind, state: j.state, phase: j.phase, step: j.step, steps: j.steps, outputs: j.outputs, error: j.error,
+  pausedChat: !!j.pausedChat, paused: j.paused || [], elapsed: Math.round(((j.finishedAt || Date.now()) - (j.startedAt || j.createdAt)) / 1000), position: queue.indexOf(j) + 1 });
+
+// ---------------- voices: engines ----------------
+const ENGINES = {
+  qwen17: { label: 'Qwen3-TTS 1.7B · your designed voices · best quality, slowest', model: 'Qwen3-TTS-12Hz-1.7B-Base-q8_0.gguf', tokenizer: true, clone: true, vramGB: 3 },
+  qwen06: { label: 'Qwen3-TTS 0.6B · your designed voices (Asian + Western)', model: 'qwen3-tts-0.6b-q8_0.gguf', tokenizer: true, clone: true, vramGB: 1.8 },
+  qwengpu: { label: 'Qwen3-TTS 1.7B on GPU · your designed voices · fastest quality', py: true, hf: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base', clone: true, vramGB: 5 },
+  qwengpu06: { label: 'Qwen3-TTS 0.6B on GPU · your designed voices · lighter', py: true, hf: 'Qwen/Qwen3-TTS-12Hz-0.6B-Base', clone: true, vramGB: 3 },
+  kokoro: { label: 'Kokoro · instant · Western voices only', model: 'Kokoro_no_espeak_Q4.gguf', tokenizer: false, clone: false, vramGB: 0.5 },
+};
+const engine = () => ENGINES[CFG.tts.engine] || ENGINES.qwen06;
+const HF_DIR = 'E:\\OII\\models\\hf';
+const OVERLAY = path.join(ROOT, 'tts-gpu', 'site');
+const hfDir = (e) => path.join(HF_DIR, e.hf.split('/')[1]);
+function engineInstalled(e) {
+  if (e.py) return fs.existsSync(path.join(OVERLAY, '.installed')) && fs.existsSync(path.join(hfDir(e), '.complete'));
+  return fs.existsSync(path.join(CFG.tts.dir, e.model)) && (!e.tokenizer || fs.existsSync(path.join(CFG.tts.dir, CFG.tts.tokenizer)));
+}
+function saveCfgPatch(patch) {
+  let cur = {}; try { cur = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8')); } catch (e) {}
+  fs.writeFileSync(CFG_FILE, JSON.stringify(deepMerge(cur, patch), null, 2)); deepMerge(CFG, patch);
+}
+const KOKORO_INFO = {
+  af_heart: ['Western', 'Heart', 'Warm, natural American woman. The best-quality Kokoro voice.'],
+  af_bella: ['Western', 'Bella', 'Rich, warm, slightly husky American woman. Sultry when slowed down.'],
+  af_nicole: ['Western', 'Nicole', 'Soft, breathy, whispery American woman. ASMR-like and intimate.'],
+  af_sky: ['Western', 'Sky', 'Light, airy young American woman.'],
+  af_sarah: ['Western', 'Sarah', 'Smooth, calm American woman.'],
+  af_nova: ['Western', 'Nova', 'Bright, confident American woman.'],
+  af_aoede: ['Western', 'Aoede', 'Clear, gentle American woman.'],
+  af_kore: ['Western', 'Kore', 'Even, mature American woman.'],
+  bf_emma: ['Western', 'Emma', 'Elegant British woman, soft and refined.'],
+  bf_isabella: ['Western', 'Isabella', 'Warm British woman.'],
+  bf_alice: ['Western', 'Alice', 'Crisp British woman.'], bf_lily: ['Western', 'Lily', 'Young, light British woman.'],
+  jf_alpha: ['Asian · Japanese', 'Alpha', 'Japanese woman; English with a Japanese accent.'],
+  jf_nezumi: ['Asian · Japanese', 'Nezumi', 'Soft, cute Japanese woman; accented English.'],
+  jf_tebukuro: ['Asian · Japanese', 'Tebukuro', 'Gentle Japanese woman; accented English.'],
+  jf_gongitsune: ['Asian · Japanese', 'Gongitsune', 'Storyteller-style Japanese woman; accented English.'],
+  zf_xiaoxiao: ['Asian · Chinese', 'Xiaoxiao', 'Chinese woman; English with a Chinese accent.'],
+  zf_xiaoni: ['Asian · Chinese', 'Xiaoni', 'Soft Chinese woman; accented English.'],
+  zf_xiaoyi: ['Asian · Chinese', 'Xiaoyi', 'Clear Chinese woman; accented English.'],
+  zf_xiaobei: ['Asian · Chinese', 'Xiaobei', 'Northern-accent Chinese woman; accented English.'],
+};
+let kokoroVoices = null;
+async function loadKokoroVoices() {
+  try { const r = await req(CFG.tts.port, '/api/extra/speakers_list', { timeout: 4000 }); if (Array.isArray(r.json)) kokoroVoices = r.json; } catch (e) {}
+}
+
+// ---------------- voices: install + design ----------------
+const VOICE_LINE = "Mm... there you are. I was starting to think you'd forgotten about me. Come closer, sit with me for a while, and tell me everything about your day.";
+const DEFAULT_VOICES = [
+  { id: 'sakura', name: 'Sakura', group: 'Asian · young', desc: 'A young Japanese woman in her early twenties with a sweet, soft, slightly breathy voice. Playful and teasing, she speaks English with a light, charming Japanese accent, smiling as she talks.' },
+  { id: 'hana', name: 'Hana', group: 'Asian · young', desc: 'A shy, gentle Japanese woman in her twenties with a soft, quiet, airy voice. She speaks English slowly and tenderly with a slight Japanese accent, a little bashful and affectionate.' },
+  { id: 'mei', name: 'Mei', group: 'Asian · young', desc: 'A bright, flirty young Chinese woman in her twenties with a cute, lively, melodic voice. She speaks English with a light Chinese accent, giggly and mischievous.' },
+  { id: 'yuna', name: 'Yuna', group: 'Asian · young', desc: 'A Korean woman in her mid-twenties with a warm, airy, intimate voice, speaking close and softly like a whisper. Light Korean accent in English, sweet and seductive.' },
+  { id: 'rei', name: 'Rei', group: 'Asian · mature', desc: 'A mature Japanese woman in her thirties with a low, smooth, velvety voice. Slow, confident and sultry, an elegant older-sister type who teases with calm amusement. Subtle Japanese accent in English.' },
+  { id: 'lan', name: 'Lan', group: 'Asian · mature', desc: 'A mature Chinese woman in her thirties with a rich, silky, alluring voice. Elegant, composed and seductive, speaking English slowly with a refined light Chinese accent.' },
+  { id: 'kira', name: 'Kira', group: 'Asian · mature', desc: 'A confident Japanese woman in her late twenties with a husky, smoky voice. Bold, dominant and teasing, a little rough around the edges, speaking English with a slight Japanese accent.' },
+  { id: 'scarlett', name: 'Scarlett', group: 'Western', desc: 'An American woman in her late twenties with a low, husky, smoky voice. Sultry, slow and confident, with a playful seductive warmth.' },
+  { id: 'isabella', name: 'Isabella', group: 'Western', desc: 'A British woman in her thirties with an elegant, soft, refined voice. Calm, intimate and seductive, speaking quietly with a gentle smile.' },
+  { id: 'luna', name: 'Luna', group: 'Western', desc: 'A young American woman in her early twenties with a soft, breathy, whispery voice, like ASMR. Sweet, playful and flirty, speaking close to the microphone.' },
+];
+const VOICES_JSON = path.join(ROOT, 'voices.json');
+function voiceCatalog() {
+  let list = DEFAULT_VOICES;
+  try { if (fs.existsSync(VOICES_JSON)) list = JSON.parse(fs.readFileSync(VOICES_JSON, 'utf8')); else fs.writeFileSync(VOICES_JSON, JSON.stringify(DEFAULT_VOICES, null, 2)); } catch (e) {}
+  return list.map(v => ({ ...v, ready: fs.existsSync(path.join(VOICES, v.id + '.wav')) }));
+}
+let lastBench = null;
+const setup = { state: 'idle', phase: '', progress: 0, error: null, log: [] };
+const setupLog = (t) => { setup.phase = t; setup.log.push(t); if (setup.log.length > 50) setup.log.shift(); log('Voices: ' + t); };
+
+const https = require('https');
+function download(url, dest, onProgress, redirects = 0) {
+  return new Promise((ok, bad) => {
+    const tmp = dest + '.part';
+    const start = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0;
+    const r = https.get(url, { headers: { 'User-Agent': 'NIGHTDECK', ...(start ? { Range: `bytes=${start}-` } : {}) } }, res => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) { res.resume(); if (redirects > 8) return bad(new Error('too many redirects')); return ok(download(new URL(res.headers.location, url).toString(), dest, onProgress, redirects + 1)); }
+      if (res.statusCode === 416) { res.resume(); fs.renameSync(tmp, dest); return ok(); }
+      if (![200, 206].includes(res.statusCode)) { res.resume(); return bad(new Error(`HTTP ${res.statusCode} for ${path.basename(dest)}`)); }
+      const append = res.statusCode === 206;
+      const total = +(res.headers['content-length'] || 0) + (append ? start : 0);
+      let got = append ? start : 0;
+      const out = fs.createWriteStream(tmp, { flags: append ? 'a' : 'w' });
+      res.on('data', c => { got += c.length; if (total) onProgress(got / total, got, total); });
+      res.pipe(out);
+      out.on('finish', () => { fs.renameSync(tmp, dest); ok(); });
+      res.on('error', bad); out.on('error', bad);
+    });
+    r.on('error', bad);
+  });
+}
+
+// ---------- image styles (extra SDXL checkpoints) ----------
+const CKPT_DIR = SHARED + '\\models\\checkpoints';
+const ILL_NEG = 'worst quality, low quality, bad quality, lowres, bad anatomy, bad hands, extra fingers, missing fingers, fused fingers, extra digits, deformed, disfigured, bad proportions, jpeg artifacts, signature, watermark, username, text, error, blurry, cropped, child, loli, shota, aged down';
+const STYLES = [
+  { id: 'anime', name: 'Anime', model: 'Animagine XL 4.0', desc: 'Clean, polished modern 2D anime.', file: 'animagine-xl-4.0-opt.safetensors', builtin: true,
+    cfg: 5, steps: 28, sampler: 'euler_ancestral', scheduler: 'normal', clipSkip: 1 },
+  { id: '3d', name: '3D anime', model: 'Nova 3DCG XL (Illustrious)', desc: 'Glossy 3D-render anime look, like a game cutscene.', file: 'nova3DCGXL_illustriousV10.safetensors', gb: 6.94,
+    url: 'https://huggingface.co/wsj1995/Checkpoint/resolve/main/715287/1567745/nova3DCGXL_illustriousV10.safetensors',
+    cfg: 4.5, steps: 28, sampler: 'euler_ancestral', scheduler: 'normal', clipSkip: 2,
+    pos: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest, 3d, 3dcg, realistic shading, soft volumetric lighting, highly detailed, beautiful detailed eyes, adult',
+    neg: ILL_NEG + ', 2d, flat color, sketch, monochrome' },
+  { id: 'wai', name: 'Anime NSFW+', model: 'WAI-NSFW Illustrious v7', desc: 'Vivid 2D anime, the strongest model here for explicit scenes.', file: 'WAI-NSFW-illustrious-SDXL_v7.safetensors', gb: 6.94,
+    url: 'https://huggingface.co/Nonene/XLBaseModels/resolve/main/WAI-NSFW-illustrious-SDXL_7.0.safetensors.safetensors',
+    cfg: 6, steps: 28, sampler: 'euler_ancestral', scheduler: 'normal', clipSkip: 2,
+    pos: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest, detailed eyes, detailed skin, cinematic lighting, adult',
+    neg: ILL_NEG },
+];
+const styleDl = {};   // id -> {state, progress, gotGB, error}
+function diskFreeGB(dir) {
+  return new Promise(ok => execFile('powershell.exe', ['-NoProfile', '-Command', `(Get-PSDrive ${dir[0]}).Free`], { windowsHide: true, timeout: 15e3 }, (e, out) => ok(e ? null : +(+String(out).trim() / 1e9).toFixed(1))));
+}
+async function styleList() {
+  return { freeGB: await diskFreeGB(CKPT_DIR), styles: STYLES.map(st => ({ ...st, installed: !!st.builtin || fs.existsSync(path.join(CKPT_DIR, st.file)), dl: styleDl[st.id] || null })) };
+}
+async function installStyle(id) {
+  const st = STYLES.find(x => x.id === id);
+  if (!st || !st.url) throw new Error('unknown style');
+  if (fs.existsSync(path.join(CKPT_DIR, st.file))) return;
+  if (styleDl[id]?.state === 'downloading') return;
+  const free = await diskFreeGB(CKPT_DIR);
+  if (free != null && free < st.gb + 2) throw new Error(`Not enough disk space on drive ${CKPT_DIR[0]}: (${free} GB free, needs ${st.gb + 2} GB)`);
+  const d = styleDl[id] = { state: 'downloading', progress: 0, gotGB: 0, error: null };
+  log(`Image style: downloading ${st.model} (${st.gb} GB)`);
+  let last = 0;
+  download(st.url, path.join(CKPT_DIR, st.file), (f, got) => { d.progress = f; d.gotGB = +(got / 1e9).toFixed(2); if (Date.now() - last > 30e3) { last = Date.now(); log(`Image style ${st.id}: ${(f * 100).toFixed(0)}%`); } })
+    .then(() => { d.state = 'done'; d.progress = 1; log(`Image style ready: ${st.model}`); })
+    .catch(e => { d.state = 'error'; d.error = e.message; log(`Image style ${st.id} failed: ${e.message}`); });
+}
+function postBinary(port, p, body, timeout = 300e3) {
+  return new Promise((ok, bad) => {
+    const data = Buffer.from(JSON.stringify(body));
+    const r = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', timeout, headers: { 'content-type': 'application/json', 'content-length': data.length } }, res => {
+      const parts = []; res.on('data', c => parts.push(c)); res.on('end', () => ok({ status: res.statusCode, type: res.headers['content-type'] || '', buf: Buffer.concat(parts) }));
+    });
+    r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', bad); r.write(data); r.end();
+  });
+}
+async function designVoices(ids) {
+  const cat = voiceCatalog().filter(v => !v.ready || (ids && ids.includes(v.id)));
+  if (!cat.length) return;
+  const t = CFG.tts;
+  while (workerBusy) { setupLog('Waiting for the current image/video job to finish…'); await sleep(3000); }
+  setupLog(`Designing ${cat.length} voice(s)…`);
+  await stop('tts'); svc.tts.mode = 'design';
+  try {
+    if (!(await ensure('tts', 'voice design'))) throw new Error('Voice design model failed to start. See logs\\tts.log');
+    let i = 0;
+    for (const v of cat) {
+      setup.progress = i++ / cat.length; setupLog(`Designing ${v.name} (${i}/${cat.length})…`);
+      let ok = false, lastErr = '';
+      for (const voice of ['instruct', undefined]) {
+        const body = { input: `[${v.desc}] ${v.line || VOICE_LINE}`, language: 'en', nocache: true }; if (voice) body.voice = voice;
+        const r = await postBinary(t.port, '/api/extra/tts', body).catch(e => ({ status: 0, buf: Buffer.from(e.message) }));
+        if (r.status === 200 && r.buf.length > 20000 && r.buf.slice(0, 4).toString() === 'RIFF') { fs.writeFileSync(path.join(VOICES, v.id + '.wav'), r.buf); ok = true; break; }
+        lastErr = `HTTP ${r.status} ${r.buf.slice(0, 200).toString()}`;
+      }
+      if (!ok) setupLog(`Could not design ${v.name}: ${lastErr}`);
+    }
+    setup.progress = 1;
+  } finally {
+    await stop('tts'); svc.tts.mode = 'speak';
+    setupLog('Starting the voice engine with your voices…');
+    ensure('tts', 'after voice design');
+  }
+}
+function run(cmd, args, opts = {}) {
+  return new Promise((ok, bad) => {
+    const out = fs.openSync(path.join(LOGS, 'tts-install.log'), 'a');
+    fs.writeSync(out, `\n> ${cmd} ${args.join(' ')}\n`);
+    const p = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', out, out], ...opts });
+    p.on('exit', c => c === 0 ? ok() : bad(new Error(`${path.basename(cmd)} failed (code ${c}). See logs\\tts-install.log`)));
+    p.on('error', bad);
+  });
+}
+function getJson(url) {
+  return new Promise((ok, bad) => https.get(url, { headers: { 'User-Agent': 'NIGHTDECK' } }, res => {
+    if ([301, 302, 307, 308].includes(res.statusCode)) { res.resume(); return ok(getJson(new URL(res.headers.location, url).toString())); }
+    const parts = []; res.on('data', c => parts.push(c)); res.on('end', () => { try { ok(JSON.parse(Buffer.concat(parts))); } catch (e) { bad(e); } });
+  }).on('error', bad));
+}
+async function installGpuEngine(e) {
+  const py = (Array.isArray(CFG.comfy.python) ? CFG.comfy.python : [CFG.comfy.python]).find(p => fs.existsSync(p));
+  if (!py) throw new Error('ComfyUI GPU environment not found');
+  if (!fs.existsSync(path.join(OVERLAY, '.installed'))) {
+    const base = path.join(COMFY_DIR, 'standalone-env', 'python.exe');   // has pip + truststore (uses the Windows certificate store)
+    setupLog('Resolving GPU voice packages…');
+    const work = path.join(ROOT, 'tts-gpu'); fs.mkdirSync(OVERLAY, { recursive: true });
+    const report = path.join(work, 'report.json'); try { fs.unlinkSync(report); } catch (x) {}
+    await run(base, ['-m', 'pip', 'install', '--dry-run', '--ignore-installed', '--quiet', '--disable-pip-version-check', '--report', report, 'qwen-tts==0.1.1']);
+    const pins = JSON.parse(fs.readFileSync(report, 'utf8')).install.map(x => `${x.metadata.name}==${x.metadata.version}`);
+    // reuse everything ComfyUI already has (above all its ROCm PyTorch); only add what's missing or must be pinned
+    const norm = (n) => n.toLowerCase().replace(/[-_.]+/g, '-');
+    const have = new Set();
+    for (const sp of [path.join(path.dirname(path.dirname(py)), 'Lib', 'site-packages'), path.join(COMFY_DIR, 'standalone-env', 'Lib', 'site-packages')])
+      if (fs.existsSync(sp)) for (const d of fs.readdirSync(sp)) if (d.endsWith('.dist-info')) have.add(norm(d.replace(/-[^-]+\.dist-info$/, '')));
+    const MUST = new Set(['qwen-tts', 'transformers', 'accelerate', 'tokenizers', 'huggingface-hub']);
+    const SKIP = /^(torch|torchaudio|torchvision|triton|nvidia-.*|gradio|gradio-client)$/;
+    const want = pins.filter(l => { const n = norm(l.split('==')[0]); return !SKIP.test(n) && (MUST.has(n) || !have.has(n)); });
+    fs.writeFileSync(path.join(work, 'req.overlay.txt'), want.join('\n'));
+    setupLog(`Installing ${want.length} GPU voice packages (ComfyUI's PyTorch is reused)…`);
+    await run(base, ['-m', 'pip', 'install', '--target', OVERLAY, '--no-deps', '--upgrade', '--quiet', '--disable-pip-version-check', '-r', path.join(work, 'req.overlay.txt')]);
+    fs.writeFileSync(path.join(OVERLAY, '.installed'), new Date().toISOString());
+  }
+  const dir = hfDir(e);
+  if (!fs.existsSync(path.join(dir, '.complete'))) {
+    const info = await getJson(`https://huggingface.co/api/models/${e.hf}`);
+    const files = (info.siblings || []).map(x => x.rfilename).filter(f => !/^\.|README|\.md$/i.test(f));
+    let i = 0;
+    for (const f of files) {
+      const dest = path.join(dir, ...f.split('/')); fs.mkdirSync(path.dirname(dest), { recursive: true }); i++;
+      if (fs.existsSync(dest)) continue;
+      let last = 0;
+      await download(`https://huggingface.co/${e.hf}/resolve/main/${f}`, dest, (p, got, total) => { setup.progress = p; if (Date.now() - last > 1000) { last = Date.now(); setup.phase = `Downloading ${e.hf.split('/')[1]} (${i}/${files.length}) ${f}: ${(got / GB).toFixed(2)} / ${(total / GB).toFixed(2)} GB`; } });
+    }
+    fs.writeFileSync(path.join(dir, '.complete'), new Date().toISOString());
+  }
+}
+async function installVoices({ redesign = null } = {}) {
+  if (setup.state === 'running') return;
+  setup.state = 'running'; setup.error = null; setup.log = [];
+  try {
+    const t = CFG.tts; fs.mkdirSync(t.dir, { recursive: true });
+    const wantDesign = engine().clone && (voiceCatalog().some(v => !v.ready) || redesign);
+    if (engine().py) await installGpuEngine(engine());
+    const files = [...new Set([...(engine().py ? [] : [engine().model]), ...((wantDesign || engine().tokenizer) ? [t.tokenizer] : []), ...(wantDesign ? [t.designModel] : [])])];
+    for (const f of files) {
+      const dest = path.join(t.dir, f);
+      if (fs.existsSync(dest)) continue;
+      setupLog(`Downloading ${f}…`);
+      let last = 0;
+      await download(t.baseUrl + f, dest, (p, got, total) => { setup.progress = p; if (Date.now() - last > 1000) { last = Date.now(); setup.phase = `Downloading ${f}: ${(got / GB).toFixed(2)} / ${(total / GB).toFixed(2)} GB`; } });
+    }
+    if (wantDesign) await designVoices(redesign);
+    else { await stop('tts'); setupLog('Starting the voice engine…'); await ensure('tts', 'engine switch'); }
+    if (CFG.tts.engine === 'kokoro') await loadKokoroVoices();
+    setup.state = 'done'; setupLog('Voices ready');
+  } catch (e) { setup.state = 'error'; setup.error = e.message; setupLog('Error: ' + e.message); }
+}
+
+// ---------------- character cards ----------------
+const COVERS = path.join(CHARS, 'covers'); fs.mkdirSync(COVERS, { recursive: true });
+function pngChunks(buf) {
+  if (buf.slice(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new Error('not a PNG');
+  const out = []; let i = 8;
+  while (i < buf.length) { const n = buf.readUInt32BE(i), type = buf.slice(i + 4, i + 8).toString('latin1'); out.push({ type, raw: buf.slice(i, i + 12 + n) }); i += 12 + n; if (type === 'IEND') break; }
+  return out;
+}
+const zlib = require('zlib');
+function crc32(b) { return zlib.crc32 ? zlib.crc32(b) >>> 0 : (() => { let c, crc = 0xffffffff; for (let n = 0; n < b.length; n++) { c = (crc ^ b[n]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ 0xffffffff) >>> 0; })(); }
+function textChunk(key, val) {
+  const data = Buffer.concat([Buffer.from(key, 'latin1'), Buffer.from([0]), Buffer.from(val, 'latin1')]);
+  const head = Buffer.alloc(8); head.writeUInt32BE(data.length, 0); head.write('tEXt', 4, 'latin1');
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from('tEXt', 'latin1'), data])), 0);
+  return Buffer.concat([head, data, crc]);
+}
+function embedCard(png, data) {
+  const b64v2 = Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data }), 'utf8').toString('base64');
+  const b64v3 = Buffer.from(JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data }), 'utf8').toString('base64');
+  const chunks = pngChunks(png).filter(c => !['tEXt', 'iTXt', 'zTXt'].includes(c.type));
+  const iend = chunks.pop();
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), ...chunks.map(c => c.raw), textChunk('chara', b64v2), textChunk('ccv3', b64v3), iend.raw]);
+}
+async function fetchLocal(url) {   // /comfy/view?... or /characters/... -> Buffer
+  if (url.startsWith('/characters/covers/')) return fs.readFileSync(path.join(COVERS, safe(decodeURIComponent(url.slice(19)))));
+  if (url.startsWith('/characters/')) return fs.readFileSync(path.join(CHARS, safe(decodeURIComponent(url.slice(12)))));
+  if (url.startsWith('/comfy/')) {
+    return new Promise((ok, bad) => http.get({ host: '127.0.0.1', port: CFG.comfy.port, path: url.slice(6) }, res => { const p = []; res.on('data', c => p.push(c)); res.on('end', () => res.statusCode === 200 ? ok(Buffer.concat(p)) : bad(new Error('image not found'))); }).on('error', bad));
+  }
+  throw new Error('unsupported image url');
+}
+async function saveCard(b) {
+  const data = b.data || {};
+  if (!data.name) throw new Error('The character needs a name');
+  const age = +(data.extensions?.nightdeck?.age || 0);
+  if (age && age < 18) throw new Error('Characters must be adults (18+)');
+  const base = safe(b.file && b.overwrite ? b.file.replace(/\.(png|json)$/i, '') : data.name).replace(/\s+/g, '_') || 'character';
+  let file = base + '.png', n = 2;
+  if (!(b.file && b.overwrite)) while (fs.existsSync(path.join(CHARS, file))) file = `${base}_${n++}.png`;
+  if (b.cover && !b.cover.startsWith('/characters/covers/')) {
+    const cf = file.replace(/\.png$/, '') + '_cover.png';
+    fs.writeFileSync(path.join(COVERS, cf), await fetchLocal(b.cover));
+    data.extensions = { ...(data.extensions || {}), nightdeck: { ...(data.extensions?.nightdeck || {}), cover: '/characters/covers/' + encodeURIComponent(cf) } };
+  } else if (b.cover) data.extensions = { ...(data.extensions || {}), nightdeck: { ...(data.extensions?.nightdeck || {}), cover: b.cover } };
+  let png;
+  if (b.avatar) png = await fetchLocal(b.avatar);
+  else if (b.file && fs.existsSync(path.join(CHARS, safe(b.file))) && /\.png$/i.test(b.file)) png = fs.readFileSync(path.join(CHARS, safe(b.file)));
+  if (!png) { const jf = file.replace(/\.png$/, '.json'); fs.writeFileSync(path.join(CHARS, jf), JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data }, null, 2)); return jf; }
+  fs.writeFileSync(path.join(CHARS, file), embedCard(png, data));
+  if (b.file && b.overwrite && safe(b.file) !== file) try { fs.unlinkSync(path.join(CHARS, safe(b.file))); } catch (e) {}
+  log(`Saved character ${data.name} → ${file}`);
+  return file;
+}
+
+// ---------------- maintenance ----------------
+function recycle(p) {
+  return new Promise(ok => {
+    const ps = `Add-Type -AssemblyName Microsoft.VisualBasic; $p='${p.replace(/'/g, "''")}'; if (Test-Path $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p,'OnlyErrorDialogs','SendToRecycleBin') } elseif (Test-Path $p) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p,'OnlyErrorDialogs','SendToRecycleBin') }`;
+    execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 600e3 }, (err) => ok(err ? err.message : 'ok'));
+  });
+}
+async function cleanup() {
+  const result = [];
+  const st = pidOnPort(8001); if (st) { killTree(st); result.push('stopped old SillyTavern server'); await sleep(1500); }
+  for (const p of CFG.cleanup.recycle) if (fs.existsSync(p)) result.push(`${p} → Recycle Bin: ${await recycle(p)}`);
+  fs.mkdirSync(CFG.cleanup.archiveTo, { recursive: true });
+  for (const p of CFG.cleanup.archive) if (fs.existsSync(p)) { try { fs.renameSync(p, path.join(CFG.cleanup.archiveTo, path.basename(p))); result.push(`${path.basename(p)} → old-scripts`); } catch (e) { result.push(`${p}: ${e.message}`); } }
+  log('Cleanup: ' + (result.join('; ') || 'nothing to do'));
+  return result;
+}
+
+// ---------------- phone access (LAN) + PIN ----------------
+const crypto = require('crypto');
+if (!CFG.lanPin || !CFG.lanToken) saveCfgPatch({ lanPin: CFG.lanPin || String(crypto.randomInt(100000, 1000000)), lanToken: CFG.lanToken || crypto.randomBytes(24).toString('hex') });
+const isLocal = (r) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(r.socket.remoteAddress);
+const cookie = (r, k) => (r.headers.cookie || '').split(/;\s*/).map(x => x.split('=')).find(([a]) => a === k)?.[1];
+const authed = (r) => isLocal(r) || cookie(r, 'nd_auth') === CFG.lanToken;
+const OPEN_PATHS = /^\/(login\.html|api\/login|icons\/|manifest\.json$|favicon)/;
+const loginTries = new Map();
+function lanUrls() {
+  const out = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) for (const a of list || [])
+    if (a.family === 'IPv4' && !a.internal && !/^169\.254\./.test(a.address) && !/vEthernet|VirtualBox|VMware|WSL|Hyper-V/i.test(name)) out.push(`http://${a.address}:${CFG.port}`);
+  return out;
+}
+
+// ---------------- chats: several per character ----------------
+const chatDir = (file) => { const d = path.join(CHATS, safe(file)); fs.mkdirSync(d, { recursive: true }); return d; };
+function migrateChat(file) {   // old single-chat file -> first chat in the character's folder
+  const old = path.join(CHATS, safe(file) + '.json');
+  if (!fs.existsSync(old)) return;
+  try { const d = JSON.parse(fs.readFileSync(old, 'utf8')); const id = 'c' + Math.floor(fs.statSync(old).mtimeMs).toString(36);
+    fs.writeFileSync(path.join(chatDir(file), id + '.json'), JSON.stringify({ id, title: '', created: fs.statSync(old).mtimeMs, updated: fs.statSync(old).mtimeMs, messages: d.messages || [] }));
+    fs.renameSync(old, old + '.migrated'); } catch (e) { log('Chat migration failed: ' + e.message); }
+}
+function listChats(file) {
+  migrateChat(file);
+  return fs.readdirSync(chatDir(file)).filter(f => f.endsWith('.json')).map(f => {
+    try { const d = JSON.parse(fs.readFileSync(path.join(chatDir(file), f), 'utf8')); const m = d.messages || [];
+      const lastUser = [...m].reverse().find(x => x.role === 'user'); const last = m[m.length - 1];
+      return { id: d.id || f.slice(0, -5), title: d.title || '', created: d.created, updated: d.updated || fs.statSync(path.join(chatDir(file), f)).mtimeMs, count: m.length,
+        preview: String((lastUser || last)?.text || '').replace(/\*/g, '').slice(0, 90) };
+    } catch (e) { return null; }
+  }).filter(Boolean).sort((a, b) => b.updated - a.updated);
+}
+
+
+// ---------------- gallery (shared by PC and phone) ----------------
+const GALLERY = path.join(ROOT, 'data', 'gallery.json');
+const loadGallery = () => { try { return JSON.parse(fs.readFileSync(GALLERY, 'utf8')); } catch (e) { return []; } };
+const saveGalleryFile = (g) => fs.writeFileSync(GALLERY, JSON.stringify(g));
+const galKey = (url) => { try { const u = new URL(url, 'http://x'); return (u.searchParams.get('subfolder') || '') + '/' + (u.searchParams.get('filename') || url); } catch (e) { return url; } };
+const GAL_DELETED = path.join(ROOT, 'data', 'gallery-deleted.json');
+const loadDeleted = () => { try { return new Set(JSON.parse(fs.readFileSync(GAL_DELETED, 'utf8'))); } catch (e) { return new Set(); } };
+function chatMedia() {   // every picture/video saved in any chat: [{kind,url,prompt,char,t}]
+  const out = [];
+  try {
+    for (const c of fs.readdirSync(CHATS)) {
+      const d = path.join(CHATS, c); if (!fs.statSync(d).isDirectory()) continue;
+      for (const f of fs.readdirSync(d).filter(x => x.endsWith('.json'))) {
+        try { const j = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')); const t0 = j.updated || j.created || fs.statSync(path.join(d, f)).mtimeMs;
+          (j.messages || []).forEach((m, i) => (m.media || []).forEach(x => { if (x?.url && (x.kind === 'img' || x.kind === 'vid')) out.push({ kind: x.kind, url: x.url, prompt: x.prompt || '', style: x.style || null, char: c, t: x.t || m.t || (t0 - (j.messages.length - i) * 1000) }); }));
+        } catch (e) {}
+      }
+    }
+  } catch (e) {}
+  return out;
+}
+function chatMediaIndex() { const idx = {}; for (const x of chatMedia()) idx[galKey(x.url)] ??= x.char; return idx; }
+function galleryList() {
+  const g = loadGallery(); const deleted = loadDeleted(); const have = new Map(g.map(x => [galKey(x.url), x])); let changed = false;
+  for (const x of chatMedia()) {
+    const k = galKey(x.url), e = have.get(k);
+    if (e) { if (!e.char) { e.char = x.char; changed = true; } continue; }
+    if (deleted.has(k)) continue;
+    const item = { id: 'g' + Math.random().toString(36).slice(2, 10), ...x }; g.push(item); have.set(k, item); changed = true;
+  }
+  if (changed) { g.sort((a, b) => b.t - a.t); saveGalleryFile(g); }
+  return g;
+}
+function galleryAdd(items) {
+  const g = loadGallery(); const have = new Set(g.map(x => galKey(x.url)));
+  const add = items.filter(x => x && x.url && (x.kind === 'img' || x.kind === 'vid') && !have.has(galKey(x.url)))
+    .map(x => ({ id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: x.kind, url: x.url, prompt: String(x.prompt || '').slice(0, 2000), style: x.style || null, char: x.char ?? null, t: x.t || Date.now() }));
+  const out = [...add, ...g].sort((a, b) => b.t - a.t); saveGalleryFile(out); return add;
+}
+function galleryDelete(ids) {
+  const g = loadGallery(); const kill = new Set(ids); const del = g.filter(x => kill.has(x.id));
+  const idx = chatMediaIndex(); const trash = path.join(ROOT, 'data', 'trash', 'gallery'); let moved = 0, kept = 0;
+  for (const x of del) {
+    if (idx[galKey(x.url)]) { kept++; continue; }   // still shown in a chat: keep the file
+    try { const u = new URL(x.url, 'http://x'); const f = path.join(SHARED, 'output', safe(u.searchParams.get('subfolder') || ''), safe(u.searchParams.get('filename') || ''));
+      if (fs.existsSync(f)) { fs.mkdirSync(trash, { recursive: true }); fs.renameSync(f, path.join(trash, path.basename(f))); moved++; } } catch (e) {}
+  }
+  saveGalleryFile(g.filter(x => !kill.has(x.id)));
+  const dk = loadDeleted(); for (const x of del) dk.add(galKey(x.url)); fs.writeFileSync(GAL_DELETED, JSON.stringify([...dk]));
+  return { removed: del.length, moved, kept };
+}
+
+
+// ---------------- backups: your data (chats, characters, worlds, settings) zipped locally ----------------
+const BACKUP_DIR = path.resolve(ROOT, '..', 'backups');
+const BACKUP_ITEMS = ['characters', 'voices', 'voices.json', 'nightdeck.config.json', 'data\\chats', 'data\\worlds', 'data\\meta', 'data\\uploads', 'data\\gallery.json', 'data\\gallery-deleted.json', 'data\\world.json'];
+function listBackups() {
+  try { return fs.readdirSync(BACKUP_DIR).filter(f => /^nightdeck-.*\.zip$/.test(f)).map(f => { const st = fs.statSync(path.join(BACKUP_DIR, f)); return { name: f, mb: +(st.size / 1e6).toFixed(1), t: st.mtimeMs }; }).sort((a, b) => b.t - a.t); } catch (e) { return []; }
+}
+let backupBusy = null;
+function makeBackup(tag = 'auto') {
+  if (backupBusy) return backupBusy;
+  backupBusy = new Promise((ok, bad) => {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+    const name = `nightdeck-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}-${tag}.zip`;
+    const items = BACKUP_ITEMS.map(x => path.join(ROOT, x)).filter(p => fs.existsSync(p)).map(p => `'${p.replace(/'/g, "''")}'`).join(',');
+    const ps = `Set-Location '${ROOT}'; Compress-Archive -Path ${items} -DestinationPath '${path.join(BACKUP_DIR, name)}' -CompressionLevel Optimal -Force`;
+    execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 600e3 }, (e) => {
+      backupBusy = null;
+      if (e) { log('Backup failed: ' + e.message); return bad(e); }
+      const autos = listBackups().filter(b => b.name.endsWith('-auto.zip'));
+      for (const b of autos.slice(10)) try { fs.unlinkSync(path.join(BACKUP_DIR, b.name)); } catch (x) {}   // keep the last 10 automatic ones
+      log(`Backup saved: ${name}`); ok(name);
+    });
+  });
+  return backupBusy;
+}
+function restoreBackup(name) {
+  const f = path.join(BACKUP_DIR, path.basename(name));
+  if (!fs.existsSync(f)) throw new Error('backup not found');
+  return makeBackup('before-restore').then(() => new Promise((ok, bad) => {
+    // the zip stores top-level names (characters, chats, …): put data\* items back under data
+    const tmp = path.join(BACKUP_DIR, '_restore');
+    const ps = `Remove-Item -Recurse -Force '${tmp}' -ErrorAction SilentlyContinue; Expand-Archive -Force '${f}' '${tmp}'; ` +
+      `foreach ($i in Get-ChildItem '${tmp}') { $dest = if (@('chats','worlds','meta','uploads','gallery.json','gallery-deleted.json','world.json') -contains $i.Name) { Join-Path '${ROOT}\\data' $i.Name } else { Join-Path '${ROOT}' $i.Name }; ` +
+      `if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }; Move-Item $i.FullName $dest }; Remove-Item -Recurse -Force '${tmp}'`;
+    execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 600e3 }, (e) => { if (e) { log('Restore failed: ' + e.message); return bad(e); } log('Restored backup ' + name); ok(); });
+  }));
+}
+setInterval(() => { const last = listBackups().find(b => b.name.endsWith('-auto.zip')); if (!last || Date.now() - last.t > 20 * 36e5) makeBackup('auto').catch(() => {}); }, 30 * 60e3);
+setTimeout(() => { const last = listBackups().find(b => b.name.endsWith('-auto.zip')); if (!last || Date.now() - last.t > 20 * 36e5) makeBackup('auto').catch(() => {}); }, 60e3);
+// ---------------- desktop shortcut ----------------
+function makeDesktopShortcut() {
+  return new Promise((ok) => {
+    const bat = path.resolve(ROOT, '..', 'NIGHTDECK.bat'), ico = path.join(PUB, 'icons', 'nightdeck.ico');
+    const q = (x) => x.replace(/'/g, "''");
+    const ps = `$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'NIGHTDECK.lnk')); $s.TargetPath='${q(bat)}'; $s.WorkingDirectory='${q(path.dirname(bat))}'; $s.IconLocation='${q(ico)},0'; $s.WindowStyle=7; $s.Description='NIGHTDECK - your private AI deck'; $s.Save(); Write-Output (Join-Path $d 'NIGHTDECK.lnk')`;
+    execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true }, (err, out) => { const r = err ? 'error: ' + err.message : String(out).trim(); log('Desktop shortcut: ' + r); ok(r); });
+  });
+}
+
+// ---------------- web server ----------------
+const MIME = { '.ico': 'image/x-icon', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const safe = (name) => path.basename(String(name || '')).replace(/[^\w.\- ]/g, '_');
+const json = (res, code, obj) => { if (res.headersSent) return; res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+const readBody = (r, limit = 30e6) => new Promise((ok, bad) => { const parts = []; let n = 0; r.on('data', c => { n += c.length; if (n > limit) { bad(new Error('too large')); r.destroy(); } else parts.push(c); }); r.on('end', () => ok(Buffer.concat(parts))); r.on('error', bad); });
+function serveFile(res, file) {
+  fs.readFile(file, (err, buf) => {
+    if (err) return json(res, 404, { error: 'not found' });
+    res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-cache' }); res.end(buf);
+  });
+}
+async function proxy(r, res, n, prefix) {
+  const s = svc[n];
+  if (s.state === 'paused') return json(res, 503, { error: 'paused', service: n, message: 'Paused while a GPU job runs. Resumes automatically.' });
+  if (!['running', 'external'].includes(s.state)) {
+    const ok = await ensure(n, 'requested by the app');
+    if (!ok) return json(res, 502, { error: 'offline', service: n, message: `${s.name} could not start. See logs\\${n}.log` });
+  }
+  const headers = { ...r.headers, host: `127.0.0.1:${portOf(n)}` }; delete headers.origin; delete headers.referer;
+  const up = http.request({ host: '127.0.0.1', port: portOf(n), path: r.url.slice(prefix.length) || '/', method: r.method, headers }, pr => { res.writeHead(pr.statusCode, pr.headers); pr.pipe(res); });
+  up.on('error', e => json(res, 502, { error: 'offline', service: n, detail: e.message }));
+  r.pipe(up);
+}
+
+const server = http.createServer(async (r, res) => {
+  try {
+    const u = new URL(r.url, 'http://127.0.0.1');
+    const p = decodeURIComponent(u.pathname);
+    if (p === '/api/login' && r.method === 'POST') {
+      const ip = r.socket.remoteAddress, now = Date.now(), t = (loginTries.get(ip) || []).filter(x => now - x < 60e3);
+      if (t.length >= 6) return json(res, 429, { error: 'Too many tries. Wait a minute.' });
+      const b = JSON.parse(await readBody(r) || '{}');
+      if (String(b.pin || '').trim() !== String(CFG.lanPin)) { t.push(now); loginTries.set(ip, t); return json(res, 401, { error: 'Wrong PIN' }); }
+      res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': `nd_auth=${CFG.lanToken}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax` });
+      return res.end('{"ok":true}');
+    }
+    if (!authed(r) && !OPEN_PATHS.test(p)) {
+      if (p.startsWith('/api/') || /^\/(kobold|comfy|tts)\//.test(p)) return json(res, 401, { error: 'login required' });
+      res.writeHead(302, { location: '/login.html' }); return res.end();
+    }
+    if (p === '/kobold' || p.startsWith('/kobold/')) return proxy(r, res, 'kobold', '/kobold');
+    if (p === '/vision' || p.startsWith('/vision/')) { visionUsed = Date.now(); return proxy(r, res, 'vision', '/vision'); }
+    if (p === '/api/upload' && r.method === 'POST') {
+      const ext = (u.searchParams.get('ext') || 'png').replace(/\W/g, '').slice(0, 5) || 'png'; const dir = path.join(ROOT, 'data', 'uploads'); fs.mkdirSync(dir, { recursive: true });
+      const f = Date.now().toString(36) + '.' + ext; fs.writeFileSync(path.join(dir, f), await readBody(r, 25e6)); return json(res, 200, { url: '/uploads/' + f });
+    }
+    if (p.startsWith('/uploads/')) return serveFile(res, path.join(ROOT, 'data', 'uploads', safe(p.slice(9))));
+    if (p.startsWith('/api/meta/')) {   // per-character extras: routine, wardrobe…
+      const f = path.join(ROOT, 'data', 'meta', safe(p.slice(10)) + '.json');
+      if (r.method === 'GET') { try { return json(res, 200, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (e) { return json(res, 200, {}); } }
+      if (r.method === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); const b = JSON.parse(await readBody(r)); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} fs.writeFileSync(f, JSON.stringify({ ...d, ...b })); return json(res, 200, { ok: true }); }
+    }
+    if (p === '/api/worlds' || p.startsWith('/api/worlds/')) {   // RPG worlds (lore, regions, factions, people)
+      const dir = path.join(ROOT, 'data', 'worlds'); fs.mkdirSync(dir, { recursive: true });
+      const id = safe(p.slice(12)).replace(/\.json$/, '');
+      if (!id && r.method === 'GET') return json(res, 200, fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => { try { const w = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); return { id: w.id, name: w.name, tagline: w.tagline, npcs: (w.npcs || []).length, updated: w.updated }; } catch (e) { return null; } }).filter(Boolean).sort((a, b) => (b.updated || 0) - (a.updated || 0)));
+      const f = path.join(dir, id + '.json');
+      if (r.method === 'GET') return fs.existsSync(f) ? serveFile(res, f) : json(res, 404, { error: 'no such world' });
+      if (r.method === 'PUT') { const b = JSON.parse(await readBody(r)); b.id = id; b.updated = Date.now(); fs.writeFileSync(f, JSON.stringify(b)); return json(res, 200, { ok: true, id }); }
+      if (r.method === 'DELETE') { if (fs.existsSync(f)) { const t = path.join(ROOT, 'data', 'trash'); fs.mkdirSync(t, { recursive: true }); fs.renameSync(f, path.join(t, 'world_' + id + '.json')); } return json(res, 200, { ok: true }); }
+    }
+    if (p === '/api/world') {   // shared world: things characters may hear about
+      const f = path.join(ROOT, 'data', 'world.json'); let w = []; try { w = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {}
+      if (r.method === 'GET') return json(res, 200, w.slice(-60));
+      if (r.method === 'POST') { const b = JSON.parse(await readBody(r)); if (b.text) { w.push({ char: safe(b.char || ''), text: String(b.text).slice(0, 200), t: Date.now() }); fs.writeFileSync(f, JSON.stringify(w.slice(-200))); } return json(res, 200, { ok: true }); }
+    }
+
+    if (p === '/comfy' || p.startsWith('/comfy/')) return proxy(r, res, 'comfy', '/comfy');
+    if (p === '/tts' || p.startsWith('/tts/')) { if (svc.tts.mode === 'design') return json(res, 503, { error: 'paused', service: 'tts', message: 'Designing voices…' }); return proxy(r, res, 'tts', '/tts'); }
+
+    if (p === '/api/status') {
+      let gpu = null;
+      if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
+      const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
+      return json(res, 200, {
+        services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
+        jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
+      });
+    }
+    if (p === '/api/jobs' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r));
+      if (!['image', 'video'].includes(b.kind) || !b.workflow) return json(res, 400, { error: 'kind and workflow required' });
+      return json(res, 200, publicJob(addJob(b.kind, b.workflow)));
+    }
+    if (p.startsWith('/api/jobs/')) {
+      const j = jobs.get(p.split('/')[3]);
+      if (!j) return json(res, 404, { error: 'no such job' });
+      if (r.method === 'DELETE') { j.cancel = true; const qi = queue.indexOf(j); if (qi >= 0) { queue.splice(qi, 1); j.state = 'error'; j.error = 'Cancelled'; j.finishedAt = Date.now(); } }
+      return json(res, 200, publicJob(j));
+    }
+    if (p.startsWith('/api/service/') && r.method === 'POST') {
+      const [, , , n, action] = p.split('/');
+      if (!svc[n]) return json(res, 404, { error: 'unknown service' });
+      if (action === 'start') ensure(n, 'manual');
+      else if (action === 'stop') await stop(n);
+      else if (action === 'restart') { await stop(n); ensure(n, 'manual restart'); }
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/voices' && r.method === 'GET') {
+      const e = engine(); let voices;
+      if (CFG.tts.engine === 'kokoro') {
+        const female = Object.keys(KOKORO_INFO).filter(v => /^[ab]f_/.test(v));   // this Kokoro build only ships English voices
+        voices = female.map(id => { const [group, name, desc] = KOKORO_INFO[id] || ['Other', id, '']; return { id, name, group, desc, ready: true, api: id, sample: null }; })
+          .sort((a, b) => a.group.localeCompare(b.group));
+      } else voices = voiceCatalog().map(v => ({ ...v, api: v.id + '.wav', sample: v.ready ? '/voices/' + v.id + '.wav' : null }));
+      return json(res, 200, { on: !!CFG.tts.autoStart, engine: CFG.tts.engine, gpu: !!CFG.tts.gpu, engines: Object.fromEntries(Object.entries(ENGINES).map(([k, x]) => [k, { label: x.label, installed: engineInstalled(x) }])),
+        voices, setup, installed: engineInstalled(e), bench: lastBench });
+    }
+    if (p === '/api/voices/engine' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r));
+      if (b.engine && !ENGINES[b.engine]) return json(res, 400, { error: 'unknown engine' });
+      saveCfgPatch({ tts: { ...(b.engine ? { engine: b.engine, engineChosen: true } : {}), ...('gpu' in b ? { gpu: !!b.gpu } : {}) } });
+      kokoroVoices = null; lastBench = null;
+      installVoices();   // downloads the engine if needed, then restarts the voice service
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/voices/bench' && r.method === 'POST') {
+      const v = CFG.tts.engine === 'kokoro' ? 'af_heart' : (voiceCatalog().find(x => x.ready)?.id || 'rei') + '.wav';
+      if (!(await ensure('tts', 'benchmark'))) return json(res, 502, { error: 'Voice engine is not running' });
+      const text = "Mm, you came back. I knew you would. Sit down, and I'll pour you something special tonight.";
+      await postBinary(CFG.tts.port, '/api/extra/tts', { input: 'Hello.', voice: v, language: 'en' }).catch(() => {});   // warm-up
+      const t0 = Date.now(); const out = await postBinary(CFG.tts.port, '/api/extra/tts', { input: text, voice: v, language: 'en' }).catch(e => ({ status: 0, buf: Buffer.alloc(0) }));
+      const gen = (Date.now() - t0) / 1000;
+      const sr = out.buf.length > 44 ? out.buf.readUInt32LE(24) : 0; const audio = sr ? (out.buf.length - 44) / (sr * 2) : 0;
+      lastBench = { engine: CFG.tts.engine, gpu: !!CFG.tts.gpu, gen: +gen.toFixed(1), audio: +audio.toFixed(1), speed: audio ? +(audio / gen).toFixed(2) : 0 };
+      log(`Voice benchmark: ${lastBench.engine} on ${lastBench.gpu ? 'GPU' : 'CPU'}: ${lastBench.audio}s of speech in ${lastBench.gen}s`);
+      return json(res, 200, lastBench);
+    }
+    if (p === '/api/voices/install' && r.method === 'POST') { installVoices(); return json(res, 200, { ok: true }); }
+    if (p === '/api/voices' && r.method === 'POST') {   // design a new custom voice
+      const b = JSON.parse(await readBody(r));
+      const id = String(b.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
+      if (!id || !b.desc) return json(res, 400, { error: 'name and description required' });
+      const list = voiceCatalog().map(({ ready, ...v }) => v).filter(v => v.id !== id);
+      list.push({ id, name: b.name.slice(0, 30), group: 'Custom', desc: String(b.desc).slice(0, 600) });
+      fs.writeFileSync(VOICES_JSON, JSON.stringify(list, null, 2));
+      try { fs.unlinkSync(path.join(VOICES, id + '.wav')); } catch (e) {}
+      installVoices({ redesign: [id] }); return json(res, 200, { ok: true, id });
+    }
+    if (p.startsWith('/voices/')) return serveFile(res, path.join(VOICES, safe(p.slice(8))));
+    if (p === '/api/lan') return json(res, 200, { enabled: !!CFG.lan, urls: lanUrls(), pin: isLocal(r) ? CFG.lanPin : undefined, local: isLocal(r) });
+    if (p === '/api/desktop-shortcut' && r.method === 'POST') { if (!isLocal(r)) return json(res, 403, { error: 'PC only' }); return json(res, 200, { result: await makeDesktopShortcut() }); }
+    if (p === '/api/voices/power' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r));
+      saveCfgPatch({ tts: { autoStart: !!b.on, ...(b.on && !CFG.tts.engineChosen ? { engine: 'kokoro', gpu: false } : {}) } });
+      if (b.on) { if (engineInstalled(engine())) ensure('tts', 'voice turned on'); else installVoices(); } else await stop('tts');
+      return json(res, 200, { ok: true, on: !!b.on });
+    }
+    if (p === '/api/gallery' && r.method === 'GET') return json(res, 200, galleryList());
+    if (p === '/api/gallery' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, { added: galleryAdd(b.items || []) }); }
+    if (p === '/api/gallery/delete' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, galleryDelete(b.ids || [])); }
+    if (p === '/api/chatmodels' && r.method === 'GET') return json(res, 200, { active: activeChatModel().id, models: CHAT_MODELS.map(m => ({ ...m, installed: !!m.builtin || fs.existsSync(path.join(chatModelDir(), m.file)), dl: chatDl[m.id] || null })) });
+    if (p === '/api/chatmodels/install' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id);
+      if (!m?.url) return json(res, 400, { error: 'unknown model' });
+      if (!fs.existsSync(path.join(chatModelDir(), m.file)) && chatDl[m.id]?.state !== 'downloading') {
+        const free = await diskFreeGB(chatModelDir()); if (free != null && free < m.gb + 2) return json(res, 400, { error: `Not enough disk space (${free} GB free)` });
+        const d = chatDl[m.id] = { state: 'downloading', progress: 0, gotGB: 0 }; log(`Chat model: downloading ${m.model}`);
+        download(m.url, path.join(chatModelDir(), m.file), (f, got) => { d.progress = f; d.gotGB = +(got / 1e9).toFixed(2); })
+          .then(() => { d.state = 'done'; log(`Chat model ready: ${m.model}`); }).catch(e => { d.state = 'error'; d.error = e.message; log(`Chat model download failed: ${e.message}`); });
+      }
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/chatmodels/cleanup' && r.method === 'POST') {   // remove rejected trial downloads
+      const keep = new Set(CHAT_MODELS.map(m => m.file)); const out = [];
+      for (const f of ['TheDrummer_Cydonia-24B-v4.3-IQ4_XS.gguf', 'TheDrummer_Cydonia-24B-v4.3-Q4_K_S.gguf']) {
+        const fp = path.join(chatModelDir(), f); if (keep.has(f) || !fs.existsSync(fp)) continue;
+        const gb = (fs.statSync(fp).size / 1e9).toFixed(1); fs.unlinkSync(fp); out.push(`${f} (${gb} GB)`); log('Deleted unused model ' + f);
+      }
+      return json(res, 200, { deleted: out, freeGB: await diskFreeGB(chatModelDir()) });
+    }
+    if (p === '/api/chatmodels/use' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id);
+      if (!m || !(m.builtin || fs.existsSync(path.join(chatModelDir(), m.file)))) return json(res, 400, { error: 'model not installed' });
+      saveCfgPatch({ chatModel: m.id }); log(`Chat brain switched to ${m.model}`);
+      if (svc.kobold.state !== 'paused') { await stop('kobold'); ensure('kobold', 'brain switched'); }
+      return json(res, 200, { ok: true });
+    }
+    if (p.startsWith('/api/expressions/')) {
+      const file = safe(decodeURIComponent(p.slice(17))); const dir = path.join(CHARS, 'expressions', file);
+      if (r.method === 'GET') { const out = {}; try { for (const f of fs.readdirSync(dir)) if (f.endsWith('.png')) out[f.slice(0, -4)] = `/expr/${encodeURIComponent(file)}/${f}?v=${Math.floor(fs.statSync(path.join(dir, f)).mtimeMs)}`; } catch (e) {} return json(res, 200, out); }
+      if (r.method === 'POST') { const b = JSON.parse(await readBody(r)); const mood = safe(b.mood).replace(/\W/g, ''); if (!mood) return json(res, 400, { error: 'mood' });
+        const buf = await fetchLocal(b.url); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, mood + '.png'), buf); return json(res, 200, { ok: true }); }
+    }
+    if (p.startsWith('/expr/')) { const [f, m] = p.slice(6).split('/').map(x => safe(decodeURIComponent(x))); return serveFile(res, path.join(CHARS, 'expressions', f, m)); }
+    if (p === '/api/backups' && r.method === 'GET') return json(res, 200, { dir: BACKUP_DIR, list: listBackups(), busy: !!backupBusy });
+    if (p === '/api/backups' && r.method === 'POST') { try { return json(res, 200, { name: await makeBackup('manual') }); } catch (e) { return json(res, 500, { error: e.message }); } }
+    if (p === '/api/backups/restore' && r.method === 'POST') { if (!isLocal(r)) return json(res, 403, { error: 'Restore only from the PC' }); const b = JSON.parse(await readBody(r)); try { await restoreBackup(b.name); return json(res, 200, { ok: true }); } catch (e) { return json(res, 500, { error: e.message }); } }
+    if (p === '/api/addons' && r.method === 'GET') return json(res, 200, ADDONS.map(a => ({ id: a.id, name: a.name, desc: a.desc, mb: a.mb, installed: addonInstalled(a), dl: addonDl[a.id] || null })));
+    if (p === '/api/addons/install' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r)); const ids = b.ids || [b.id];
+      const todo = ids.map(id => ADDONS.find(x => x.id === id)).filter(a => a && !addonInstalled(a) && addonDl[a.id]?.state !== 'downloading');
+      todo.forEach(a => { addonDl[a.id] = { state: 'downloading', progress: 0, phase: 'Queued' }; });
+      (async () => { for (const a of todo) await installAddon(a).catch(() => {}); })();
+      return json(res, 200, { ok: true, queued: todo.map(a => a.id) });
+    }
+    if (p === '/api/styles' && r.method === 'GET') return json(res, 200, await styleList());
+    if (p === '/api/styles/install' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r));
+      try { await installStyle(b.id); return json(res, 200, { ok: true }); } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+    if (p === '/api/cleanup' && r.method === 'POST') return json(res, 200, { result: await cleanup() });
+    if (p === '/api/restart' && r.method === 'POST') {
+      const bat = path.resolve(ROOT, '..', 'NIGHTDECK.bat');
+      if (!fs.existsSync(bat)) return json(res, 404, { error: 'NIGHTDECK.bat not found' });
+      json(res, 200, { ok: true }); log('Restarting NIGHTDECK'); try { fs.writeFileSync(path.join(ROOT, 'data', '.restarting'), '1'); } catch (e) {}
+      setTimeout(() => { spawn('cmd.exe', ['/d', '/s', '/c', `start "NIGHTDECK" /MIN "${bat}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref(); shutdown(); }, 300);
+      return;
+    }
+    if (p === '/api/shutdown' && r.method === 'POST') { json(res, 200, { ok: true }); setTimeout(shutdown, 300); return; }
+
+    if (p === '/api/characters' && r.method === 'GET') return json(res, 200, fs.readdirSync(CHARS).filter(f => /\.(png|json)$/i.test(f)).sort());
+    if (p === '/api/characters' && r.method === 'POST') {
+      const name = safe(u.searchParams.get('file'));
+      if (!/\.(png|json)$/i.test(name)) return json(res, 400, { error: 'png or json only' });
+      fs.writeFileSync(path.join(CHARS, name), await readBody(r)); return json(res, 200, { ok: true, file: name });
+    }
+    if (p.startsWith('/characters/covers/')) return serveFile(res, path.join(COVERS, safe(p.slice(19))));
+    if (p.startsWith('/characters/')) return serveFile(res, path.join(CHARS, safe(p.slice(12))));
+    if (p === '/api/cards/save' && r.method === 'POST') { try { return json(res, 200, { ok: true, file: await saveCard(JSON.parse(await readBody(r))) }); } catch (e) { return json(res, 400, { error: e.message }); } }
+    if (p.startsWith('/api/chats/')) {
+      const [charFile, id] = p.slice(11).split('/');
+      const dir = chatDir(charFile);
+      if (!id) {
+        if (r.method === 'GET') return json(res, 200, listChats(charFile));
+        if (r.method === 'POST') {   // new chat
+          const b = JSON.parse(await readBody(r) || '{}'); const nid = 'c' + Date.now().toString(36);
+          fs.writeFileSync(path.join(dir, nid + '.json'), JSON.stringify({ id: nid, title: b.title || '', created: Date.now(), updated: Date.now(), messages: b.messages || [] }));
+          return json(res, 200, { id: nid });
+        }
+      } else {
+        const f = path.join(dir, safe(id) + '.json');
+        if (r.method === 'GET') return fs.existsSync(f) ? serveFile(res, f) : json(res, 404, { error: 'no such chat' });
+        if (r.method === 'PUT') {
+          const b = JSON.parse(await readBody(r)); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {}
+          const out = { id: safe(id), created: d.created || Date.now(), title: 'title' in b ? String(b.title).slice(0, 80) : (d.title || ''), messages: b.messages || d.messages || [], state: 'state' in b ? b.state : (d.state || null), updated: b.messages ? Date.now() : (d.updated || Date.now()) };
+          fs.writeFileSync(f, JSON.stringify(out)); return json(res, 200, { ok: true });
+        }
+        if (r.method === 'DELETE') { if (fs.existsSync(f)) { const trash = path.join(ROOT, 'data', 'trash'); fs.mkdirSync(trash, { recursive: true }); fs.renameSync(f, path.join(trash, safe(charFile) + '__' + safe(id) + '.json')); } return json(res, 200, { ok: true }); }
+      }
+      return json(res, 405, { error: 'method' });
+    }
+    const file = path.join(PUB, p === '/' ? 'index.html' : path.normalize(p).replace(/^([\\/]|\.\.)+/, ''));
+    if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
+    return serveFile(res, file);
+  } catch (e) { json(res, 500, { error: e.message }); }
+});
+
+// ---------------- lifecycle ----------------
+let shuttingDown = false;
+function shutdown(sig) {
+  if (shuttingDown) return; shuttingDown = true;
+  log('Shutting down NIGHTDECK' + (typeof sig === 'string' ? ` (${sig})` : ''));
+  for (const s of Object.values(svc)) { s.intentionalStop = true; if (s.pid) killTree(s.pid); }
+  setTimeout(() => process.exit(0), 300);
+}
+process.on('unhandledRejection', (e) => log('Error: ' + (e?.message || e)));
+process.on('uncaughtException', (e) => log('Error: ' + (e?.stack || e)));
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, shutdown);
+process.on('exit', () => { for (const s of Object.values(svc)) if (s.pid) killTree(s.pid); });
+
+server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${CFG.port} is busy: NIGHTDECK is probably already running.` : e.message); process.exit(1); });
+server.listen(CFG.port, CFG.lan ? '0.0.0.0' : '127.0.0.1', async () => {
+  log(`NIGHTDECK running at http://127.0.0.1:${CFG.port}` + (CFG.lan ? ` · phone: ${lanUrls().join(' / ') || 'no Wi-Fi address found'} (PIN ${CFG.lanPin})` : ''));
+  // one-time changes for this version: voice off by default (natural Kokoro when turned on), desktop shortcut
+  if (!CFG.migrated8) { saveCfgPatch({ migrated8: true, tts: { autoStart: false, engine: 'kokoro', gpu: false } }); }
+  if (!fs.existsSync(path.join(ROOT, 'data', '.shortcut'))) makeDesktopShortcut().then(r => { if (!r.startsWith('error')) fs.writeFileSync(path.join(ROOT, 'data', '.shortcut'), r); });
+  const restarting = fs.existsSync(path.join(ROOT, 'data', '.restarting')); try { fs.unlinkSync(path.join(ROOT, 'data', '.restarting')); } catch (e) {}
+  if (CFG.openBrowser && !restarting) execFile('cmd.exe', ['/c', 'start', '', `http://127.0.0.1:${CFG.port}`], { windowsHide: true }, () => {});
+  const boot = [];
+  connectComfyWs();
+  if (CFG.comfy.autoStart) boot.push(ensure('comfy', 'startup'));
+  if (CFG.kobold.autoStart) boot.push(ensure('kobold', 'startup'));
+  if (CFG.tts.autoStart && !engineInstalled(engine()) && fs.existsSync(path.join(CFG.tts.dir, CFG.tts.tokenizer))) installVoices();   // voices were set up before: fetch the selected engine
+  else if (CFG.tts.autoStart && engineInstalled(engine())) boot.push(ensure('tts', 'startup').then(ok => ok && CFG.tts.engine === 'kokoro' && loadKokoroVoices()));
+  await Promise.all(boot);
+  // health watchdog for services started outside NIGHTDECK
+  setInterval(async () => {
+    for (const n of Object.keys(svc)) if (svc[n].state === 'external' && !(await alive(portOf(n), svc[n].health))) setState(n, 'stopped');
+  }, 10000);
+});

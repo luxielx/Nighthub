@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07060b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NIGHTDECK">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icons/favicon.png">
+<link rel="manifest" href="/manifest.json">
+<title>NIGHTDECK</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="backdrop"></div>
+<div class="app">
+  <aside class="side">
+    <div class="logo">NIGHTDECK<small>LOCAL · PRIVATE · RX 7800 XT</small></div>
+    <nav>
+      <button data-view="deck" class="act">🏠 Deck</button>
+      <button data-view="chat">💬 Chat</button>
+      <button data-view="create">✨ Create</button>
+      <button data-view="studio">🎨 Studio</button>
+      <button data-view="system">⚙️ Settings</button>
+    </nav>
+    <div class="side-h">CHARACTERS <label class="imp" title="Import a character card (.png / .json)">＋<input type="file" id="importCard" accept=".png,.json" hidden></label></div>
+    <div id="charList" class="charlist"></div>
+    <div class="status">
+      <div><i class="dot" id="st-kobold"></i>Chat AI <span id="st-kobold-txt"></span></div>
+      <div><i class="dot" id="st-comfy"></i>Image / Video <span id="st-comfy-txt"></span></div>
+      <div><i class="dot" id="st-tts"></i>Voice <span id="st-tts-txt"></span></div>
+      <div class="vram" id="vram"></div>
+      <button class="power" id="btnPower" title="Shut down NIGHTDECK and everything it started">⏻ Shut down</button>
+    </div>
+  </aside>
+
+  <main>
+    <!-- DECK (home) -->
+    <section id="view-deck" class="view on">
+      <div class="deck">
+        <header class="deck-h">
+          <div><h1 class="hello">Welcome back, <span id="helloName"></span></h1><p class="hint">Your private AI deck. Everything runs on this PC.</p></div>
+          <div class="clock"><b id="clock">--:--</b><span id="date"></span></div>
+        </header>
+
+        <div id="hero" class="hero"></div>
+        <h2 class="sech">// CHARACTERS</h2>
+        <div id="deckChars" class="dchars"></div>
+
+        <div class="deck-grid">
+          <div class="tiles">
+            <a class="tile" style="--c:#ff2e88" data-go="chat"><div class="ico">💬</div><h3>Chat</h3><p>Roleplay with your characters. Pictures and videos right in the chat.</p><div class="port"><i class="dot" id="t-kobold"></i>KoboldCpp · 127.0.0.1:5001</div></a>
+            <a class="tile" style="--c:#8b5cff" data-go="studio"><div class="ico">🎨</div><h3>Studio</h3><p>Generate pictures from a prompt and animate them into video.</p><div class="port"><i class="dot" id="t-comfy"></i>ComfyUI · 127.0.0.1:8188</div></a>
+            <a class="tile" style="--c:#29e7ff" href="http://127.0.0.1:8188" target="_blank"><div class="ico">🧩</div><h3>ComfyUI (advanced)</h3><p>Open the full node editor for custom workflows.</p><div class="port">opens in a new tab ↗</div></a>
+          </div>
+
+          <div class="panel">
+            <h2>// GPU AUTOPILOT</h2>
+            <p class="hint">NIGHTDECK runs the AI apps for you. When a video needs the whole GPU, it pauses the chat AI, renders, then brings chat back. Messages you send meanwhile get answered automatically.</p>
+            <div id="autopilot"></div>
+          </div>
+
+          <div class="panel">
+            <h2>// YOUTUBE DOCK</h2>
+            <input id="yt" placeholder="Paste a YouTube link…">
+            <button class="primary" id="ytgo">Open floating player</button>
+            <button class="ghost" id="ythome">Open YouTube</button>
+            <p class="hint">Opens a small window you can park on your second monitor. Right-click the video twice → Picture in picture to pin it on top.</p>
+          </div>
+
+          <div class="panel" id="phonePanel">
+            <h2>// ON YOUR PHONE</h2>
+            <div id="phoneInfo" class="hint">Checking…</div>
+          </div>
+
+          <div class="panel links">
+            <h2>// RESOURCES</h2>
+            <a href="https://chub.ai" target="_blank">Character cards <span>chub.ai</span></a>
+            <a href="https://civitai.com" target="_blank">Image models &amp; LoRAs <span>civitai</span></a>
+            <a href="https://huggingface.co/models?search=gguf" target="_blank">Chat models (GGUF) <span>huggingface</span></a>
+            <a href="https://www.reddit.com/r/SillyTavernAI/" target="_blank">Weekly model megathread <span>reddit</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAT -->
+    <section id="view-chat" class="view">
+      <header class="chat-h">
+        <img id="chAvatar" alt="">
+        <div><h1 id="chName">—</h1><p id="chTag"></p></div>
+        <button id="relChip" class="relchip" title="Relationship"></button>
+        <div class="grow"></div>
+        <button class="ghost" id="btnEditChar" title="Edit this character">✏️ Edit</button>
+        <select id="chVoice" class="vsel" title="Voice for this character"></select>
+        <button class="ghost" id="btnAuto" title="Read replies aloud automatically">🔊 Auto</button>
+        <button class="ghost" id="btnReset" title="All chats with this character, or start a new one">🗂 Chats</button>
+      </header>
+      <div id="msgs" class="msgs"></div>
+      <footer class="composer">
+        <div class="tools">
+          <button id="btnPic" title="Ask for a picture of the current scene">📸 Picture</button>
+          <button id="btnIdeas" title="Ideas for what to say next">💡 Ideas</button>
+          <button id="btnRegen" title="Regenerate last reply">⟳ Retry</button>
+          <span class="morewrap"><button id="btnMore" title="More">➕<i class="mdot" hidden></i></button>
+            <div id="moreMenu" class="moremenu" hidden>
+              <button id="btnDirect" title="Steer the scene">🎬 Direct the scene</button>
+              <button id="btnPhone" title="Switch to texting on your phones">📱 Text her</button>
+              <button id="btnWardrobe" title="Her outfits, or gift her one">👗 Wardrobe</button>
+              <button id="btnUndo" title="Delete the last message">⌫ Undo last message</button>
+            </div></span>
+          <button id="btnStop" class="danger" hidden>■ Stop</button>
+        </div>
+        <div id="rpgHud" class="rpghud" hidden></div>
+        <div id="groupBar" class="groupbar" hidden></div>
+        <div id="ideas" class="ideas" hidden></div>
+        <div class="inrow">
+          <button id="btnPhoto" class="photobtn" title="Show her a photo">🖼</button><input type="file" id="photoIn" accept="image/*" hidden>
+          <textarea id="input" rows="1" placeholder="Write a message… (*actions* in asterisks)"></textarea>
+          <button id="btnSend" class="send">➤</button>
+        </div>
+      </footer>
+    </section>
+
+
+    <!-- CREATE -->
+    <section id="view-create" class="view">
+      <div class="create">
+        <div class="cmain">
+          <div class="chead"><h1 id="crTitle">New character</h1><div class="grow"></div>
+            <select id="crLoad" class="vsel"></select><button class="ghost" id="crNew">＋ Blank</button></div>
+          <div class="panel">
+            <h2>// IDEA</h2>
+            <textarea id="cr_idea" rows="3" placeholder="Describe her in a sentence or two. e.g. A 27-year-old Japanese yakuza heiress who runs a jazz bar as a front, cold in public but secretly lonely and playful with people she trusts."></textarea>
+            <div class="row">
+              <select id="crGenre"><option>Modern city</option><option>Modern Japan</option><option>Cyberpunk / sci-fi</option><option>Fantasy</option><option>Historical Asia</option><option>Slice of life</option><option>Dark / thriller</option><option>Supernatural</option></select>
+              <select id="crTone"><option>Romantic & flirty</option><option>Teasing & playful</option><option>Sweet & shy</option><option>Dominant & confident</option><option>Slow-burn & mysterious</option><option>Dramatic & emotional</option><option>Wholesome & cozy</option></select>
+              <label class="agebox">Age <input id="cr_age" type="number" min="18" value="24"></label>
+            </div>
+            <button class="primary" id="crGen">✨ Generate everything</button>
+            <div id="crProgress" class="crprog"></div>
+          </div>
+          <div class="crtabs"><button data-t="profile">Profile</button><button data-t="story">Story</button><button data-t="lore">Lorebook</button><button data-t="look">Look</button><button data-t="voice">Voice</button><button data-t="advanced">Advanced</button></div>
+          <div class="crpane panel" data-t="profile">
+            <div class="crf"><div class="crl"><span>Name</span><button class="ai" data-ai="name" title="Rewrite with AI">✨</button></div><input id="cr_name" placeholder=""></div><div class="crf"><div class="crl"><span>Tags</span><button class="ai" data-ai="tags" title="Rewrite with AI">✨</button></div><input id="cr_tags" placeholder="comma separated"></div>
+            <div class="crf"><div class="crl"><span>Description: appearance, background, secrets</span><button class="ai" data-ai="description" title="Rewrite with AI">✨</button></div><textarea id="cr_description" rows="9" placeholder=""></textarea></div><div class="crf"><div class="crl"><span>Personality</span><button class="ai" data-ai="personality" title="Rewrite with AI">✨</button></div><textarea id="cr_personality" rows="3" placeholder=""></textarea></div>
+          </div>
+          <div class="crpane panel" data-t="story" hidden>
+            <div class="crf"><div class="crl"><span>Scenario</span><button class="ai" data-ai="scenario" title="Rewrite with AI">✨</button></div><textarea id="cr_scenario" rows="3" placeholder=""></textarea></div><div class="crf"><div class="crl"><span>First message</span><button class="ai" data-ai="first_mes" title="Rewrite with AI">✨</button></div><textarea id="cr_first_mes" rows="8" placeholder=""></textarea></div><div class="crf"><div class="crl"><span>Alternate greetings (separate with a line of ---)</span><button class="ai" data-ai="alternate_greetings" title="Rewrite with AI">✨</button></div><textarea id="cr_alternate_greetings" rows="6" placeholder=""></textarea></div><div class="crf"><div class="crl"><span>Example dialogue</span><button class="ai" data-ai="mes_example" title="Rewrite with AI">✨</button></div><textarea id="cr_mes_example" rows="7" placeholder=""></textarea></div>
+          </div>
+          <div class="crpane panel" data-t="lore" hidden>
+            <div class="row"><p class="hint" style="flex:1">World facts the AI remembers only when their keywords come up in chat.</p><button class="ghost" id="crLoreAdd">＋ Entry</button><button class="primary" id="crLoreGen">✨ Generate 4 more</button></div>
+            <div id="crLore"></div>
+          </div>
+          <div class="crpane panel" data-t="look" hidden>
+            <div class="crf"><div class="crl"><span>Avatar picture tags</span><button class="ai" data-ai="image_tags" title="Rewrite with AI">✨</button></div><textarea id="cr_image_tags" rows="3" placeholder=""></textarea></div>
+            <div class="row"><button class="primary" id="crGenAvatar">🎨 Generate avatar</button><span class="hint">Make a few, click your favourite.</span></div>
+            <div id="crAvatars" class="cands"></div>
+            <div class="crf"><div class="crl"><span>Cover scene tags</span><button class="ai" data-ai="cover_tags" title="Rewrite with AI">✨</button></div><textarea id="cr_cover_tags" rows="3" placeholder=""></textarea></div>
+            <div class="row"><button class="primary" id="crGenCover">🖼️ Generate cover</button><span class="hint">Wide banner shown on the Deck and in chat.</span></div>
+            <div id="crCovers" class="cands wide"></div>
+          </div>
+          <div class="crpane panel" data-t="voice" hidden>
+            <label>Voice <select id="crVoice"></select></label>
+            <p class="hint" id="crVoiceInfo"></p>
+            <div class="row"><button class="primary" id="crVSuggest">✨ Suggest a voice</button><button class="ghost" id="crVTest">▶ Hear her</button></div>
+            <div class="crf"><div class="crl"><span>Custom voice description</span><button class="ai" data-ai="voice_desc" title="Rewrite with AI">✨</button></div><textarea id="cr_voice_desc" rows="2" placeholder="e.g. A Japanese woman in her late twenties with a low, smoky, teasing voice and a light accent."></textarea></div>
+            <div class="row"><button class="ghost" id="crVDesign">🎙️ Design this as a new voice</button><span class="hint">Creates a brand-new voice from the description (about a minute).</span></div>
+          </div>
+          <div class="crpane panel" data-t="advanced" hidden>
+            <div class="crf"><div class="crl"><span>Extra instructions for the AI (optional)</span><button class="ai" data-ai="system_prompt" title="Rewrite with AI">✨</button></div><textarea id="cr_system_prompt" rows="4" placeholder=""></textarea></div><div class="crf"><div class="crl"><span>Creator notes</span><button class="ai" data-ai="creator_notes" title="Rewrite with AI">✨</button></div><textarea id="cr_creator_notes" rows="2" placeholder=""></textarea></div>
+          </div>
+        </div>
+        <aside class="cside">
+          <div id="crPrev" class="prev"></div>
+          <button class="primary" id="crSave">💾 Save</button>
+          <button class="ghost" id="crSaveNew">Save as new copy</button>
+          <button class="ghost" id="crChat">💬 Save & start chatting</button>
+        </aside>
+      </div>
+    </section>
+
+    <!-- STUDIO -->
+    <section id="view-studio" class="view">
+      <div class="studio">
+        <div class="panel">
+          <h2>// IMAGE</h2>
+          <textarea id="imgPrompt" rows="4" placeholder="Tags or description, e.g. 1girl, silver hair, rooftop at night, neon, rain"></textarea>
+          <div class="row">
+            <select id="imgSize"><option value="832x1216">Portrait</option><option value="1216x832">Landscape</option><option value="1024x1024">Square</option></select>
+            <select id="imgStyle" title="Image style"></select>
+            <button class="primary" id="btnImg">Generate</button>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>// VIDEO <small>Wan 2.2 5B · chat pauses automatically while rendering</small></h2>
+          <p class="hint">Click <b>🎬 Animate</b> on any picture (here or in chat), then describe the motion.</p>
+          <div class="row">
+            <select id="vidLen"><option value="49">2 s</option><option value="73" selected>3 s</option><option value="121">5 s</option></select>
+            <select id="vidRes"><option value="480" selected>480p (fast)</option><option value="704">704p (slow)</option></select>
+          </div>
+        </div>
+      </div>
+      <h2 class="gal-h">// GALLERY</h2>
+      <div id="galTabs" class="galtabs"></div>
+      <div id="gallery" class="gallery"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-system" class="view">
+      <div class="sys">
+        <div class="panel">
+          <h2>// YOU</h2>
+          <label>Your name in chats <input id="setUser"></label>
+        </div>
+        <div class="panel">
+          <h2>// WRITING</h2>
+          <div id="brainBox" class="stylelist"></div>
+          <label>Creativity (temperature) <input id="setTemp" type="number" step="0.05" min="0.1" max="2"></label>
+          <label>Max reply length (tokens) <input id="setMax" type="number" step="50" min="50" max="1500"></label>
+          <label>Memory (characters of history sent) <input id="setCtx" type="number" step="2000" min="4000" max="60000"></label>
+        </div>
+        <div class="panel wide">
+          <h2>// BACKUPS <small>your characters, chats, worlds and settings · automatic once a day</small></h2>
+          <div class="row"><button class="primary" id="bkNow">💾 Back up now</button><span class="hint" id="bkDir"></span></div>
+          <div id="bkList" class="stylelist"></div>
+        </div>
+        <div class="panel wide">
+          <h2>// ADD-ONS <small>extra models for better pictures and video</small></h2>
+          <div id="addonList" class="stylelist"></div>
+          <label class="switch"><input type="checkbox" id="setAutoPics"><span></span> She sends pictures on her own at fitting moments</label>
+          <label class="switch"><input type="checkbox" id="setAutoBg"><span></span> Scene backgrounds: a picture of where you are, behind the chat</label>
+          <label class="switch"><input type="checkbox" id="setSharedMem"><span></span> Characters remember you across all their chats</label>
+          <label class="switch"><input type="checkbox" id="setTextFirst"><span></span> She texts you first when you've been away for a while</label>
+          <label class="switch"><input type="checkbox" id="setRpgNarrate"><span></span> Adventure: AI narrates each combat round (off = dice only, saves time)</label>
+        </div>
+        <div class="panel wide">
+          <h2>// IMAGE STYLES <small>each style is its own picture model · pick one in every picture pop-up</small></h2>
+          <label>Default style <select id="setStyle"></select></label>
+          <div id="styleList" class="stylelist"></div>
+        </div>
+        <div class="panel wide">
+          <h2>// DEFAULT PROMPTS <small>pre-filled in every picture / video pop-up</small></h2>
+          <label>Picture prompts for style <select id="setPromptStyle"></select></label>
+          <div class="row wrap2">
+            <label>Picture · positive <textarea id="setImgPos" rows="3"></textarea></label>
+            <label>Picture · negative <textarea id="setImgNeg" rows="3"></textarea></label>
+            <label>Video · positive <textarea id="setVidPos" rows="3"></textarea></label>
+            <label>Video · negative <textarea id="setVidNeg" rows="3"></textarea></label>
+          </div>
+          <button class="ghost" id="btnPromptReset">Reset to built-in defaults</button>
+        </div>
+        <div class="panel wide">
+          <h2>// VOICE</h2>
+          <label class="switch"><input type="checkbox" id="vOn"><span></span> Voice replies <small class="hint">natural, clear English voices · runs on your CPU</small></label>
+          <div id="voiceBody">
+            <div id="voiceSetup"></div>
+            <div class="row"><label style="flex:1">Read aloud <select id="setSpeak"><option value="dialogue">Dialogue only ("quoted" speech)</option><option value="all">Everything except *actions*</option></select></label>
+              <label style="flex:1">Auto-voice length <select id="setVoiceLen"><option value="short">First lines</option><option value="full">Whole reply</option></select></label></div>
+            <div id="voiceGrid" class="vgrid"></div>
+            <details class="adv"><summary>Advanced: other voice engines</summary>
+              <div class="row engine-row">
+                <label style="flex:2">Voice engine <select id="vEngine"></select></label>
+                <label class="chk"><input type="checkbox" id="vGpu"> Run on GPU</label>
+                <button class="ghost" id="vApply">Apply</button>
+                <button class="ghost" id="vBench">⚡ Speed test</button>
+              </div>
+              <p class="hint" id="vBenchOut"></p>
+              <details class="designer"><summary>✨ Design your own voice (Qwen engines)</summary>
+                <input id="vdName" placeholder="Name, e.g. Akane">
+                <textarea id="vdDesc" rows="3" placeholder="Describe her voice: age (adult), accent, tone, mood."></textarea>
+                <button class="primary" id="vdGo">Design voice</button>
+              </details>
+            </details>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>// GPU</h2>
+          <p class="hint">ComfyUI keeps models in VRAM after use. Free it before switching to video or loading a bigger chat model.</p>
+          <button class="ghost" id="btnFree">Free ComfyUI VRAM now</button>
+        </div>
+        <div class="panel">
+          <h2>// MAINTENANCE</h2>
+          <p class="hint">Moves the old SillyTavern install and setup downloads to the Recycle Bin, and tidies old scripts into E:\OII\old-scripts.</p>
+          <button class="ghost" id="btnCleanup">Clean up old files</button>
+          <pre id="cleanupOut" class="hint"></pre>
+          <button class="ghost" id="btnRestart">↻ Restart NIGHTDECK</button>
+          <button class="ghost danger-b" id="btnShutdown">Shut down NIGHTDECK (closes chat AI + ComfyUI)</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="activity" hidden></div>
+<div id="sheet" hidden><div class="sbox"><div class="grab"></div><div class="sbody"></div></div></div>
+<nav id="tabbar">
+  <button data-view="deck"><i>🏠</i><span>Deck</span></button>
+  <button data-view="chat"><i>💬</i><span>Chat</span></button>
+  <button data-view="create"><i>✨</i><span>Create</span></button>
+  <button data-view="studio"><i>🎨</i><span>Studio</span></button>
+  <button data-view="system"><i>⚙️</i><span>Settings</span></button>
+</nav>
+<div id="modal" hidden><div class="mbox"><h3>Shut down NIGHTDECK?</h3><p class="hint">This closes the chat AI, voice and ComfyUI. Any running picture or video job is stopped. Start again with NIGHTDECK.bat.</p><div class="row"><button class="ghost" id="mNo">Cancel</button><button class="primary danger-fill" id="mYes">⏻ Shut down</button></div></div></div>
+<div id="lightbox" hidden></div>
+<script src="app.js"></script>
+<script src="media.js"></script>
+<script src="story.js"></script>
+<script src="life.js"></script>
+<script src="rpg.js"></script>
+<script src="world.js"></script>
+<script src="creator.js"></script>
+</body>
+</html>

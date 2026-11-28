@@ -1,0 +1,70 @@
+{
+  "port": 7860,
+  "openBrowser": true,
+  "gpuVramGB": 16,
+  "reserveGB": 1,
+  "koboldVramGB": 9.5,
+  "needGB": {
+    "image": 5,
+    "video": 12
+  },
+  "kobold": {
+    "autoStart": true,
+    "exe": "E:\\OII\\koboldcpp\\koboldcpp.exe",
+    "model": "E:\\OII\\models\\MN-12B-Mag-Mell-R1-Q4_K_M.gguf",
+    "port": 5001,
+    "args": [
+      "--usevulkan",
+      "--gpulayers",
+      "999",
+      "--contextsize",
+      "16384",
+      "--flashattention",
+      "--quantkv",
+      "1",
+      "--skiplauncher",
+      "--quiet"
+    ]
+  },
+  "comfy": {
+    "autoStart": true,
+    "python": [
+      "E:\\Comfy-Desktop\\ComfyUI-Installs\\ComfyUI\\ComfyUI\\.venv\\Scripts\\python.exe",
+      "E:\\Comfy-Desktop\\ComfyUI-Installs\\ComfyUI\\standalone-env\\python.exe"
+    ],
+    "dir": "E:\\Comfy-Desktop\\ComfyUI-Installs\\ComfyUI\\ComfyUI",
+    "port": 8188,
+    "args": [
+      "--cuda-device",
+      "1",
+      "--output-directory",
+      "E:\\Comfy-Desktop\\ComfyUI-Shared\\output",
+      "--input-directory",
+      "E:\\Comfy-Desktop\\ComfyUI-Shared\\input"
+    ],
+    "sharedModels": "E:\\Comfy-Desktop\\ComfyUI-Shared\\models"
+  },
+  "cleanup": {
+    "recycle": [
+      "E:\\OII\\SillyTavern",
+      "E:\\OII\\downloads"
+    ],
+    "archiveTo": "E:\\OII\\old-scripts",
+    "archive": [
+      "E:\\OII\\INSTALL.bat",
+      "E:\\OII\\setup.ps1",
+      "E:\\OII\\get-image-model.bat",
+      "E:\\OII\\get-video-model.bat",
+      "E:\\OII\\start-nighthub-only.bat",
+      "E:\\OII\\start-nightdeck.bat",
+      "E:\\OII\\hub.html"
+    ]
+  },
+  "tts": {
+    "engine": "kokoro",
+    "gpu": false,
+    "autoStart": false
+  },
+  "migrated8": true,
+  "chatModel": "fast"
+}
