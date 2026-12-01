@@ -51,11 +51,14 @@ module.exports = function storyRoom(ctx) {
       out += ch; }
     out = out.replace(/}\s*{/g, '},{').replace(/"\s*\n\s*"/g, '","').replace(/,\s*([}\]])/g, '$1');
     j = tryP(out.slice(0, out.lastIndexOf('}') + 1)); if (j) return j;
-    for (let end = out.lastIndexOf('}'); end > 0; end = out.lastIndexOf('}', end - 1)) {
-      let y = out.slice(0, end + 1); const st = [];
-      for (const ch of y.replace(/"(?:[^"\\]|\\.)*"/g, '')) { if (ch === '{' || ch === '[') st.push(ch); else if (ch === '}' || ch === ']') st.pop(); }
-      y += st.reverse().map(c => c === '{' ? '}' : ']').join(''); j = tryP(y); if (j) return j;
-    }
+  // cut off mid-list: one linear scan remembers the open brackets at every closing bracket, then try the last few cut points
+  { const st = [], snaps = []; let inS = false, esc = false;
+    for (let k = 0; k < out.length; k++) { const ch = out[k];
+      if (inS) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inS = false; continue; }
+      if (ch === '"') { inS = true; continue; }
+      if (ch === '{' || ch === '[') st.push(ch); else if (ch === '}' || ch === ']') { st.pop(); snaps.push([k, st.slice()]); } }
+    for (let q = snaps.length - 1, n = 0; q >= 0 && n < 60; q--, n++) { const [k, stk] = snaps[q]; if (out[k] !== '}') continue;
+      j = tryP(out.slice(0, k + 1) + [...stk].reverse().map(c => c === '{' ? '}' : ']').join('')); if (j) return j; } }
     throw new Error('broken JSON');
   }
   async function askJSON(system, user, max, temp, check, tries = 3) {
@@ -235,9 +238,9 @@ module.exports = function storyRoom(ctx) {
       const ctxt = `${worldBrief(w)}\n\n${hero(s)}\n\n${conceptBrief(s.bible)}\n\nSEASON OUTLINE:\n${outlineBrief(s.bible)}\n\nCAST:\n${cast}\n\nRECENT EPISODES (as written):\n${prev || '(this is the first)'}`;
       const { obj, score } = await loop(s, `Episode ${n}`,
         () => askJSON(WRITER, `${ctxt}\n\nWrite episode ${n}: "${o.title}" (${o.location}). Outline: ${o.summary} Choice: ${o.choice}. Reveal: ${o.reveal}. Cliffhanger: ${o.cliffhanger}\n` +
-          `3-5 beats, each reachable in several ways (the player is free). The opening hooks immediately. 1-2 key scenes. Return ${shape}`, 1700, 0.9, j => Array.isArray(j.beats) && j.beats.length >= 2 && j.cliffhanger),
+          `3-5 beats, each reachable in several ways (the player is free). The opening hooks immediately. 1-2 key scenes. Return ${shape}`, 2400, 0.9, j => Array.isArray(j.beats) && j.beats.length >= 2 && j.cliffhanger),
         (e) => askJSON(CRITIC, `${ctxt}\n\nEPISODE ${n} DRAFT:\n${JSON.stringify(e)}\n\nCheck: continuity with the recent episodes and cast secrets, it makes sense, it is interesting, beats are situations (never the protagonist's decided actions) that can be reached in more than one way (agency), the choice really matters, the cliffhanger lands. ${RUBRIC(['continuity', 'sense', 'interest', 'agency', 'cliffhanger'])}`, 800, 0.3, j => j.scores),
-        (e, iss) => askJSON(WRITER, `${ctxt}\n\nEPISODE ${n} DRAFT:\n${JSON.stringify(e)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the episode fixing every note. Same JSON shape ${shape}`, 1700, 0.85, j => Array.isArray(j.beats) && j.beats.length >= 2),
+        (e, iss) => askJSON(WRITER, `${ctxt}\n\nEPISODE ${n} DRAFT:\n${JSON.stringify(e)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the episode fixing every note. Same JSON shape ${shape}`, 2400, 0.85, j => Array.isArray(j.beats) && j.beats.length >= 2),
         (e) => [...(MINOR_RE.test(JSON.stringify(e)) ? [{ where: 'characters', problem: 'a minor appears', fix: 'only adults' }] : []),
           ...((e.beats || []).length > 6 ? [{ where: 'beats', problem: 'too many beats', fix: 'merge into 3-5' }] : [])]);
       s.bible.episodes[n - 1] = { ...obj, n, title: obj.title || o.title, approved: true, score };
@@ -256,7 +259,7 @@ module.exports = function storyRoom(ctx) {
     for (const [n, iss] of Object.entries(byEp)) {
       const e = s.bible.episodes[n - 1];
       note(s, `Table read: fixing episode ${n}`);
-      const fixed = await askJSON(WRITER, `${conceptBrief(s.bible)}\n\nTHE WHOLE SEASON:\n${comp}\n\nEPISODE ${n}:\n${JSON.stringify(e)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite episode ${n} to fix the notes without breaking other episodes. Same JSON shape.`, 1700, 0.8,
+      const fixed = await askJSON(WRITER, `${conceptBrief(s.bible)}\n\nTHE WHOLE SEASON:\n${comp}\n\nEPISODE ${n}:\n${JSON.stringify(e)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite episode ${n} to fix the notes without breaking other episodes. Same JSON shape.`, 2400, 0.8,
         j => Array.isArray(j.beats) && j.beats.length >= 2).catch(err => { if (err.pause) throw err; return null; });
       if (fixed) s.bible.episodes[n - 1] = { ...e, ...fixed, n: +n, approved: true };
       save(s);

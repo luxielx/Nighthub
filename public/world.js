@@ -31,12 +31,14 @@ function looseJSON(t) {
     out += ch; }
   out = out.replace(/}\s*{/g, '},{').replace(/"\s*\n\s*"/g, '","').replace(/,\s*([}\]])/g, '$1');
   j = tryP(out.slice(0, out.lastIndexOf('}') + 1)); if (j) return j;
-  // cut off mid-list: close at the last complete object and balance brackets
-  for (let end = out.lastIndexOf('}'); end > 0; end = out.lastIndexOf('}', end - 1)) {
-    let y = out.slice(0, end + 1); const st = [];
-    for (const ch of y.replace(/"(?:[^"\\]|\\.)*"/g, '')) { if (ch === '{' || ch === '[') st.push(ch); else if (ch === '}' || ch === ']') st.pop(); }
-    y += st.reverse().map(c => c === '{' ? '}' : ']').join(''); j = tryP(y); if (j) return j;
-  }
+  // cut off mid-list: one linear scan remembers the open brackets at every closing bracket, then try the last few cut points
+  { const st = [], snaps = []; let inS = false, esc = false;
+    for (let k = 0; k < out.length; k++) { const ch = out[k];
+      if (inS) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inS = false; continue; }
+      if (ch === '"') { inS = true; continue; }
+      if (ch === '{' || ch === '[') st.push(ch); else if (ch === '}' || ch === ']') { st.pop(); snaps.push([k, st.slice()]); } }
+    for (let q = snaps.length - 1, n = 0; q >= 0 && n < 60; q--, n++) { const [k, stk] = snaps[q]; if (out[k] !== '}') continue;
+      j = tryP(out.slice(0, k + 1) + [...stk].reverse().map(c => c === '{' ? '}' : ']').join('')); if (j) return j; } }
   throw new Error('broken JSON from the model');
 }
 async function strictJSON(system, user, max, temp, check, tries = 3) {
