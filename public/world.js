@@ -74,11 +74,16 @@ const LORE_KINDS = ['history', 'custom', 'belief', 'law', 'creature', 'artifact'
 const ART_FIELDS = [['style', 'Style', 'e.g. modern anime, cel shading, clean lineart'], ['palette', 'Palette', 'e.g. neon magenta and cyan against deep navy'], ['lighting', 'Lighting', 'e.g. night city glow, rim light, wet reflections'],
   ['finish', 'Finish', 'e.g. sharp detailed, film grain, soft bloom'], ['characters', 'Character design', 'e.g. agency exorcists wear black suits with red talisman cords'], ['places', 'Places', 'e.g. dense signage, shrine gates between skyscrapers'], ['avoid', 'Avoid', 'e.g. pastel, chibi, medieval armor, daylight']];
 async function aiArt(w, base = null) {
-  const j = await strictJSON('You are the art director of an anime production. You write short, concrete Danbooru-style tag phrases for an SDXL anime model. One JSON object only. Never use double quotes inside strings.',
-    `World: ${w.name}. ${w.tagline || ''}\nTone: ${w.tone || ''}\nGenre: ${w.genre || ''}\n${w.premise ? 'Idea: ' + w.premise + '\n' : ''}Lore: ${(w.lore || '').slice(0, 600)}\n${base ? 'Keep consistent with: ' + JSON.stringify(base) + '\n' : ''}\n` +
-    `Write the art bible every picture of this world must follow so the whole thing looks like one great anime. Return {"style":"5-10 tags","palette":"3-6 color tags","lighting":"3-6 tags","finish":"3-6 quality/finish tags","characters":"design rules for people: clothing, factions, accessories (tags)","places":"architecture and environment rules (tags)","avoid":"6-12 negative tags that would break the look"}`,
-    500, 0.7, j => j.style && j.palette);
-  const out = {}; for (const [k] of ART_FIELDS) out[k] = String(j[k] || '').replace(/_/g, ' ').slice(0, 300); return out;
+  const flat = (v) => Array.isArray(v) ? v.join(', ') : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${flat(x)}`).join('; ') : String(v || '');
+  const j = await strictJSON('You are the art director of an anime production. You write short Danbooru-style VISUAL tags for an SDXL anime image model (how it looks: medium, rendering, colors, light). Never world nouns or story words. One JSON object only. Never use double quotes inside strings.',
+    `World: ${w.name}. ${w.tagline || ''}\nTone: ${w.tone || ''}\nGenre: ${w.genre || ''}\n${w.premise ? 'Idea: ' + w.premise + '\n' : ''}Lore: ${(w.lore || '').slice(0, 500)}\n${base ? 'Keep consistent with: ' + JSON.stringify(base) + '\n' : ''}\n` +
+    `Write the art bible every picture of this world follows. Each value is ONE string of comma separated tags. Example of the right kind of tags (do not copy, fit this world):\n` +
+    `{"style":"anime screencap, cel shading, clean lineart, detailed background","palette":"pastel pink, sky blue, white, gold accents","lighting":"soft daylight, rim light, bloom","finish":"highly detailed, sharp focus, vivid colors","characters":"shrine maiden outfits, flowing sleeves, hair ornaments","places":"floating islands, torii gates, cloud sea, wooden airships","avoid":"photorealistic, 3d, chibi, muted colors, modern city"}\n` +
+    `Return {"style":"","palette":"","lighting":"","finish":"","characters":"","places":"","avoid":""}`, 450, 0.6, j => j.style && j.palette);
+  const out = {}; for (const [k] of ART_FIELDS) out[k] = flat(j[k]).replace(/_/g, ' ').replace(/\s*,\s*/g, ', ').slice(0, 300);
+  if (!/anime|cel|lineart|illustration|screencap|painting|shading/i.test(out.style)) out.style = 'anime screencap, cel shading, clean lineart, detailed background, ' + out.style;   // world nouns are not a style
+  if (!out.avoid) out.avoid = 'photorealistic, 3d render, chibi, blurry, muted colors';
+  return out;
 }
 const artPos = (a, kind = 'any') => a ? [a.style, a.palette, a.lighting, a.finish, kind === 'person' ? a.characters : kind === 'place' ? a.places : ''].filter(Boolean).join(', ') : '';
 async function aiWorld(premise, genre, onStep, keep = null) {
@@ -123,6 +128,12 @@ async function aiWorld(premise, genre, onStep, keep = null) {
     `Return {"npcs":[{"name":"","gender":"female|male","role":"","look":"8-14 words","personality":"8-14 words incl. a flaw","want":"what they want","secret":"what they hide","faction":"a faction or none","home":"one of the regions"}],` +
     `"start":{"region":"one of the safe regions","hook":"two or three sentences: an urgent situation the player is dropped into, with a choice"}}\n` +
     `Give 6-7 memorable people: mostly women (at least five; a few men are fine as rivals or villains), varied ages (all adults), some faction leaders, some ordinary folk, at least one who will oppose the player and one who could become an ally.`, 1600, 0.95, j => Array.isArray(j.npcs) && j.npcs.length >= 3);
+  const women = (e.npcs || []).filter(n => /^f|wom|girl/i.test(String(n.gender || ''))).length;
+  if (women < 4) try {   // small models ignore "mostly women": ask once more for the missing ones
+    const more = await strictJSON(sys, `${ctx}\nRegions: ${regs.map(r => r.name).join(', ')}\nFactions: ${facs.map(f => f.name).join(', ')}\nAlready: ${(e.npcs || []).map(n => n.name).join(', ')}\n\n` +
+      `Add ${5 - women} more memorable WOMEN (all adults) with different roles and factions. Return {"npcs":[{"name":"","gender":"female","role":"","look":"8-14 words","personality":"8-14 words incl. a flaw","want":"","secret":"","faction":"a faction or none","home":"one of the regions"}]}`, 1100, 0.9, j => Array.isArray(j.npcs) && j.npcs.length);
+    e.npcs = [...(e.npcs || []), ...more.npcs.filter(n => n?.name).map(n => ({ ...n, gender: 'female' }))];
+  } catch (er) {}
   const lb = (d.lorebook || []).filter(x => x?.title && x?.text).map(x => ({ title: String(x.title), kind: LORE_KINDS.includes(x.kind) ? x.kind : 'other',
     keys: (Array.isArray(x.keys) ? x.keys : String(x.keys || '').split(',')).map(k => String(k).trim().toLowerCase()).filter(k => k.length > 2).slice(0, 5), text: String(x.text) }));
   const clock = Array.isArray(a.clock) ? a.clock.map(String).filter(Boolean).slice(0, 4) : [];

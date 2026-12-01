@@ -14,7 +14,8 @@ module.exports = function storyRoom(ctx) {
   const WDIR = path.join(ROOT, 'data', 'worlds');
   const file = (id) => path.join(DIR, safe(id) + '.json');
   const load = (id) => { try { return JSON.parse(fs.readFileSync(file(id), 'utf8')); } catch (e) { return null; } };
-  const save = (s) => { s.updated = Date.now(); fs.writeFileSync(file(s.id), JSON.stringify(s)); };
+  const DELETED = new Set();   // a story deleted while its job was still running must not be written back
+  const save = (s) => { if (DELETED.has(s.id)) return; s.updated = Date.now(); fs.writeFileSync(file(s.id), JSON.stringify(s)); };
   const loadWorld = (id) => { try { return JSON.parse(fs.readFileSync(path.join(WDIR, safe(id) + '.json'), 'utf8')); } catch (e) { return null; } };
 
   // ---------------- the model ----------------
@@ -472,7 +473,7 @@ module.exports = function storyRoom(ctx) {
       s.job = { stage: st }; save(s); run(s.id); json(res, 200, { ok: true }); return true;
     }
     if (!act && r.method === 'DELETE') {
-      if (cur?.id === s.id) cur.stop = true;
+      if (cur?.id === s.id) cur.stop = true; DELETED.add(s.id); { const i = line.indexOf(s.id); if (i >= 0) line.splice(i, 1); }
       const t = path.join(ROOT, 'data', 'trash'); fs.mkdirSync(t, { recursive: true }); fs.renameSync(file(s.id), path.join(t, 'story_' + s.id + '.json'));
       json(res, 200, { ok: true }); return true;
     }
