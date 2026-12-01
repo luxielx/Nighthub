@@ -313,6 +313,15 @@ async function openWorldBuilder(id = null, then = null) {
 }
 
 // ---------- "Who are you?" (used by new adventures and the Story Studio) ----------
+async function aiRoles(w, who, n) {   // used by the role picker and AFK mode
+  const j = await strictJSON('You design player characters for a mature text RPG. The player is an adult. One JSON object only. Never use double quotes inside strings.',
+      `World: ${w.name}. ${w.tagline || ''}\nLore: ${(w.lore || '').slice(0, 600)}\nMagic: ${w.rules?.magic || '-'} Tech: ${w.rules?.tech || '-'}\nConflict: ${w.conflict || '-'}\nFactions: ${(w.factions || []).map(f => f.name).join(', ')}\nStart: ${w.start?.region || ''}. ${w.start?.hook || ''}\n` +
+      (who ? `The player describes his character: ${who}\nTurn exactly that into ${n === 1 ? 'one character' : n + ' variations'}; keep his idea, only fill gaps.\n` : `Suggest ${n} very different roles a newcomer could play in THIS world (not generic warrior/rogue/mage; use the world's own jobs, sects, trades and outcasts).\n`) +
+      `Return {"roles":[{"name":"what people call him: a job or title, 2-4 words, e.g. Freelance Exorcist, Disgraced Knight (not a poetic phrase)","concept":"1-2 sentences: who he is, a past, a reason to be in this story","main":"STR|DEX|INT|CHA","stats":{"STR":10,"DEX":10,"INT":10,"CHA":10},` +
+      `"move":{"name":"signature move name","kind":"strike|precise|blast|sway","stat":"STR|DEX|INT","desc":"what it looks like, few words"},"weapon":{"name":"","bonus":1},"armor":{"name":"","bonus":0},"items":["1-2 personal items"]}]}\n` +
+      `Stats 8-16 each, total ${STAT_BUDGET}. Kinds: strike = heavy blow, precise = quick or hidden attack, blast = magic/tech/explosive, sway = words and charm. Weapon bonus 1-3, armor 0-2.`, n === 1 ? 500 : 1100, 0.9, j => Array.isArray(j.roles) && j.roles.length);
+  return j.roles.map(normRole);
+}
 function rolePicker(px, getWorld, initial = null) {
   let role = initial ? normRole({ ...initial, stats: initial.st, weapon: initial.gear?.[0], armor: initial.gear?.[1], move: { ...initial.move, name: initial.move?.n } }) : null, ideas = role ? [role] : [];
   const $p = (id) => $('#' + px + id);
@@ -342,13 +351,8 @@ function rolePicker(px, getWorld, initial = null) {
       weapon: { name: v('w').value.trim(), bonus: +v('wv').value }, armor: { name: v('a').value.trim(), bonus: +v('av').value }, items: v('items').value.split(',').map(x => x.trim()) }); };
   const gen = async (n) => { const w = getWorld(); if (!w) { toast('Pick a world first'); return []; }
     const who = $p('Who').value.trim(); status(who ? 'Building your character…' : 'Thinking of roles that fit this world…');
-    const j = await strictJSON('You design player characters for a mature text RPG. The player is an adult. One JSON object only. Never use double quotes inside strings.',
-      `World: ${w.name}. ${w.tagline || ''}\nLore: ${(w.lore || '').slice(0, 600)}\nMagic: ${w.rules?.magic || '-'} Tech: ${w.rules?.tech || '-'}\nConflict: ${w.conflict || '-'}\nFactions: ${(w.factions || []).map(f => f.name).join(', ')}\nStart: ${w.start?.region || ''}. ${w.start?.hook || ''}\n` +
-      (who ? `The player describes his character: ${who}\nTurn exactly that into ${n === 1 ? 'one character' : n + ' variations'}; keep his idea, only fill gaps.\n` : `Suggest ${n} very different roles a newcomer could play in THIS world (not generic warrior/rogue/mage; use the world's own jobs, sects, trades and outcasts).\n`) +
-      `Return {"roles":[{"name":"what people call him: a job or title, 2-4 words, e.g. Freelance Exorcist, Disgraced Knight (not a poetic phrase)","concept":"1-2 sentences: who he is, a past, a reason to be in this story","main":"STR|DEX|INT|CHA","stats":{"STR":10,"DEX":10,"INT":10,"CHA":10},` +
-      `"move":{"name":"signature move name","kind":"strike|precise|blast|sway","stat":"STR|DEX|INT","desc":"what it looks like, few words"},"weapon":{"name":"","bonus":1},"armor":{"name":"","bonus":0},"items":["1-2 personal items"]}]}\n` +
-      `Stats 8-16 each, total ${STAT_BUDGET}. Kinds: strike = heavy blow, precise = quick or hidden attack, blast = magic/tech/explosive, sway = words and charm. Weapon bonus 1-3, armor 0-2.`, n === 1 ? 500 : 1100, 0.9, j => Array.isArray(j.roles) && j.roles.length);
-    status(''); return j.roles.map(normRole); };
+    const j = { roles: await aiRoles(w, who, n) };
+    status(''); return j.roles; };
   const bind = () => {
     $p('Ideas').onclick = async () => { const b = $p('Ideas'); b.disabled = true; try { ideas = await gen(3); role = ideas[0] || null; showIdeas(); editor(); } catch (e) { status('⚠️ ' + e.message); } b.disabled = false; };
     $p('Build').onclick = async () => { if (!$p('Who').value.trim()) return toast('Write a few words about your character first'); const b = $p('Build'); b.disabled = true;

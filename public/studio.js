@@ -28,8 +28,9 @@ async function renderStoryList() {
   await listStories();
   studioBox().innerHTML = `<div class="panel"><h2>// STORIES <small>a writers' room plans the plot, checks it, then paints it · you stay free in play</small></h2>
     <div class="stylelist">${ST.list.map(x => `<div class="stylerow" data-sopen="${x.id}" style="cursor:pointer"><div><b>${esc(x.title || 'Untitled')}</b> ${statusPill(x)}<p class="hint">${esc(x.logline || '')}</p></div><div class="sr">${x.cover ? `<img src="${x.cover}" style="width:52px;height:74px;object-fit:cover;border-radius:8px">` : ''}</div></div>`).join('') || '<p class="hint">No stories yet.</p>'}</div>
-    <div class="row end"><button class="primary" id="stNew">＋ New story</button></div></div>`;
+    <div class="row end"><button class="ghost" id="stAfk">🌙 AFK mode</button><button class="primary" id="stNew">＋ New story</button></div></div>`;
   document.querySelectorAll('[data-sopen]').forEach(x => x.onclick = () => openStudio(x.dataset.sopen));
+  $('#stAfk').onclick = () => openAfkSheet();
   $('#stNew').onclick = () => { ST.cur = { status: 'draft', episodes: 10, protagonist: { name: S.user }, art: { style: S.style || 'anime', full: true, face: addonOk('face') } }; renderBrief(); };
 }
 function statusPill(x) {
@@ -103,18 +104,22 @@ function readBrief() {
   }
   return s;
 }
-async function suggestBaseline(adjust = '') {
-  const s = readBrief(), w = ST.w; if (!w) return toast('Pick a world first');
-  const b = $('#stSuggest'), st = (t) => { const e = $('#stSt'); if (e) e.textContent = t; }; b.disabled = true; st(adjust ? 'Reworking the baseline…' : 'The head writer is pitching an idea… (~30 s)');
-  try {
-    let me = s.protagonist.role; if (!me) { me = await ST.rp.get(); s.protagonist.role = me; }
-    const prev = adjust && s.title ? `\nCURRENT BASELINE: ${JSON.stringify({ title: s.title, logline: s.logline, premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast })}\nThe player wants these changes: ${adjust}\nKeep what works, change what was asked.` : '';
-    const j = await strictJSON(`You are the head writer pitching an anime-style interactive story (like a gripping Korean webnovel or a seasonal anime) to the player who will star in it. The player is the protagonist and stays free; the plot is what the world pushes toward. ${CLICHE} One JSON object only. Never use double quotes inside strings.`,
+// the AI baseline pitch (used by the Studio and by AFK mode)
+async function aiBaseline(s, w, me, adjust = '') {
+  const prev = adjust && s.title ? `\nCURRENT BASELINE: ${JSON.stringify({ title: s.title, logline: s.logline, premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast })}\nThe player wants these changes: ${adjust}\nKeep what works, change what was asked.` : '';
+  return strictJSON(`You are the head writer pitching an anime-style interactive story (like a gripping Korean webnovel or a seasonal anime) to the player who will star in it. The player is the protagonist and stays free; the plot is what the world pushes toward. ${CLICHE} One JSON object only. Never use double quotes inside strings.`,
       `World: ${w.name}. ${w.tagline || ''}\nLore: ${(w.lore || '').slice(0, 700)}\nConflict: ${w.conflict || '-'}\nRegions: ${(w.regions || []).map(r => r.name).join(', ')}\nFactions: ${(w.factions || []).map(f => f.name + ': ' + (f.desc || '').slice(0, 60)).join(' | ')}\nKnown people: ${(w.npcs || []).slice(0, 10).map(n => n.name + ' (' + (n.role || '') + ')').join(', ')}\n\n` +
       `Protagonist: ${s.protagonist.name}, ${me.name}. ${me.concept}${s.protagonist.past ? ' Past: ' + s.protagonist.past : ''}\nPlayer's idea: ${s.idea || '(surprise me)'}\nTone wanted: ${s.tone || 'any'}\nLength: ${s.episodes} episodes${prev}\n\n` +
       `Return {"title":"","logline":"one sentence hook","premise":"90-140 words: the situation, what the protagonist wants, what stands in the way, why now","question":"the central dramatic question","tone":"3-5 words",` +
       `"acts":["act 1 in one or two sentences","act 2 (escalation, no spoilers of the final twist)","act 3 (the direction of the climax, not the ending)"],"cast":[{"name":"","role":"","hook":"one line: why they matter to the protagonist"}]}\n` +
       `4-6 cast members besides the protagonist (never list the protagonist; use some known people of the world), all adults, mixed genders, no two with the same name. Tie the plot to the protagonist's past if given.`, 1300, adjust ? 0.8 : 0.95, j => j.title && j.premise && Array.isArray(j.acts));
+}
+async function suggestBaseline(adjust = '') {
+  const s = readBrief(), w = ST.w; if (!w) return toast('Pick a world first');
+  const b = $('#stSuggest'), st = (t) => { const e = $('#stSt'); if (e) e.textContent = t; }; b.disabled = true; st(adjust ? 'Reworking the baseline…' : 'The head writer is pitching an idea… (~30 s)');
+  try {
+    let me = s.protagonist.role; if (!me) { me = await ST.rp.get(); s.protagonist.role = me; }
+    const j = await aiBaseline(s, w, me, adjust);
     Object.assign(s, { title: j.title, logline: j.logline || '', premise: j.premise, question: j.question || '', tone: j.tone || s.tone, acts: j.acts.slice(0, 3), cast: (j.cast || []).filter(c => c?.name && !isMinor(c) && c.name.toLowerCase() !== s.protagonist.name.toLowerCase() && !/protagonist|the player/i.test(c.role || '')).slice(0, 6) });
     await saveDraft();
     st(''); $('#stBase').innerHTML = baselineForm(s); bindBaseline(); $('#stWrite').disabled = false; b.textContent = '✨ Another take';

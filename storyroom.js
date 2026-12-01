@@ -23,20 +23,22 @@ module.exports = function storyRoom(ctx) {
   const userBusy = () => Date.now() - lastUserLLM < 50e3;
   let lastEnd = 0;
   async function llm(system, user, max = 800, temp = 0.8) {
+    const role = system === CRITIC ? 'critic' : 'writer';
     for (;;) {
       if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true });
       const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
       if (!userBusy() && !imagesBusy) break;
       setLabel(cur, userBusy() ? 'Waiting: you are chatting' : 'Waiting: a picture is being made'); await sleep(5000);
     }
-    if (ctx.storyBrain) await ctx.storyBrain(true);   // the bigger writer model, if you picked one (only while you are not chatting)
+    if (ctx.storyBrain) await ctx.storyBrain(role);   // writer and critic are different models when you picked them (only while you are not chatting)
+    if (role === 'critic') max += 2500;   // a reasoning critic thinks before it answers
     if (!(await ensure('kobold', 'story room'))) throw new Error('The chat AI could not start');
     const wait = lastEnd + (CFG.gpuSafe !== false ? 2500 : 600) - Date.now(); if (wait > 0) await sleep(wait);
     try {
       const r = await req(CFG.kobold.port, '/v1/chat/completions', { method: 'POST', timeout: 300e3,
         body: { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: max, temperature: temp } });
       if (r.status >= 400) throw new Error('chat AI error ' + r.status);
-      return String(r.json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      return String(r.json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/<think>[\s\S]*$/, '').trim();
     } finally { lastEnd = Date.now(); }
   }
   function looseJSON(t) {   // same repair as the browser: stray quotes, missing commas, cut-off endings
@@ -77,7 +79,7 @@ module.exports = function storyRoom(ctx) {
   const ADULTS = 'Every character is an adult (18+); never include children or teenagers.';
   const CLICHE = 'Avoid generic AI names (Eldoria, Aetheria, Shadowfall, Elara, Lyra, Kael, Seraphina, Thorne, Vex, Aria, Zephyr, Nyx) and stock phrases (a shiver down the spine, eyes like pools, a dance of shadows, little did they know, the air was thick with tension).';
   const WRITER = `You are the head writer of an anime-style interactive story (think a gripping Korean webnovel or a seasonal anime). The player is the protagonist and has full freedom; the plot is a plan the world steers toward, never a script that forces the player. In the plan NEVER decide what the protagonist does, says, feels or chooses: describe situations, pressures, other people's actions and the dilemmas he faces. ${ADULTS} ${CLICHE} ${NOQ}`;
-  const CRITIC = `You are a strict story editor. You are hard to impress: scores of 5 are rare. You must point at concrete problems and give concrete fixes. Judge: does it make sense, is it interesting, does the player have real choices, is it consistent. ${NOQ}`;
+  const CRITIC = `You are a strict story editor. You are hard to impress: scores of 5 are rare. You must point at concrete problems and give concrete fixes. Judge: does it make sense, is it interesting, does the player have real choices, is it consistent. Quote the exact words that show each problem. Calibrate: 5 = nothing to improve; any real issue caps that criterion at 3; vague praise is worthless. ${NOQ}`;
   const MINOR_RE = /\b(child|children|kid|kids|toddler|infant|baby|teen|teenage|teenager|minor|schoolgirl|schoolboy|little (girl|boy)|loli|shota)\b|\b(1[0-7]|[1-9])[- ]?(years?|yo)[- ]?old\b/i;
   const BAD_NAMES = /\b(Eldoria|Aetheria|Shadowfall|Elara|Lyra|Kael|Seraphina|Thorne|Vex|Aria|Zephyr|Nyx|Kaelen)\b/;
 
@@ -192,7 +194,7 @@ module.exports = function storyRoom(ctx) {
     save(s);
     if (!s.bible.cast?.length) {   // who is in this story
       const j = await askJSON(WRITER, `${ctxt}\n\nBaseline cast: ${(s.cast || []).map(c => c.name + ' (' + c.role + ')').join(', ')}\n\nList every recurring character this season needs (6-10), including the antagonist and the baseline cast, but NOT the protagonist. No two characters may share a name. ` +
-        `Mostly women (at least two thirds; the player recruits only women), a few men are fine as rivals or villains, varied ages (all adults). Mark importance: main (big arc, many scenes), supporting, minor. Return {"cast":[{"name":"","role":"","importance":"main|supporting|minor","episodes":[1,2]}]}`,
+        `Mostly women (at least two thirds; the player recruits only women), a few men are fine as rivals or villains, varied ages (all adults). Mark importance: main (big arc, many scenes), supporting, minor. Return {"cast":[{"name":"","gender":"female|male","role":"","importance":"main|supporting|minor","episodes":[1,2],"look":"8-14 words","want":"","secret":""}]}`,
         900, 0.8, j => Array.isArray(j.cast) && j.cast.length >= 3);
       const me = String(s.protagonist?.name || '').toLowerCase(), seen = [];
       const dup = (n) => { const t = n.toLowerCase().split(/\s+/); return seen.some(x => x === t.join(' ') || (t.length === 1 && x.split(/\s+/).includes(t[0])) || (x.split(/\s+/).length === 1 && t.includes(x))); };
@@ -204,6 +206,8 @@ module.exports = function storyRoom(ctx) {
     const els = s.bible.elements.map(e => e.name).join(', ');
     for (const [ci, c] of s.bible.cast.entries()) {
       if (c.approved) continue;
+      if (/^m(ale)?$|^man$/i.test(String(c.gender || '').trim())) {   // men keep their part in the story but get no card, portrait or deep profile
+        Object.assign(c, { light: true, approved: true, personality: c.personality || '', image_tags: '' }); note(s, `Character ${ci + 1} of ${s.bible.cast.length}: supporting man, kept light`); save(s); continue; }
       const others = s.bible.cast.filter(x => x !== c && x.personality).map(x => `${x.name}: ${String(x.personality).slice(0, 60)}`).join(' | ');
       const { obj, score } = await loop(s, `Character ${ci + 1} of ${s.bible.cast.length}`,
         () => askJSON(WRITER, `${ctxt}\n\nOTHER CHARACTERS (stay distinct from them): ${others || '-'}\nElements: ${els}\n\nWrite the full profile of ${c.name}, ${c.role} (${c.importance}). Return ${shape}`, 1200, 0.9, j => j.name && j.personality && j.kit),
@@ -346,14 +350,15 @@ module.exports = function storyRoom(ctx) {
   function planAssets(s, w) {
     const q = [], add = (o) => q.push({ ...o, done: false });
     add({ k: 'cover', label: 'Cover art' });
-    s.bible.cast.forEach((c, i) => add({ k: 'portrait', who: c.name, label: `Portrait ${i + 1} of ${s.bible.cast.length}` }));
-    if (ctx.addonReady?.('cutout')) s.bible.cast.forEach((c, i) => add({ k: 'sprite', who: c.name, label: `Sprite ${i + 1} of ${s.bible.cast.length}` }));
+    const drawn = s.bible.cast.filter(c => !c.light);
+    drawn.forEach((c, i) => add({ k: 'portrait', who: c.name, label: `Portrait ${i + 1} of ${drawn.length}` }));
+    if (ctx.addonReady?.('cutout')) drawn.forEach((c, i) => add({ k: 'sprite', who: c.name, label: `Sprite ${i + 1} of ${drawn.length}` }));
     s.bible.episodes.forEach(e => add({ k: 'card', ep: e.n, label: `Episode ${e.n} title card` }));
     const locs = [...new Set(s.bible.episodes.map(e => e.location).filter(Boolean))].slice(0, 10);
     locs.forEach((l, i) => add({ k: 'location', loc: l, label: `Location ${i + 1} of ${locs.length}` }));
     (s.bible.foes || []).forEach((f, i) => add({ k: 'foe', who: f.name, label: `${f.type === 'boss' ? 'Boss' : 'Enemy'} art ${i + 1} of ${s.bible.foes.length}` }));
     s.bible.episodes.forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => add({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}` })));
-    s.bible.cast.filter(c => c.importance === 'main').forEach((c, i, all) => { for (const m of Object.keys(EXPR)) if (m !== 'neutral') add({ k: 'expr', who: c.name, mood: m, label: `Expressions: main character ${i + 1} of ${all.length}` }); });
+    s.bible.cast.filter(c => c.importance === 'main' && !c.light).forEach((c, i, all) => { for (const m of Object.keys(EXPR)) if (m !== 'neutral') add({ k: 'expr', who: c.name, mood: m, label: `Expressions: main character ${i + 1} of ${all.length}` }); });
     return q;
   }
   async function stAssets(s, w) {

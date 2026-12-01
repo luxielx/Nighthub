@@ -100,6 +100,7 @@ const svc = {
   comfy: { name: 'ComfyUI', state: 'stopped', proc: null, pid: null, health: '/system_stats', startTimeout: 240e3, crashes: [], pausedBy: null, since: Date.now() },
 };
 const portOf = (n) => CFG[n].port;
+let awakeProc = null;
 let pcShutdownAt = 0;
 let visionUsed = 0;
 setInterval(() => { if (['running', 'external'].includes(svc.vision?.state) && Date.now() - visionUsed > 180e3) { log('Vision idle: stopping to free VRAM'); stop('vision'); } }, 30e3);
@@ -167,6 +168,8 @@ async function installAddon(a) {
 const CHAT_MODELS = [
   { id: 'rocx', name: 'Rocinante-X', model: 'Rocinante-X 12B v1', desc: 'Recommended. Firm personalities, resists "I win" moves, clean game/feelings tracking. ~60 tokens/s.', gb: 7.48, vram: 9.5, ctx: 16384, builtin: true,
     file: 'TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf', url: 'https://huggingface.co/bartowski/TheDrummer_Rocinante-X-12B-v1-GGUF/resolve/main/TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf' },
+  { id: 'judge', name: 'Critic', model: 'Qwen3.5 9B (Q6)', judge: true, desc: 'Story critic for the Writers\' Room: a different model family than the writers, a reasoning model, so it does not flatter their drafts. Not meant for chatting.', gb: 7.96, vram: 10.5, ctx: 16384, noQuantKV: true,
+    file: 'Qwen_Qwen3.5-9B-Q6_K.gguf', url: 'https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF/resolve/main/Qwen_Qwen3.5-9B-Q6_K.gguf' },
   { id: 'smart', name: 'Smart', model: 'Cydonia 24B v4.3', desc: 'Twice the size: sharper personalities and better at saying no. On a 16 GB card it is slow (about 30-50 s per reply) and pauses for every picture/video. Close games and heavy apps for best speed.',
     file: 'TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf', gb: 11.5, vram: 12.6, ctx: 8192, noQuantKV: true,
     url: 'https://huggingface.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF/resolve/main/TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf' },
@@ -175,8 +178,10 @@ const chatModelDir = () => path.dirname(DEFAULT_CFG.kobold.model);
 const activeChatModel = () => { const m = CHAT_MODELS.find(x => x.id === CFG.chatModel); return m && fs.existsSync(path.join(chatModelDir(), m.file)) ? m : CHAT_MODELS[0]; };
 let brainOverride = null;   // model id the Writers' Room is using right now (null = your chat brain)
 const runningModel = () => { const m = brainOverride && CHAT_MODELS.find(x => x.id === brainOverride); return m && (m.builtin || fs.existsSync(path.join(chatModelDir(), m.file))) ? m : activeChatModel(); };
-async function storyBrain(on) {
-  const want = on && CFG.storyModel && CFG.storyModel !== activeChatModel().id ? CFG.storyModel : null;
+async function storyBrain(on) {   // on: false | true / 'writer' | 'critic'
+  const pick = on === 'critic' ? (CFG.criticModel || CFG.storyModel) : on ? CFG.storyModel : null;
+  const ok = (id) => { const m = id && CHAT_MODELS.find(x => x.id === id); return m && (m.builtin || fs.existsSync(path.join(chatModelDir(), m.file))); };
+  const want = on && ok(pick) && pick !== activeChatModel().id ? pick : null;
   if (want === brainOverride) return;
   brainOverride = want; log(want ? `Writers' room switches to ${runningModel().model}` : `Chat brain back to ${activeChatModel().model}`);
   if (['running', 'starting', 'external'].includes(svc.kobold.state)) { await stop('kobold'); await ensure('kobold', want ? 'story writer brain' : 'chat brain'); }
@@ -1025,8 +1030,8 @@ const server = http.createServer(async (r, res) => {
     if (p === '/api/gallery' && r.method === 'GET') return json(res, 200, galleryList());
     if (p === '/api/gallery' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, { added: galleryAdd(b.items || []) }); }
     if (p === '/api/gallery/delete' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, galleryDelete(b.ids || [])); }
-    if (p === '/api/storybrain' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id); saveCfgPatch({ storyModel: m ? m.id : '' }); return json(res, 200, { ok: true, storyModel: CFG.storyModel || '' }); }
-    if (p === '/api/chatmodels' && r.method === 'GET') return json(res, 200, { storyModel: CFG.storyModel || '', active: activeChatModel().id, models: CHAT_MODELS.map(m => ({ ...m, installed: !!m.builtin || fs.existsSync(path.join(chatModelDir(), m.file)), dl: chatDl[m.id] || null })) });
+    if (p === '/api/storybrain' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id); saveCfgPatch(b.role === 'critic' ? { criticModel: m ? m.id : '' } : { storyModel: m ? m.id : '' }); return json(res, 200, { ok: true, storyModel: CFG.storyModel || '', criticModel: CFG.criticModel || '' }); }
+    if (p === '/api/chatmodels' && r.method === 'GET') return json(res, 200, { criticModel: CFG.criticModel || '', storyModel: CFG.storyModel || '', active: activeChatModel().id, models: CHAT_MODELS.map(m => ({ ...m, installed: !!m.builtin || fs.existsSync(path.join(chatModelDir(), m.file)), dl: chatDl[m.id] || null })) });
     if (p === '/api/chatmodels/install' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id);
       if (!m?.url) return json(res, 400, { error: 'unknown model' });
@@ -1105,6 +1110,11 @@ const server = http.createServer(async (r, res) => {
         execFile('shutdown.exe', ['/s', '/t', String(secs), '/c', `NIGHTDECK: shutting down in ${secs} seconds`], { windowsHide: true }, (e) => { if (e) log('PC shutdown failed: ' + e.message); });
         pcShutdownAt = Date.now() + secs * 1000; log(`PC shutdown requested from ${isLocal(r) ? 'this PC' : 'phone'} (in ${secs}s)`);
         return json(res, 200, { ok: true, at: pcShutdownAt });
+      }
+      if (b.action === 'awake') {   // AFK mode: keep Windows from sleeping while it works
+        if (b.on && !awakeProc) { awakeProc = spawn('powershell.exe', ['-NoProfile', '-Command', "$s = Add-Type -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);' -Name P -Namespace W -PassThru; while ($true) { $s::SetThreadExecutionState(0x80000001) | Out-Null; Start-Sleep 50 }"], { windowsHide: true, stdio: 'ignore' }); log('AFK mode: keeping the PC awake'); }
+        else if (!b.on && awakeProc) { try { killTree(awakeProc.pid); } catch (e) {} awakeProc = null; log('AFK mode: PC may sleep again'); }
+        return json(res, 200, { ok: true, awake: !!awakeProc });
       }
       if (b.action === 'cancel') { execFile('shutdown.exe', ['/a'], { windowsHide: true }, () => {}); pcShutdownAt = 0; log('PC shutdown cancelled'); return json(res, 200, { ok: true }); }
       if (b.action === 'sleep') {

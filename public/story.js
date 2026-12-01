@@ -251,6 +251,8 @@ async function replyIdeas() {
 
 // ---------- chat brain (fast / smart model) ----------
 const m_gb = (id, j) => j.models.find(m => m.id === id)?.gb ?? '?';
+document.addEventListener('change', async (e) => { if (e.target?.id !== 'criticBrain') return;
+  await fetch('/api/storybrain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: e.target.value, role: 'critic' }) }); toast('🧐 Story critic saved'); });
 document.addEventListener('change', async (e) => { if (e.target?.id !== 'storyBrain') return;
   await fetch('/api/storybrain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: e.target.value }) }); toast('✍ Story writer brain saved'); });
 document.addEventListener('change', async (e) => { if (e.target?.id !== 'gpuSafe') return;
@@ -264,10 +266,13 @@ async function loadBrains() {
   box.innerHTML = `<div class="stylerow ${gs.on ? 'on' : ''}"><div><b>🛡 GPU-safe mode</b><p class="hint">Recommended for AMD cards. Turns off flash attention, uses smaller GPU batches and short pauses between AI calls. Stops long jobs (like world generation) from crashing the graphics driver. Slightly more VRAM, a little slower.</p></div>
     <div class="sr"><label class="switch"><input type="checkbox" id="gpuSafe" ${gs.on ? 'checked' : ''}><span></span></label></div></div>` +
     `<div class="stylerow"><div><b>✍ Story writer brain</b><p class="hint">The model the Writers' Room uses while you are not chatting. A bigger one writes better stories; it switches back to your chat brain (about 20 s) when you start chatting.</p></div>
-      <div class="sr"><select id="storyBrain"><option value="">Same as chat</option>${j.models.filter(m => m.installed).map(m => `<option value="${m.id}" ${j.storyModel === m.id ? 'selected' : ''}>${esc(m.name)} · ${esc(m.model)}</option>`).join('')}</select></div></div>` +
-    '<p class="hint" style="margin:8px 0 0">Chat brain</p>' + j.models.map(m => {
+      <div class="sr"><select id="storyBrain"><option value="">Same as chat</option>${j.models.filter(m => m.installed && !m.judge).map(m => `<option value="${m.id}" ${j.storyModel === m.id ? 'selected' : ''}>${esc(m.name)} · ${esc(m.model)}</option>`).join('')}</select></div></div>` +
+    `<div class="stylerow"><div><b>🧐 Story critic</b><p class="hint">Reviews every draft in the Writers' Room. A different model than the writer does not flatter its drafts (models favour their own writing). Swapping models adds time between steps.</p></div>
+      <div class="sr"><select id="criticBrain"><option value="">Same as writer</option>${j.models.filter(m => m.installed).map(m => `<option value="${m.id}" ${j.criticModel === m.id ? 'selected' : ''}>${esc(m.name)} · ${esc(m.model)}</option>`).join('')}</select></div></div>` +
+    '<p class="hint" style="margin:8px 0 0">Models</p>' + j.models.map(m => {
     const d = m.dl, on = j.active === m.id;
     const right = on ? '<span class="pill ok">✓ in use</span>'
+      : m.installed && m.judge ? `<span class="pill ok">✓ installed</span><button class="ghost sm" data-brm="${m.id}" title="Delete this model file">🗑</button>`
       : m.installed ? `<button class="ghost sm" data-buse="${m.id}">Use this</button>${m.builtin ? '' : `<button class="ghost sm" data-brm="${m.id}" title="Delete this model file">🗑</button>`}`
       : d?.state === 'downloading' ? `<div class="pbar"><i style="width:${(d.progress * 100).toFixed(1)}%"></i></div><small>${d.gotGB} / ${m.gb} GB</small>`
       : `<button class="primary sm" data-binst="${m.id}">⬇ Install · ${m.gb} GB</button>${d?.state === 'error' ? `<small class="err">${esc(d.error || '')}</small>` : ''}`;
