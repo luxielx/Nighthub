@@ -12,16 +12,40 @@ const TEXT_STK = [[/\b(laugh|laughs|laughing|giggl|chuckl|snicker)/i, 'laugh'], 
 const stkKey = (k) => 'stk' + k;
 const STICKER_NEG = ', sticker sheet, character sheet, multiple views, 2girls, multiple girls, multiple persons, detailed background, scenery, indoors, furniture, realistic proportions, tall, cropped, out of frame, cut off, peeking, door, window, mirror, frame, border, text, watermark';
 
+// how many separate figures are in a cut-out sticker (1 = clean)
+async function stickerFigures(url) {
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const G = 64, cv = document.createElement('canvas'); cv.width = cv.height = G;
+    const x = cv.getContext('2d'); x.drawImage(img, 0, 0, G, G);
+    const a = x.getImageData(0, 0, G, G).data, on = new Uint8Array(G * G), seen = new Uint8Array(G * G);
+    for (let i = 0; i < G * G; i++) on[i] = a[i * 4 + 3] > 128;
+    const sizes = [];
+    for (let i = 0; i < G * G; i++) if (on[i] && !seen[i]) {
+      let n = 0; const st = [i]; seen[i] = 1;
+      while (st.length) { const j = st.pop(); n++; const y = (j / G) | 0, xx = j % G;
+        for (const k of [y > 0 ? j - G : -1, y < G - 1 ? j + G : -1, xx > 0 ? j - 1 : -1, xx < G - 1 ? j + 1 : -1]) if (k >= 0 && on[k] && !seen[k]) { seen[k] = 1; st.push(k); } }
+      sizes.push(n);
+    }
+    const big = Math.max(0, ...sizes);
+    return sizes.filter(n => n > big * 0.12).length;
+  } catch (e) { return 1; }
+}
 // --- make a character's sticker set ---
-async function makeStickers(c, onProgress) {
+async function makeStickers(c, onProgress, only) {
   const tags = c.data?.extensions?.nightdeck?.image_tags || (await aiOptionsTagsFor(c));
   const styleId = styleById(S.charStyle?.[c.file] || S.style).id, face = await faceRefFor(c).catch(() => null);
-  const keys = Object.keys(STICKERS); let done = 0;
+  const keys = only || Object.keys(STICKERS); let done = 0;
   for (const k of keys) {
     const wf = sdxlWF(`${stylePos(styleId)}, (chibi:1.4), (super deformed:1.3), big head, small body, 1girl, solo, ${tags}, (${STICKERS[k]}:1.3), full body, centered, entire body in frame, (simple background, white background:1.4), thick outline`,
       styleNeg(styleId) + STICKER_NEG, 1024, 1024, styleId, { face, faceWeight: 0.22, faceEnd: 0.35, noFix: true, art: false });
     if (addonOk('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0], keep_largest: true } }; wf['9'].inputs.images = ['40', 0]; }
-    try { const out = await jobRun(face ? 'imageface' : 'image', wf, () => {});
+    try { let out;
+      for (let t = 0; t < 3; t++) {   // redraw if it still came out as a sheet with several figures
+        if (t) { const ks = Object.values(wf).find(n => n.class_type === 'KSampler'); if (ks) ks.inputs.seed = Math.floor(Math.random() * 1e15); }
+        out = await jobRun(face ? 'imageface' : 'image', wf, () => {});
+        if (!addonOk('cutout') || await stickerFigures(out[0].url) <= 1) break;
+      }
       await fetch('/api/expressions/' + encodeURIComponent(c.file), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood: stkKey(k), url: out[0].url }) }); }
     catch (e) { toast(`⚠️ sticker ${k}: ${e.message}`); }
     onProgress?.(++done, keys.length);

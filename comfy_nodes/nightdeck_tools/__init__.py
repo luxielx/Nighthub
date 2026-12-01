@@ -152,7 +152,12 @@ class NDRemoveBG:
         from collections import deque
         H, W = alpha.shape
         G = 160
-        g = np.asarray(Image.fromarray((alpha * 255).astype(np.uint8), "L").resize((G, G), Image.BILINEAR)) > 70
+        full = np.asarray(Image.fromarray((alpha * 255).astype(np.uint8), "L").resize((G, G), Image.BILINEAR)) > 70
+        g = full.copy()
+        for _ in range(3):   # erode first so figures that only touch at the edges come apart
+            e = g.copy()
+            e[1:] &= g[:-1]; e[:-1] &= g[1:]; e[:, 1:] &= g[:, :-1]; e[:, :-1] &= g[:, 1:]
+            g = e
         lab = np.zeros((G, G), np.int32); sizes = [0]; n = 0
         for y in range(G):
             for x in range(G):
@@ -168,10 +173,10 @@ class NDRemoveBG:
             return alpha, rgb
         best = int(np.argmax(sizes))
         keep = lab == best
-        for _ in range(3):   # dilate a little so soft edges and hair strands survive
+        for _ in range(5):   # grow back (only into the original shape) so soft edges and hair strands survive
             k = keep.copy()
             k[1:] |= keep[:-1]; k[:-1] |= keep[1:]; k[:, 1:] |= keep[:, :-1]; k[:, :-1] |= keep[:, 1:]
-            keep = k
+            keep = k & full
         km = np.asarray(Image.fromarray(keep.astype(np.uint8) * 255, "L").resize((W, H), Image.BILINEAR)).astype(np.float32) / 255.0
         alpha = alpha * km
         ys, xs = np.where(alpha > 0.1)
