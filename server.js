@@ -332,7 +332,7 @@ async function runJob(job) {
     job.phase = 'Queued in ComfyUI';
     const r = await req(CFG.comfy.port, '/prompt', { method: 'POST', body: { prompt: job.workflow, client_id: 'nightdeck' }, timeout: 30000 });
     if (!r.json?.prompt_id) throw new Error((r.json?.error?.message || 'ComfyUI rejected the job') + (r.json?.node_errors ? ': ' + JSON.stringify(r.json.node_errors).slice(0, 300) : ''));
-    job.promptId = r.json.prompt_id; job.state = 'running';
+    job.promptId = r.json.prompt_id; job.state = 'running'; job.sentAt = Date.now(); let lostChecks = 0;
     try { job.logStart = fs.statSync(path.join(LOGS, 'comfy.log')).size; } catch (e) { job.logStart = 0; }
     const nodes = job.workflow;
     while (true) {
@@ -355,7 +355,19 @@ async function runJob(job) {
       }
       const h = await req(CFG.comfy.port, '/history/' + job.promptId, { timeout: 8000 }).catch(() => null);
       const e = h?.json?.[job.promptId];
-      if (!e) { if (svc.comfy.state === 'crashed') throw new Error('ComfyUI crashed during the job (out of memory?). It is restarting; try again.'); continue; }
+      if (!e) {
+        if (svc.comfy.state === 'crashed') throw new Error('ComfyUI crashed during the job (out of memory?). It is restarting; try again.');
+        if ((svc.comfy.since || 0) > job.sentAt) throw new Error('ComfyUI restarted during the job; try again.');
+        if (++lostChecks % 15 === 0) {   // every ~15 s: make sure ComfyUI still knows about this job
+          const q = await req(CFG.comfy.port, '/queue', { timeout: 8000 }).catch(() => null);
+          const all = [...(q?.json?.queue_running || []), ...(q?.json?.queue_pending || [])];
+          if (q?.json && !all.some(x => x[1] === job.promptId)) {
+            const h2 = await req(CFG.comfy.port, '/history/' + job.promptId, { timeout: 8000 }).catch(() => null);
+            if (!h2?.json?.[job.promptId]) throw new Error('ComfyUI lost the job (it was probably restarted); try again.');
+          }
+        }
+        continue;
+      }
       if (e.status?.status_str === 'error') {
         const m = e.status.messages?.find(x => x[0] === 'execution_error')?.[1];
         throw new Error('Generation failed: ' + (m?.exception_message || 'unknown error').slice(0, 300));
