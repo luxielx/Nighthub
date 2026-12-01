@@ -358,6 +358,8 @@ module.exports = function storyRoom(ctx) {
     locs.forEach((l, i) => add({ k: 'location', loc: l, label: `Location ${i + 1} of ${locs.length}` }));
     (s.bible.foes || []).forEach((f, i) => add({ k: 'foe', who: f.name, label: `${f.type === 'boss' ? 'Boss' : 'Enemy'} art ${i + 1} of ${s.bible.foes.length}` }));
     s.bible.episodes.forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => add({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}` })));
+    const STK = { happy: 'happy, big smile, sparkle, closed eyes', laugh: 'laughing, open mouth, tears of joy', angry: 'angry, puffed cheeks, anger vein', blush: 'blush, embarrassed, covering face with hands, peeking', cry: 'crying, streaming tears, wavy mouth', shock: 'surprised, wide eyes, open mouth, exclamation mark' };
+    s.bible.cast.filter(c => c.importance === 'main' && !c.light).forEach((c, i, all) => { for (const k of Object.keys(STK)) add({ k: 'sticker', who: c.name, mood: k, desc: STK[k], label: `Stickers: main character ${i + 1} of ${all.length}` }); });
     s.bible.cast.filter(c => c.importance === 'main' && !c.light).forEach((c, i, all) => { for (const m of Object.keys(EXPR)) if (m !== 'neutral') add({ k: 'expr', who: c.name, mood: m, label: `Expressions: main character ${i + 1} of ${all.length}` }); });
     return q;
   }
@@ -385,6 +387,12 @@ module.exports = function storyRoom(ctx) {
         }
         else if (a.k === 'sprite') { const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!ref) { a.done = true; continue; }
           c.sprite = await paint(s, 'image', { '1': { class_type: 'LoadImage', inputs: { image: ref } }, '2': { class_type: 'NDRemoveBG', inputs: { image: ['1', 0] } }, '3': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/sprite', images: ['2', 0] } } }); }
+        else if (a.k === 'sticker') { const c = castBy(a.who); if (!c?.file) { a.done = true; continue; }
+          const wf = sdxl(s, `chibi, sticker, solo, ${c.image_tags}, (${a.desc}:1.3), upper body, thick white outline, simple background, white background`, 1024, 1024, s.assets.faces[c.name]);
+          delete wf['30']; delete wf['31']; delete wf['32']; delete wf['33']; delete wf['34']; wf['9'].inputs.images = ['8', 0];   // no face pass on chibi
+          if (ctx.addonReady?.('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0] } }; wf['9'].inputs.images = ['40', 0]; }
+          const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', wf);
+          const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'stk' + a.mood + '.png'), await ctx.fetchLocal(url)); }
         else if (a.k === 'card') { const e = s.bible.episodes[a.ep - 1], r = region(e.location);
           s.assets.cards[a.ep] = await paint(s, 'image', sdxl(s, `no humans, scenery, wide shot, ${r ? r.kind + ', ' : ''}${String(e.location || '').toLowerCase()}, ${String(e.opening || '').slice(0, 160)}, cinematic, dramatic sky`, 1216, 832)); }
         else if (a.k === 'location') { const r = region(a.loc);

@@ -960,7 +960,7 @@ const server = http.createServer(async (r, res) => {
     }
     if (p === '/api/jobs' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r));
-      if (!['image', 'video'].includes(b.kind) || !b.workflow) return json(res, 400, { error: 'kind and workflow required' });
+      if (!['image', 'imageface', 'video'].includes(b.kind) || !b.workflow) return json(res, 400, { error: 'kind and workflow required' });
       return json(res, 200, publicJob(addJob(b.kind, b.workflow)));
     }
     if (p.startsWith('/api/jobs/')) {

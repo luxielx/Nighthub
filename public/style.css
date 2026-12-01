@@ -605,3 +605,34 @@ button.danger{color:#ff7a8a;border-color:rgba(255,90,110,.4)}
 #afkBar span{color:#cbb8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60vw}#afkBar button{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:999px;padding:2px 10px;cursor:pointer}
 .memch{margin:6px 0;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.04)}.memch summary{display:flex;gap:6px;align-items:center;cursor:pointer}.memch summary input{flex:1}.memch textarea{width:100%;margin-top:6px}
 .memfacts{display:flex;flex-direction:column;gap:4px;max-height:280px;overflow:auto;margin-bottom:6px}.memf{display:flex;gap:4px;align-items:center}.memf input{flex:1}.memf button[data-mpin]{opacity:.35}.memf.pin button[data-mpin]{opacity:1}.memf.pin input{border-color:rgba(255,200,80,.5)}
+/* v21 stickers + VN */
+.bub{position:relative}
+.stk{position:absolute;right:-14px;top:-26px;width:78px;height:78px;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(0,0,0,.45));pointer-events:none;z-index:2}
+.m.user .stk{display:none}
+.stk.pop{animation:stkpop .5s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes stkpop{from{transform:scale(0) rotate(-20deg)}to{transform:none}}
+.stk.a-happy,.stk.a-love{animation:stkpop .5s cubic-bezier(.2,1.6,.4,1) both,bob 1.6s ease-in-out .5s infinite}
+.stk.a-laugh{animation:stkpop .5s both,shakeL .35s ease-in-out .5s 6}
+.stk.a-angry{animation:stkpop .5s both,rage .12s linear .5s 12}
+.stk.a-pout,.stk.a-smug{animation:stkpop .5s both,tilt 2.2s ease-in-out .5s infinite}
+.stk.a-cry{animation:stkpop .5s both,droop 2s ease-in-out .5s infinite}
+.stk.a-blush{animation:stkpop .5s both,squish 1.4s ease-in-out .5s infinite}
+.stk.a-shock{animation:stkpop .5s both,jump .5s ease-out .5s 2}
+.stk.a-sleepy{animation:stkpop .5s both,sway 3s ease-in-out .5s infinite}
+.stk:not(.pop){animation:none}
+@keyframes bob{50%{transform:translateY(-6px)}}@keyframes shakeL{25%{transform:rotate(-8deg)}75%{transform:rotate(8deg)}}@keyframes rage{50%{transform:translate(2px,-1px)}}
+@keyframes tilt{50%{transform:rotate(-7deg)}}@keyframes droop{50%{transform:translateY(4px) scale(.97)}}@keyframes squish{50%{transform:scale(1.08,.92)}}
+@keyframes jump{30%{transform:translateY(-16px) scale(1.1)}}@keyframes sway{50%{transform:rotate(6deg)}}
+#vnStage{position:relative;height:min(62vh,560px);margin:0 0 8px;border-radius:16px;overflow:hidden;background:#0c0820 center/cover no-repeat;cursor:pointer;flex:none;box-shadow:inset 0 -120px 120px -40px rgba(0,0,0,.7)}
+.vnspr{position:absolute;bottom:0;left:50%;transform:translateX(-50%);height:92%;max-width:70%;object-fit:contain;object-position:bottom;filter:drop-shadow(0 10px 30px rgba(0,0,0,.6));animation:vnin .35s ease}
+.vnspr.dim{filter:brightness(.6) drop-shadow(0 10px 30px rgba(0,0,0,.6))}
+@keyframes vnin{from{opacity:0;transform:translateX(-50%) translateY(10px)}}
+.vnbox{position:absolute;left:12px;right:12px;bottom:12px;padding:12px 16px 10px;border-radius:14px;background:rgba(10,6,24,.82);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(6px);min-height:84px}
+.vnname{position:absolute;top:-14px;left:16px;padding:2px 12px;border-radius:8px;background:linear-gradient(135deg,#ff3d8a,#a64dff);color:#fff;font-size:13px}
+.vntext{font-size:16px;line-height:1.5;color:#f2ecff}.vntext i{color:#cbb8ff}
+.vnnav{position:absolute;right:12px;bottom:6px;color:rgba(255,255,255,.4);font-size:11px}
+.vnx{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.5);border:0;color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer}
+#workBar{position:fixed;top:0;left:0;right:0;z-index:7500;height:22px;display:flex;align-items:center;gap:8px;padding:0 12px;background:rgba(12,8,28,.92);border-bottom:1px solid rgba(160,140,255,.3);font-size:12px;color:#d8ccff;cursor:pointer;overflow:hidden}
+#workBar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,rgba(255,61,138,.35),rgba(166,77,255,.35));transition:width .6s;pointer-events:none}
+#workBar span{position:relative;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#workBar b{position:relative;color:#fff}
+body:has(#workBar) .app{padding-top:22px;box-sizing:border-box}
