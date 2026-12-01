@@ -106,6 +106,13 @@ function readBrief() {
 }
 // the AI baseline pitch (used by the Studio and by AFK mode)
 async function aiBaseline(s, w, me, adjust = '') {
+  const j = await aiBaseline0(s, w, me, adjust);
+  // the story centres on women: keep at most 2 men in the pitch (the model likes to reuse male faction leaders)
+  const isMan = (c) => /^m(ale)?$|^man$/i.test(String(c?.gender || (w.npcs || []).find(n => n.name === c?.name)?.gender || '').trim());
+  let men = 0; if (Array.isArray(j.cast)) j.cast = j.cast.filter(c => !isMan(c) || ++men <= 2);
+  return j;
+}
+async function aiBaseline0(s, w, me, adjust = '') {
   const prev = adjust && s.title ? `\nCURRENT BASELINE: ${JSON.stringify({ title: s.title, logline: s.logline, premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast })}\nThe player wants these changes: ${adjust}\nKeep what works, change what was asked.` : '';
   return strictJSON(`You are the head writer pitching an anime-style interactive story (like a gripping Korean webnovel or a seasonal anime) to the player who will star in it. The player is the protagonist and stays free; the plot is what the world pushes toward. ${CLICHE} One JSON object only. Never use double quotes inside strings.`,
       `World: ${w.name}. ${w.tagline || ''}\nLore: ${(w.lore || '').slice(0, 700)}\nConflict: ${w.conflict || '-'}\nRegions: ${(w.regions || []).map(r => r.name).join(', ')}\nFactions: ${(w.factions || []).map(f => f.name + ': ' + (f.desc || '').slice(0, 60)).join(' | ')}\nKnown people: ${(w.npcs || []).slice(0, 12).map(n => n.name + ' (' + [n.gender, n.role].filter(Boolean).join(', ') + ')').join(', ')}\n\n` +

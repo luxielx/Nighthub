@@ -44,7 +44,7 @@ function looseJSON(t) {
 async function strictJSON(system, user, max, temp, check, tries = 3) {
   let last;
   for (let i = 0; i < tries; i++) {
-    try { const t = await llmOnce(system, user, max, i ? Math.max(0.6, temp - 0.15 * i) : temp); window.__lastRaw = t; const j = looseJSON(t); if (check(j)) return j; last = new Error('incomplete answer'); }
+    try { const t = await llmOnce(system, user + (i ? '\n\nIMPORTANT: your last answer was not valid JSON. Answer with the raw JSON object only, starting with { and ending with }. No markdown, no headings, no prose.' : '\n\nAnswer with the raw JSON object only (start with {).'), max, i ? Math.max(0.6, temp - 0.15 * i) : temp); window.__lastRaw = t; const j = looseJSON(t); if (check(j)) return j; last = new Error('incomplete answer'); }
     catch (e) { last = e; }
   }
   throw last;
