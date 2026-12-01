@@ -1144,6 +1144,23 @@ const server = http.createServer(async (r, res) => {
       });
       return;
     }
+    // 📱 phone: text threads with each girl, kept apart from in-person chats
+    if (p.startsWith('/api/phone')) {
+      const f = path.join(ROOT, 'data', 'phone.json'); let P = {}; try { P = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} P.threads ||= {};
+      const keep = () => fs.writeFileSync(f, JSON.stringify(P));
+      if (p === '/api/phone' && r.method === 'GET') return json(res, 200, { threads: Object.fromEntries(Object.entries(P.threads).map(([k, t]) => [k, { last: t.msgs.slice(-1)[0] || null, unread: t.msgs.filter(m => m.from === 'her' && !m.read).length, n: t.msgs.length }])) });
+      const b = r.method === 'POST' ? JSON.parse(await readBody(r) || '{}') : Object.fromEntries(new URL(r.url, 'http://x').searchParams);
+      const file = String(b.file || ''); if (!file) return json(res, 400, { error: 'file required' });
+      const T = P.threads[file] ||= { msgs: [] };
+      if (p === '/api/phone/t' && r.method === 'GET') return json(res, 200, { msgs: T.msgs.slice(-300) });
+      if (p === '/api/phone/t' && r.method === 'POST') {
+        for (const m of [].concat(b.msg || [])) T.msgs.push({ from: m.from === 'her' ? 'her' : 'me', text: String(m.text || '').slice(0, 2000), img: m.img || null, t: m.t || Date.now(), read: m.from !== 'her' || !!m.read });
+        T.msgs = T.msgs.slice(-600); keep(); return json(res, 200, { ok: true, n: T.msgs.length });
+      }
+      if (p === '/api/phone/read' && r.method === 'POST') { T.msgs.forEach(m => m.read = true); keep(); return json(res, 200, { ok: true }); }
+      if (p === '/api/phone/clear' && r.method === 'POST') { delete P.threads[file]; keep(); return json(res, 200, { ok: true }); }
+      return json(res, 404, { error: 'not found' });
+    }
     if (p === '/api/perf') {   // 📈 live CPU / RAM / GPU / VRAM (GPU sampler runs only while someone is looking)
       PERF.seen = Date.now(); perfStart();
       const c = os.cpus(), tot = c.reduce((a, x) => a + Object.values(x.times).reduce((p, q) => p + q, 0), 0), idle = c.reduce((a, x) => a + x.times.idle, 0);

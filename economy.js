@@ -193,8 +193,8 @@ module.exports = function economy(ctx) {
   function invView(scope) {
     const w = W(scope), it = itemsOf(w);
     return { scope, credits: w.inv.credits || 0, books: w.inv.books || 0, passes: w.inv.passes || 0, buff: w.battleBuff || null,
-      items: Object.entries(it).filter(([, n]) => n > 0).map(([id, n]) => ({ id, n, ...(ITEMS[id] || { name: id, kind: id.startsWith('m:') ? 'memento' : 'misc', rar: 'SR', icon: 'star', desc: (w.mementos || {})[id] || '' }) })),
-      shop: shopToday(scope).map(x => ({ ...x, ...ITEMS[x.id], price: x.price })), catalog: ITEMS };
+      items: Object.entries(it).filter(([id, n]) => n > 0 && !id.startsWith('m:')).map(([id, n]) => ({ id, n, ...(ITEMS[id] || { name: id, kind: id.startsWith('m:') ? 'memento' : 'misc', rar: 'SR', icon: 'star', desc: (w.mementos || {})[id] || '' }) })),
+      shop: shopToday(scope).map(x => ({ ...x, ...ITEMS[x.id], price: x.price })), catalog: ITEMS, keepsakes: (w.keepsakes || []).slice().reverse() };
   }
   function useItem(scope, id) {
     const w = W(scope), it = itemsOf(w), def = ITEMS[id]; if (!def || !(it[id] > 0)) throw new Error('You do not have that');
@@ -226,7 +226,7 @@ module.exports = function economy(ctx) {
   function dropFor(scope, kind, extra = {}) {
     const w = W(scope), got = [];
     if (kind === 'battle') { if (Math.random() < (extra.boss ? 1 : 0.45)) { const x = randomItem(extra.boss ? ['gift', 'use', 'ticket', 'box'] : ['gift', 'use']); addItem(w, x); got.push(x); } }
-    if (kind === 'episode') { got.push(addItem(w, 'box')); got.push(addItem(w, randomItem(['gift']))); if (extra.memento) { const mid = 'm:' + extra.key; (w.mementos ||= {})[mid] = extra.memento; addItem(w, mid); got.push(mid); } }
+    if (kind === 'episode') { got.push(addItem(w, 'box')); got.push(addItem(w, randomItem(['gift']))); if (extra.memento) { const k = String(extra.key || ''); if (!(w.keepsakes || []).some(x => x.key === k)) { (w.keepsakes ||= []).push({ key: k, kind: 'memento', from: extra.from || 'Your story', name: extra.memento, desc: extra.note || 'A memory from your story.', icon: 'bookmark', t: Date.now() }); got.push(extra.memento); } } }
     if (kind === 'daily') got.push(addItem(w, Math.random() < 0.3 ? 'box' : 'pouch'));
     return got.map(id => ITEMS[id]?.name || (w.mementos || {})[id]?.split(':')[0] || id);
   }
@@ -306,7 +306,7 @@ module.exports = function economy(ctx) {
     const d = Math.max(1, Math.min(CAP[kind] || CAP.misc, Math.round(+amount || 0)));
     w.jade += d; if (key) w.earned[key] = 1; w.log.push({ t: Date.now(), d, why: String(reason || kind || 'reward').slice(0, 80) });
     const items = LOOT[kind] || {}; for (const [k, v] of Object.entries(items)) w.inv[k] = (w.inv[k] || 0) + v;
-    const drops = kind === 'episode' ? dropFor(scope, 'episode', { key, memento: reason }) : kind === 'quest' && Math.random() < 0.5 ? dropFor(scope, 'battle', {}) : [];
+    const drops = kind === 'episode' ? dropFor(scope, 'episode', { key, memento: reason, from: (() => { try { return banner(scope).name; } catch (e) { return ''; } })() }) : kind === 'quest' && Math.random() < 0.5 ? dropFor(scope, 'battle', {}) : [];
     persist();
     return { jade: w.jade, got: d, items, drops };
   }
@@ -331,6 +331,11 @@ module.exports = function economy(ctx) {
       if (p === '/api/inv' && r.method === 'GET') { const u = new URL(r.url, 'http://x'); json(res, 200, invView(u.searchParams.get('scope') || 'home:main')); return true; }
       if (p === '/api/inv/use' && r.method === 'POST') { const b = await body(); json(res, 200, useItem(scopeOf(b) || 'home:main', b.id)); return true; }
       if (p === '/api/inv/give' && r.method === 'POST') { const b = await body(); json(res, 200, giveItem(scopeOf(b) || 'home:main', b.id, String(b.who || ''), String(b.text || '').slice(0, 2000))); return true; }
+      if (p === '/api/inv/keepsake' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b) || 'home:main');
+        const k = { key: String(b.key || Date.now()), kind: ['gift', 'date', 'memento', 'letter'].includes(b.kind) ? b.kind : 'gift', from: String(b.from || '').slice(0, 60), file: String(b.file || '').slice(0, 120), name: String(b.name || 'A keepsake').slice(0, 80), desc: String(b.desc || '').slice(0, 600), icon: /^[a-z0-9-]{1,30}$/.test(b.icon || '') ? b.icon : 'heart', spicy: !!b.spicy, t: Date.now() };
+        if (!(w.keepsakes ||= []).some(x => x.key === k.key)) { w.keepsakes.push(k); persist(); }
+        json(res, 200, { ok: true, keepsake: k }); return true; }
+      if (p === '/api/inv/tastes' && r.method === 'POST') { const b = await body(); json(res, 200, tastes(String(b.who || ''), String(b.text || ''))); return true; }
       if (p === '/api/inv/buy' && r.method === 'POST') { const b = await body(); json(res, 200, buyItem(scopeOf(b) || 'home:main', b.id, b.qty)); return true; }
       if (p === '/api/battle' && r.method === 'GET') { const u = new URL(r.url, 'http://x'); json(res, 200, battleView(u.searchParams.get('scope') || '')); return true; }
       if (p === '/api/battle/start' && r.method === 'POST') { const b = await body(); json(res, 200, battleStart(scopeOf(b), b.n)); return true; }

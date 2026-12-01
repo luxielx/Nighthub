@@ -17,8 +17,11 @@ function itemTile(x, extra = '') {
 async function bagTab() {
   const v = await iApi('?scope=' + encodeURIComponent(WARP.scope)).catch(e => ({ error: e.message })); if (v.error) return `<p class="hint">⚠️ ${esc(v.error)}</p>`;
   WARP.inv = v; const groups = {}; for (const x of v.items) (groups[x.kind] ||= []).push(x);
+  const sub = WARP.bagSub || 'items';
+  const switcher = `<div class="bagsw"><button class="${sub === 'items' ? 'on' : ''}" data-bsub="items">Items</button><button class="${sub === 'keep' ? 'on' : ''}" data-bsub="keep">Keepsakes${v.keepsakes?.length ? ` · ${v.keepsakes.length}` : ''}</button></div>`;
+  if (sub === 'keep') return switcher + keepsakesHtml(v.keepsakes || []);
   const order = ['gift', 'ticket', 'use', 'box', 'memento', 'misc'];
-  return `<div class="bagtop"><span>🪙 <b>${fmtJ(v.credits)}</b> credits</span><span>📘 <b>${v.books}</b> EXP books</span><span>🎫 <b>${v.passes}</b> passes</span>${v.buff ? `<span class="bagbuff">Next battle: ${esc(Object.entries(v.buff).map(([k, x]) => k === 'atk' ? `+${Math.round((x - 1) * 100)}% damage` : k === 'shield' ? 'shields' : 'one revive').join(', '))}</span>` : ''}</div>
+  return switcher + `<div class="bagtop"><span>🪙 <b>${fmtJ(v.credits)}</b> credits</span><span>📘 <b>${v.books}</b> EXP books</span><span>🎫 <b>${v.passes}</b> passes</span>${v.buff ? `<span class="bagbuff">Next battle: ${esc(Object.entries(v.buff).map(([k, x]) => k === 'atk' ? `+${Math.round((x - 1) * 100)}% damage` : k === 'shield' ? 'shields' : 'one revive').join(', '))}</span>` : ''}</div>
     ${v.items.length ? order.filter(k => groups[k]).map(k => `<h3 class="wh">${KIND_NAME[k]}</h3><div class="igrid">${groups[k].map(x => itemTile(x)).join('')}</div>`).join('') : '<p class="hint">Your bag is empty. Battles, episodes and the daily login drop items, or buy some below.</p>'}
     <h3 class="wh">Shop · today</h3><p class="hint">New items every day. The first one is today's deal.</p>
     <div class="igrid">${v.shop.map(x => itemTile(x, `data-buy="${esc(x.id)}"`).replace('</button>', `<i class="iprice${x.deal ? ' deal' : ''}">🪙 ${fmtJ(x.price)}</i></button>`)).join('')}</div>`;
@@ -38,6 +41,8 @@ renderWarp = function () {
   WARP.tab = 'team'; _renderWarpI(); WARP.tab = 'bag'; addBagTab();
   const body = $('#warpScr .wbody'); body.innerHTML = '<p class="hint">Opening your bag…</p>';
   bagTab().then(html => { if (WARP?.tab !== 'bag') return; body.innerHTML = html;
+    body.querySelectorAll('[data-bsub]').forEach(b => b.onclick = () => { WARP.bagSub = b.dataset.bsub; renderWarp(); });
+    body.querySelectorAll('[data-ks]').forEach(b => b.onclick = () => keepsakeSheet(WARP.inv.keepsakes[+b.dataset.ks]));
     body.querySelectorAll('[data-item]').forEach(b => b.onclick = () => { const buy = b.dataset.buy; const x = buy ? WARP.inv.shop.find(s => s.id === buy) : WARP.inv.items.find(i => i.id === b.dataset.item); if (x) itemSheet(x, WARP.scope, !!buy); }); });
 };
 function addBagTab() {
@@ -77,10 +82,7 @@ async function useInChat(c, scope, x) {
     GIFT_NOTE = `${S.user} handed ${c.name} an instant camera and asked her for a photo. She agrees in her own way and poses; describe it.`;
     $('#input').value = '*hands you an instant camera* Take a photo for me?';
     setTimeout(() => typeof autoSelfie === 'function' && autoSelfie(null, c, true), 4000);
-  } else if (x.id === 'date') {
-    GIFT_NOTE = `${S.user} gave ${c.name} a date invitation and she accepts. Start the date now: pick a fitting place from her world, describe arriving together, and make it feel special. Keep it in character.`;
-    $('#input').value = '*hands you a date invitation* Will you go out with me?';
-  }
+  } else if (x.id === 'date') { return askDate(true); }   // an invitation always gets a yes
   saveChat(); send();
 }
 // outfit voucher: a new outfit picture of her, drawn from her look profile with the new clothes
@@ -108,3 +110,17 @@ function outfitVoucher(c, scope) {
   const pic = document.getElementById('btnPic'); if (!pic || document.getElementById('btnGift')) return;
   const b = document.createElement('button'); b.id = 'btnGift'; b.title = 'Give her a gift or use a ticket'; b.textContent = '🎁 Gift'; b.onclick = openGiftSheet; pic.after(b);
 })();
+
+// ----- keepsakes: a memory book of what she gave you and what your stories left behind -----
+function keepsakesHtml(list) {
+  if (!list.length) return '<p class="hint">No keepsakes yet. Girls give you something when you grow close or after a good date, and every finished episode leaves a memento.</p>';
+  const by = {}; list.forEach((k, i) => (by[k.kind === 'memento' ? '📖 ' + (k.from || 'Story') : k.from || 'Someone'] ||= []).push({ ...k, i }));
+  return Object.entries(by).map(([from, ks]) => { const c = chars.find(x => x.file === ks[0].file || x.name === from);
+    return `<div class="kgroup"><div class="khead">${c ? avatarHtml(c) : ''}<b>${esc(from)}</b><small>${ks.length} keepsake${ks.length > 1 ? 's' : ''}</small></div>
+      <div class="igrid">${ks.map(k => `<button class="itile ktile ${k.spicy ? 'spicy' : ''}" data-ks="${k.i}"><span class="iico">${typeof ico === 'function' && ICONS_READY ? ico(k.icon || 'heart') : '🎀'}</span><b>${esc(k.name)}</b><small>${new Date(k.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</small></button>`).join('')}</div></div>`; }).join('');
+}
+function keepsakeSheet(k) {
+  if (!k) return;
+  sheet(`<div class="ihead"><span class="iico big r5">${typeof ico === 'function' && ICONS_READY ? ico(k.icon || 'heart') : '🎀'}</span><div><h3>${esc(k.name)}</h3><small>${k.kind === 'memento' ? 'Memento' : k.kind === 'date' ? 'From a date' : 'A gift'} · from ${esc(k.from || '')} · ${new Date(k.t).toLocaleDateString()}</small></div></div>
+    ${k.desc ? `<blockquote class="knote">${esc(k.desc)}</blockquote>` : ''}`);
+}
