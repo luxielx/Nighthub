@@ -886,3 +886,4 @@ body .app{padding-top:26px!important;box-sizing:border-box}
   #tabbar button span{font-size:9.5px}
 }
 @media (max-width:700px){.deck{max-height:calc(100dvh - 26px - 58px - env(safe-area-inset-bottom))}}
+#tabbar button,#tabbar button.act{border:0!important;box-shadow:none!important;background:none!important;outline:0}
