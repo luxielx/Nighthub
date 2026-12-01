@@ -848,3 +848,9 @@ html{scrollbar-color:var(--line2) transparent}
 .bncard.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}.bncard.on em{color:var(--acc)}
 .bncard.lock{opacity:.45;cursor:default;filter:grayscale(1)}
 .bnhero{min-height:220px}.bnguar{color:var(--say)}
+.wbanner h2,.bnhero h2{letter-spacing:.01em!important;font-size:26px;line-height:1.2}
+.wbtn{background:var(--card2)!important;border:1px solid var(--line2)!important;color:var(--txt)!important;box-shadow:none!important}
+.wbtn.ten{background:var(--acc)!important;color:#140b24!important;border:0!important}
+.wbtn span{opacity:.85}
+.wtabs button.on{background:var(--acc)!important;color:#140b24!important;border-color:transparent!important}
+.wh{color:var(--dim)!important;letter-spacing:.14em!important;font-size:12px!important;text-transform:uppercase}
