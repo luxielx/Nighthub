@@ -143,8 +143,7 @@ function rpgSystemPrompt() {
     `Be fair and stingy: loot and gold are rare, quests have clear goals, danger is real. During combat only narrate the round result you are given.`,
     `ALWAYS add the matching tag when something happens: a job is accepted → [[quest:…]]; an item is found or bought → [[loot:…]] (+ [[gold:-N]] if paid); a hostile creature attacks → [[enemy:…]]; a risky attempt → [[check:…]]. Example last line: [[quest:Clear the old ruin]] [[loot:Ruin map|item|0]]`,
     rpgStateLine(),
-    st.memory?.summary ? `[Story so far] ${st.memory.summary}` : '',
-    st.memory?.facts?.length ? `[Facts] ${st.memory.facts.join(' · ')}` : '',
+    typeof memoryBlock === 'function' ? memoryBlock(st) : (st.memory?.summary ? `[Story so far] ${st.memory.summary}` : ''),
     st.director?.text ? `[Director's note, follow subtly] ${st.director.text}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -200,7 +199,7 @@ async function rpgExtract(target) {
       `"check":{"stat":"STR|DEX|INT|CHA","dc":0} or null (only if the narration stops right before the outcome of a risky player action),` +
       `"new_people":[{"name":"","role":"","look":"few words"}] (named characters who appear for the first time and are NOT in Known people; never the player),` +
       `"attitude":[{"name":"person or faction","change":0}] (how their opinion of the player changed this turn, -15..+10; only clear changes),` +
-      `"minutes":0 (in-world minutes this turn took: a short exchange 5, a long talk 20-40, a meal 45, searching a place 30-90, a nap or ride 120+),"joins_party":"name if someone clearly agrees to travel with the player now, else empty","leaves_party":"name if a companion leaves, else empty"${typeof directorAsk === 'function' ? directorAsk() : ''}}`, 330, 0.1);
+      `"minutes":0 (in-world minutes this turn took: a short exchange 5, a long talk 20-40, a meal 45, searching a place 30-90, a nap or ride 120+),"joins_party":"name if someone clearly agrees to travel with the player now, else empty","leaves_party":"name if a companion leaves, else empty","remember":["0-2 lasting facts worth remembering from this turn: names, promises, debts, secrets, who owes whom; [] if nothing new"]${typeof directorAsk === 'function' ? directorAsk() : ''}}`, 330, 0.1);
     window.__rpgJ = j;
     const t = [];
     if (j.quest_new) t.push(`[[quest:${j.quest_new}]]`); if (j.quest_done) t.push(`[[done:${j.quest_done}]]`);
@@ -218,6 +217,7 @@ async function rpgAfter(target) {
   const { clean, notes, check } = rpgApplyTags(target.text);
   if (!R().timeTagged && !target.text.startsWith('🎲')) advanceTime(Math.max(3, Math.min(240, +window.__rpgJ?.minutes || 10)), notes);   // the clock always moves a little
   if (window.__rpgJ) rpgAttitude(window.__rpgJ, notes);
+  if (window.__rpgJ?.remember && typeof rememberFacts === 'function') rememberFacts(window.__rpgJ.remember);
   if (typeof storyActive === 'function' && storyActive()) await storyDirector(window.__rpgJ || {}, target);
   if (window.__rpgJ && typeof worldLearn === 'function') await worldLearn(window.__rpgJ, notes);
   target.text = clean; if (notes.length) target.rpg = notes;
@@ -292,12 +292,12 @@ function renderHud() {
       <span class="hbar hp" title="HP"><i style="width:${100 * h.hp / h.maxHp}%"></i><em>❤ ${h.hp}/${h.maxHp}</em></span>
       <span class="hbar xp" title="XP"><i style="width:${100 * h.xp / xpNeed()}%"></i><em>✨ ${h.xp}/${xpNeed()}</em></span>
       <span>🪙 ${h.gold}</span>
-      <button class="ghost sm" data-rs="bag">🎒</button><button class="ghost sm" data-rs="quests">📜${h.quests.filter(q => q.s === 'active').length || ''}</button><button class="ghost sm" data-rs="stats">🧍${h.pts ? ' +' + h.pts : ''}</button>${curWorldId() && curWorld()?.regions?.length ? `<button class="ghost sm" data-rs="map" title="Map & travel">🗺</button>${hereRegion()?.shop ? '<button class="ghost sm" data-rs="shop" title="Shop">🛒</button>' : ''}` : ''}${curWorldId() ? `<button class="ghost sm" data-rs="people" title="People & party">👥${h.party?.length ? ' ' + h.party.length : ''}</button><button class="ghost sm" data-rs="world" title="World">🌍</button>` : ''}</div>
+      <button class="ghost sm" data-rs="bag">🎒</button><button class="ghost sm" data-rs="quests">📜${h.quests.filter(q => q.s === 'active').length || ''}</button><button class="ghost sm" data-rs="stats">🧍${h.pts ? ' +' + h.pts : ''}</button>${curWorldId() && curWorld()?.regions?.length ? `<button class="ghost sm" data-rs="map" title="Map & travel">🗺</button><button class="ghost sm" data-rs="mem" title="Memory">🧠</button>${hereRegion()?.shop ? '<button class="ghost sm" data-rs="shop" title="Shop">🛒</button>' : ''}` : ''}${curWorldId() ? `<button class="ghost sm" data-rs="people" title="People & party">👥${h.party?.length ? ' ' + h.party.length : ''}</button><button class="ghost sm" data-rs="world" title="World">🌍</button>` : ''}</div>
     ${e ? `<div class="hudrow fight"><b>⚔ ${esc(e.n)}</b><span class="hbar foe"><i style="width:${100 * e.hp / e.max}%"></i><em>${e.hp}/${e.max}</em></span>
       <button class="primary sm" data-cb="attack">Attack</button><button class="ghost sm" data-cb="skill" title="${esc(MOVE_KINDS[ROLE().move.kind])}">✨ ${esc(ROLE().move.n)}</button>
       <button class="ghost sm" data-cb="potion">🧪 Potion</button><button class="ghost sm" data-cb="defend">🛡 Defend</button><button class="ghost sm" data-cb="flee">🏃 Flee</button></div>` : ''}`;
   el.querySelectorAll('[data-cb]').forEach(b => b.onclick = () => combat(b.dataset.cb));
-  el.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => b.dataset.rs === 'time' ? restSheet() : b.dataset.rs === 'map' ? openTravel() : b.dataset.rs === 'shop' ? openShop() : b.dataset.rs === 'people' ? openRoster() : b.dataset.rs === 'world' ? openWorldBuilder(curWorldId(), () => openRoster()) : rpgSheet(b.dataset.rs));
+  el.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => b.dataset.rs === 'mem' ? openMemorySheet() : b.dataset.rs === 'time' ? restSheet() : b.dataset.rs === 'map' ? openTravel() : b.dataset.rs === 'shop' ? openShop() : b.dataset.rs === 'people' ? openRoster() : b.dataset.rs === 'world' ? openWorldBuilder(curWorldId(), () => openRoster()) : rpgSheet(b.dataset.rs));
   if (typeof renderJadeChip === 'function') renderJadeChip();
 }
 function rpgSheet(kind) {

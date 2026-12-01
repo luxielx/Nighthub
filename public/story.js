@@ -62,8 +62,8 @@ function storyBlock() {
     st.difficulty === 'hard' || st.difficulty === 'brutal' ? `She is hard to impress. Compliments alone do nothing; she respects confidence, wit and actions, and she tests him.` : '',
   ];
   const m = chat.memory;
-  if (m.summary) lines.push(`\n[Story so far (earlier events, older than the chat below)]\n${m.summary}`);
-  if (m.facts?.length) lines.push(`\n[Facts to remember]\n${m.facts.map(f => '- ' + f).join('\n')}`);
+  if (typeof memoryBlock === 'function') { const mb = memoryBlock(chat); if (mb) lines.push('\n' + mb); }
+  else { if (m.summary) lines.push(`\n[Story so far]\n${m.summary}`); if (m.facts?.length) lines.push(`\n[Facts to remember]\n${m.facts.map(f => '- ' + f).join('\n')}`); }
   if (chat.location) lines.push(`\n[Current place] ${chat.location}`);
   const dn = chat.director;
   if (dn?.text) lines.push(`\n[Director's note for the next reply; follow it naturally, never mention it] ${dn.text}`);
@@ -112,7 +112,7 @@ function afterReply(target) {
       for (const f of (Array.isArray(j.facts) ? j.facts : []).slice(0, 2)) {
         const t = String(f || '').trim(); if (t.length > 5 && t.length < 200 && !chat.memory.facts.some(x => x.toLowerCase() === t.toLowerCase())) { chat.memory.facts.push(t); newFacts.push(t); }
       }
-      chat.memory.facts = chat.memory.facts.slice(-30);
+      chat.memory.facts = chat.memory.facts.slice(-150);
       st.lastChange = { a: Math.round(da), t: Math.round(dt), reason: String(j.reason || '').slice(0, 60), at: Date.now() };
       target.rel = st.lastChange;
       if (typeof shareMemory === 'function') shareMemory(ch, { facts: newFacts, rel: { a: st.affection, t: st.trust, mood: st.mood, d: st.difficulty } });
@@ -146,6 +146,7 @@ async function compressMemory(force = false) {
         `and anything ${members().map(c => c.name).join(' or ')} would remember or resent. Drop small talk. Output only the summary.`, 450);
       if (!t || t.length < 40) break;
       st.memory.summary = t.trim(); st.memory.upto = end; saveChat();
+      if (typeof maybeChapter === 'function') await maybeChapter(st);
       if (!isGroup() && typeof shareMemory === 'function') shareMemory(cur, { summary: st.memory.summary, chatId: curChat });
     }
   } finally { compressing = false; renderRel(); }
@@ -180,6 +181,7 @@ function openRelSheet(file) {
     </div>
     <details class="adv"><summary>🏆 Milestones</summary>${timelineHtml(me.file)}</details>
     <label class="glabel">Difficulty for ${esc(me.name)}<select id="relDiff">${Object.entries(DIFF).map(([k, v]) => `<option value="${k}" ${k === st.difficulty ? 'selected' : ''}>${v.name}: ${v.desc}</option>`).join('')}</select></label>
+    <button class="ghost sm" id="relMem" style="margin:6px 0">🧠 Full memory (chapters, pinned facts)</button>
     <label class="glabel">Story so far <small>(her long-term memory, edit freely)</small><textarea id="relSum" rows="5" placeholder="Fills in automatically as the chat gets long.">${esc(chat.memory.summary)}</textarea></label>
     <label class="glabel">Facts she remembers <small>(one per line)</small><textarea id="relFacts" rows="4" placeholder="Names, promises, preferences… added automatically.">${esc(chat.memory.facts.join('\n'))}</textarea></label>
     <div class="row wrap">
@@ -196,7 +198,7 @@ function openRelSheet(file) {
     const nd = $('#relDiff').value;
     if (nd !== st.difficulty) { st.difficulty = nd; S.charDiff = { ...(S.charDiff || {}), [me.file]: nd }; saveSettings(); }
     chat.memory.summary = $('#relSum').value.trim();
-    chat.memory.facts = $('#relFacts').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 40);
+    chat.memory.facts = $('#relFacts').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 150);
     saveChat(); renderRel(); closeSheet();
   };
   $('#relReset').onclick = () => { const b = $('#relReset'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Reset? Tap again'; return; }

@@ -37,7 +37,7 @@ function storyBlock() {
 function directorAsk() {
   if (!storyActive()) return '';
   const e = curEp(), b = (e?.beats || [])[SS().beat];
-  return b ? `,"beat_done":true|false (true only if this clearly happened: ${b.done_when || b.step}),"drifting":true|false (true if the player is busy with something unrelated to: ${b.step})` +
+  return b ? `,"beat_done":true|false (true only if this clearly happened in the narration: ${b.done_when || b.step}),"beat_quote":"copy 4-12 words from the narration that prove it, or empty","drifting":true|false (true if the player is busy with something unrelated to: ${b.step})` +
     (SS().choiceOpen ? `,"choice":-1 (index of the option the player clearly chose: ${(e.choice?.options || []).map((o, i) => i + '=' + o.label).join(', ')}; -1 if not yet)` : '') : '';
 }
 async function directorOnly(target) {   // the narrator tagged its reply, so the big extraction was skipped
@@ -50,7 +50,10 @@ async function storyDirector(j, target) {
   const st = SS(), e = curEp(); if (!e) return;
   if (st.endAsked) { await polishReply(target); return episodeEnd(); }
   if (st.choiceOpen && Number.isInteger(+j?.choice) && +j.choice >= 0) { const o = e.choice.options?.[+j.choice]; if (o) { st.choices = [...(st.choices || []), { ep: st.ep, label: o.label, consequence: o.consequence }]; st.recaps.push(`(Chose: ${o.label}.)`); if (typeof earnJade === 'function') earnJade('choice', 45, `c:${st.ep}`, 'A choice that matters'); if (typeof recordStoryMemory === 'function') recordStoryMemory(st.ep, '', [], o.label); } st.choiceOpen = false; }
-  if (j?.beat_done === true || j?.beat_done === 'true') {
+  // a step only counts when the judge can quote the narration that shows it (cheap guard against wishful "true")
+  const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const q = norm(j?.beat_quote), proved = q.split(' ').length >= 3 && norm(target?.text).includes(q.split(' ').slice(0, 4).join(' '));
+  if ((j?.beat_done === true || j?.beat_done === 'true') && proved) {
     st.beat++; st.drift = 0; st.pressure = 0;
     if (typeof earnJade === 'function') earnJade('beat', 25, `b:${st.ep}:${st.beat}`, 'Story progress');
     const n = (e.beats || []).length;

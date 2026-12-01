@@ -603,3 +603,5 @@ button.danger{color:#ff7a8a;border-color:rgba(255,90,110,.4)}
 #sheet{z-index:8500}
 #afkBar{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:7000;display:flex;gap:10px;align-items:center;padding:8px 14px;border-radius:999px;background:linear-gradient(135deg,#1b1240,#2b1a5e);border:1px solid rgba(160,140,255,.45);box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:13px;max-width:94vw}
 #afkBar span{color:#cbb8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60vw}#afkBar button{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:999px;padding:2px 10px;cursor:pointer}
+.memch{margin:6px 0;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.04)}.memch summary{display:flex;gap:6px;align-items:center;cursor:pointer}.memch summary input{flex:1}.memch textarea{width:100%;margin-top:6px}
+.memfacts{display:flex;flex-direction:column;gap:4px;max-height:280px;overflow:auto;margin-bottom:6px}.memf{display:flex;gap:4px;align-items:center}.memf input{flex:1}.memf button[data-mpin]{opacity:.35}.memf.pin button[data-mpin]{opacity:1}.memf.pin input{border-color:rgba(255,200,80,.5)}
