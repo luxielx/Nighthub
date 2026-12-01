@@ -24,22 +24,29 @@ module.exports = function storyRoom(ctx) {
   let lastEnd = 0;
   async function llm(system, user, max = 800, temp = 0.8) {
     const role = system === CRITIC ? 'critic' : 'writer';
-    for (;;) {
-      if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true });
-      const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
-      if (!userBusy() && !imagesBusy) break;
-      setLabel(cur, userBusy() ? 'Waiting: you are chatting' : 'Waiting: a picture is being made'); await sleep(5000);
-    }
-    if (ctx.storyBrain) await ctx.storyBrain(role);   // writer and critic are different models when you picked them (only while you are not chatting)
     if (role === 'critic') max += 2500;   // a reasoning critic thinks before it answers
-    if (!(await ensure('kobold', 'story room'))) throw new Error('The chat AI could not start');
-    const wait = lastEnd + (CFG.gpuSafe !== false ? 2500 : 600) - Date.now(); if (wait > 0) await sleep(wait);
-    try {
-      const r = await req(CFG.kobold.port, '/v1/chat/completions', { method: 'POST', timeout: 300e3,
-        body: { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: max, temperature: temp } });
-      if (r.status >= 400) throw new Error('chat AI error ' + r.status);
-      return String(r.json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/<think>[\s\S]*$/, '').trim();
-    } finally { lastEnd = Date.now(); }
+    for (;;) {   // retried when you start chatting mid-way: the answer would come from the wrong model
+      for (;;) {
+        if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true });
+        const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
+        if (!userBusy() && !imagesBusy) break;
+        setLabel(cur, userBusy() ? 'Waiting: you are chatting' : 'Waiting: a picture is being made'); await sleep(5000);
+      }
+      if (ctx.storyBrain) await ctx.storyBrain(role);   // writer and critic are different models when you picked them (only while you are not chatting)
+      if (!(await ensure('kobold', 'story room'))) throw new Error('The chat AI could not start');
+      if (userBusy() || (ctx.brainIs && !ctx.brainIs(role))) continue;
+      const wait = lastEnd + (CFG.gpuSafe !== false ? 2500 : 600) - Date.now(); if (wait > 0) await sleep(wait);
+      let out;
+      try {
+        const r = await req(CFG.kobold.port, '/v1/chat/completions', { method: 'POST', timeout: 600e3,
+          body: { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: max, temperature: temp } });
+        if (r.status >= 400) throw new Error('chat AI error ' + r.status);
+        out = String(r.json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/<think>[\s\S]*$/, '').trim();
+      } catch (e) { if (userBusy() || (ctx.brainIs && !ctx.brainIs(role))) continue; throw e; }   // cut off by your chat: just redo it later
+      finally { lastEnd = Date.now(); }
+      if (ctx.brainIs && !ctx.brainIs(role)) { log(`Writers' room: model changed during the ${role} step, redoing it`); continue; }
+      return out;
+    }
   }
   function looseJSON(t) {   // same repair as the browser: stray quotes, missing commas, cut-off endings
     let x = String(t).replace(/```(json)?/g, '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");

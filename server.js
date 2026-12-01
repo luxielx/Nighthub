@@ -178,10 +178,14 @@ const chatModelDir = () => path.dirname(DEFAULT_CFG.kobold.model);
 const activeChatModel = () => { const m = CHAT_MODELS.find(x => x.id === CFG.chatModel); return m && fs.existsSync(path.join(chatModelDir(), m.file)) ? m : CHAT_MODELS[0]; };
 let brainOverride = null;   // model id the Writers' Room is using right now (null = your chat brain)
 const runningModel = () => { const m = brainOverride && CHAT_MODELS.find(x => x.id === brainOverride); return m && (m.builtin || fs.existsSync(path.join(chatModelDir(), m.file))) ? m : activeChatModel(); };
-async function storyBrain(on) {   // on: false | true / 'writer' | 'critic'
+function brainWant(on) {
   const pick = on === 'critic' ? (CFG.criticModel || CFG.storyModel) : on ? CFG.storyModel : null;
   const ok = (id) => { const m = id && CHAT_MODELS.find(x => x.id === id); return m && (m.builtin || fs.existsSync(path.join(chatModelDir(), m.file))); };
-  const want = on && ok(pick) && pick !== activeChatModel().id ? pick : null;
+  return on && ok(pick) && pick !== activeChatModel().id ? pick : null;
+}
+const brainIs = (on) => brainWant(on) === brainOverride;   // is the model this writers'-room role wants the one loaded right now?
+async function storyBrain(on) {   // on: false | true / 'writer' | 'critic'
+  const want = brainWant(on);
   if (want === brainOverride) return;
   brainOverride = want; log(want ? `Writers' room switches to ${runningModel().model}` : `Chat brain back to ${activeChatModel().model}`);
   if (['running', 'starting', 'external'].includes(svc.kobold.state)) { await stop('kobold'); await ensure('kobold', want ? 'story writer brain' : 'chat brain'); }
@@ -912,7 +916,7 @@ setTimeout(() => {
 let STORY = null;
 let ECON = null;
 setTimeout(() => { try { ECON = require('./economy')({ ROOT, log, safe }); } catch (e) { log('Economy failed to load: ' + e.message); } }, 0);
-setTimeout(() => { try { STORY = require('./storyroom')({ ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
+setTimeout(() => { try { STORY = require('./storyroom')({ ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
     const u = new URL(r.url, 'http://127.0.0.1');
