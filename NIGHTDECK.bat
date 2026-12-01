@@ -13,6 +13,8 @@ timeout /t 2 >nul
 
 echo Starting NIGHTDECK...
 node server.js
+if %errorlevel%==0 exit
 echo.
-echo NIGHTDECK stopped. Press any key to close.
-pause >nul
+echo NIGHTDECK stopped with an error (see above). This window closes in 30 seconds.
+timeout /t 30
+exit

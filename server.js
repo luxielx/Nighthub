@@ -1099,7 +1099,7 @@ const server = http.createServer(async (r, res) => {
       const bat = path.resolve(ROOT, '..', 'NIGHTDECK.bat');
       if (!fs.existsSync(bat)) return json(res, 404, { error: 'NIGHTDECK.bat not found' });
       json(res, 200, { ok: true }); log('Restarting NIGHTDECK'); try { fs.writeFileSync(path.join(ROOT, 'data', '.restarting'), '1'); } catch (e) {}
-      setTimeout(() => { spawn('cmd.exe', ['/d', '/s', '/c', `start "NIGHTDECK" /MIN "${bat}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref(); shutdown(); }, 300);
+      setTimeout(() => { spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 4 127.0.0.1 >nul & start "NIGHTDECK" /MIN "${bat}" min"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref(); shutdown(); }, 300);
       return;
     }
     if (p === '/api/shutdown' && r.method === 'POST') { json(res, 200, { ok: true }); setTimeout(shutdown, 300); return; }
