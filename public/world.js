@@ -129,7 +129,7 @@ async function aiWorld(premise, genre, onStep, keep = null) {
     `"start":{"region":"one of the safe regions","hook":"two or three sentences: an urgent situation the player is dropped into, with a choice"}}\n` +
     `Give 6-7 memorable people: mostly women (at least five; a few men are fine as rivals or villains), varied ages (all adults), some faction leaders, some ordinary folk, at least one who will oppose the player and one who could become an ally.`, 1600, 0.95, j => Array.isArray(j.npcs) && j.npcs.length >= 3);
   const women = (e.npcs || []).filter(n => /^f|wom|girl/i.test(String(n.gender || ''))).length;
-  if (women < 4) try {   // small models ignore "mostly women": ask once more for the missing ones
+  if (women < 5) try {   // small models ignore "mostly women": ask once more for the missing ones
     const more = await strictJSON(sys, `${ctx}\nRegions: ${regs.map(r => r.name).join(', ')}\nFactions: ${facs.map(f => f.name).join(', ')}\nAlready: ${(e.npcs || []).map(n => n.name).join(', ')}\n\n` +
       `Add ${5 - women} more memorable WOMEN (all adults) with different roles and factions. Return {"npcs":[{"name":"","gender":"female","role":"","look":"8-14 words","personality":"8-14 words incl. a flaw","want":"","secret":"","faction":"a faction or none","home":"one of the regions"}]}`, 1100, 0.9, j => Array.isArray(j.npcs) && j.npcs.length);
     e.npcs = [...(e.npcs || []), ...more.npcs.filter(n => n?.name).map(n => ({ ...n, gender: 'female' }))];
