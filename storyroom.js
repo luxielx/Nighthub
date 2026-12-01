@@ -370,7 +370,7 @@ function cleanTags(t, gender) {
     }
     while (userBusy()) { setLabel(cur, chatWait()); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
     if (svc.kobold.state === 'running') await ctx.stop('kobold', 'story-art').catch(() => {});   // hand the GPU to the painter (comes back the moment you chat)
-    const job = addJob(kind, wf); job.storyRoom = true;
+    const job = addJob(kind, wf); job.storyRoom = true; job.story = s.id; job.title = s.title; job.label = curAsset?.label || null;
     while (!job.finishedAt && job.state !== 'done' && job.state !== 'error') { await sleep(1500); if (cur?.stop) { job.cancel = true; throw Object.assign(new Error('paused'), { pause: true }); } }
     if (job.state !== 'done' || !job.outputs?.[0]) throw new Error(job.error || 'image failed');
     return job.outputs[0].url;
@@ -524,6 +524,7 @@ function cleanTags(t, gender) {
 
   // ---------------- HTTP ----------------
   async function handle(p, r, res, { json, readBody, serveFile }) {
+    if (p === '/api/storyroom' && r.method === 'GET') { json(res, 200, { current: cur ? { id: cur.id, stopping: !!cur.stop } : null, line: [...line] }); return true; }
     if (!p.startsWith('/api/stories')) return false;
     const parts = p.split('/').filter(Boolean), id = safe(parts[2] || ''), act = parts[3] || '';
     const body = async () => JSON.parse((await readBody(r)) || '{}');
@@ -556,6 +557,7 @@ function cleanTags(t, gender) {
       json(res, 200, { ...summary(s), repaint: failed.length }); return true;
     }
     if (act === 'start' && r.method === 'POST') { if (s.status === 'ready') { json(res, 200, summary(s)); return true; } s.status = cur ? 'queued' : 'writing'; save(s); run(s.id); json(res, 200, summary(s)); return true; }
+    if (act === 'first' && r.method === 'POST') { const i = line.indexOf(s.id); if (i > 0) { line.splice(i, 1); line.unshift(s.id); } json(res, 200, { ok: true, line: [...line] }); return true; }   // next in line
     if (act === 'pause' && r.method === 'POST') { if (cur?.id === s.id) cur.stop = true; else { const i = line.indexOf(s.id); if (i >= 0) line.splice(i, 1); s.status = 'paused'; save(s); } json(res, 200, { ok: true }); return true; }
     if (act === 'rewrite' && r.method === 'POST') {   // start over from a stage (e.g. redo the art)
       const b = await body(); const st = STAGES.includes(b.stage) ? b.stage : 'concept';

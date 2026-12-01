@@ -428,7 +428,7 @@ function addJob(kind, workflow) {
   return job;
 }
 const publicJob = (j) => j && ({ id: j.id, kind: j.kind, state: j.state, phase: j.phase, step: j.step, steps: j.steps, outputs: j.outputs, error: j.error,
-  pausedChat: !!j.pausedChat, paused: j.paused || [], elapsed: Math.round(((j.finishedAt || Date.now()) - (j.startedAt || j.createdAt)) / 1000), position: queue.indexOf(j) + 1 });
+  pausedChat: !!j.pausedChat, paused: j.paused || [], storyRoom: !!j.storyRoom, story: j.story || null, title: j.title || null, label: j.label || null, elapsed: Math.round(((j.finishedAt || Date.now()) - (j.startedAt || j.createdAt)) / 1000), position: queue.indexOf(j) + 1 });
 
 // ---------------- voices: engines ----------------
 const ENGINES = {
@@ -956,7 +956,7 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'GET') { try { return json(res, 200, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (e) { return json(res, 200, {}); } }
       if (r.method === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); const b = JSON.parse(await readBody(r)); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} fs.writeFileSync(f, JSON.stringify({ ...d, ...b })); return json(res, 200, { ok: true }); }
     }
-    if (STORY && p.startsWith('/api/stories') && await STORY.handle(p, r, res, { json, readBody, serveFile })) return;
+    if (STORY && (p.startsWith('/api/stories') || p === '/api/storyroom') && await STORY.handle(p, r, res, { json, readBody, serveFile })) return;
     if (ECON && (p.startsWith('/api/jade') || p.startsWith('/api/battle') || p.startsWith('/api/storymem/')) && await ECON.handle(p, r, res, { json, readBody })) return;
     if (p === '/api/worlds' || p.startsWith('/api/worlds/')) {   // RPG worlds (lore, regions, factions, people)
       const dir = path.join(ROOT, 'data', 'worlds'); fs.mkdirSync(dir, { recursive: true });
@@ -981,7 +981,7 @@ const server = http.createServer(async (r, res) => {
       if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
       const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
       let cFree = null; try { const st = fs.statfsSync('C:\\'); cFree = st.bavail * st.bsize; } catch (e) {}
-      return json(res, 200, { afterQueue: afterQueueOn(), cFree,
+      return json(res, 200, { afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
         services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
         jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
       });

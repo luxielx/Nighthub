@@ -11,10 +11,16 @@ function perfRow(label, pct, text, key) {
   return `<div class="prow ${lvl}"><div class="ph"><b>${label}</b><span>${text}</span></div><div class="pbar"><i style="width:${pct == null ? 0 : Math.min(100, pct)}%"></i></div>${perfSpark(PERFV.hist[key])}</div>`;
 }
 async function perfTick() {
-  const d = await fetch('/api/perf').then(r => r.json()).catch(() => null); if (!d || !PERFV.open) return;
+  const d = await fetch('/api/perf').then(r => r.json()).catch(() => null); if (!d) return;
   const ramP = 100 * d.ramUsed / d.ramTotal, vramP = d.vram != null ? 100 * d.vram / d.vramTotal : null;
   const push = (k, v) => { if (v == null) return; const a = PERFV.hist[k]; a.push(v); if (a.length > 60) a.shift(); };
   push('cpu', d.cpu); push('ram', ramP); push('gpu', d.gpu); push('vram', vramP);
+  // the small pill (always there)
+  const pill = $('#perfPill');
+  if (pill) { const hot = Math.max(d.gpu || 0, vramP || 0) > 90;
+    pill.classList.toggle('hot', hot);
+    pill.innerHTML = `<span class="pdot"></span>GPU <b>${d.gpu == null ? '–' : d.gpu.toFixed(0) + '%'}</b><em>·</em>VRAM <b>${pgb(d.vram)}G</b>`; }
+  if (!PERFV.open) return;
   const run = Object.entries(d.services || {}).filter(([, v]) => ['running', 'external', 'starting'].includes(v)).map(([k]) => ({ kobold: 'Chat AI', comfy: 'Pictures', tts: 'Voice', vision: 'Vision' }[k] || k));
   const el = $('#perfBox'); if (!el) return;
   el.querySelector('.pbody').innerHTML =
@@ -22,22 +28,25 @@ async function perfTick() {
     perfRow('VRAM', vramP, `${pgb(d.vram)} / ${pgb(d.vramTotal)} GB`, 'vram') +
     perfRow('CPU', d.cpu, d.cpu == null ? '…' : `${d.cpu.toFixed(0)}%`, 'cpu') +
     perfRow('RAM', ramP, `${pgb(d.ramUsed)} / ${pgb(d.ramTotal)} GB`, 'ram') +
-    `<p class="hint pfoot">Running: ${run.length ? run.join(' · ') : 'nothing'}</p>`;
+    `<p class="hint pfoot">Running: ${run.length ? run.join(' · ') : 'nothing'}</p><button class="ghost sm pctl" id="perfCtl">Open control hub</button>`;
+  const c = $('#perfCtl'); if (c) c.onclick = () => { togglePerf(false); openCtl(); };
 }
 function togglePerf(force) {
   PERFV.open = force ?? !PERFV.open; localStorage.perfOpen = PERFV.open ? '1' : '';
-  clearInterval(PERFV.timer); $('#perfBox')?.remove();
-  if (!PERFV.open) return;
-  const el = document.createElement('div'); el.id = 'perfBox';
-  el.innerHTML = `<div class="phead"><b>Performance</b><button class="ghost sm" id="perfX" title="Close">✕</button></div><div class="pbody"><p class="hint">Reading…</p></div>`;
-  document.body.appendChild(el); $('#perfX').onclick = () => togglePerf(false);
-  perfTick(); PERFV.timer = setInterval(perfTick, 2000);
+  $('#perfBox')?.remove(); $('#perfPill')?.classList.toggle('open', PERFV.open);
+  clearInterval(PERFV.timer); PERFV.timer = setInterval(perfTick, PERFV.open ? 2000 : 5000);
+  if (PERFV.open) {
+    const el = document.createElement('div'); el.id = 'perfBox';
+    el.innerHTML = `<div class="phead"><b>Performance</b><button class="ghost sm" id="perfX" title="Minimize">–</button></div><div class="pbody"><p class="hint">Reading…</p></div>`;
+    document.body.appendChild(el); $('#perfX').onclick = () => togglePerf(false);
+  }
+  perfTick();
 }
-// a small button in the corner opens it
+// the minimized pill: tap for details
 (function () {
-  const b = document.createElement('button'); b.id = 'perfBtn'; b.className = 'ghost sm'; b.title = 'Performance (GPU, CPU, RAM)'; b.textContent = '📈';
-  b.onclick = () => togglePerf(); document.body.appendChild(b);
-  if (localStorage.perfOpen) setTimeout(() => togglePerf(true), 800);
+  const b = document.createElement('button'); b.id = 'perfPill'; b.title = 'Performance: tap for details';
+  b.innerHTML = '<span class="pdot"></span>GPU <b>…</b>'; b.onclick = () => togglePerf(); document.body.appendChild(b);
+  setTimeout(() => togglePerf(!!localStorage.perfOpen), 600);
 })();
 
 // ----- review / edit an image prompt before it is generated (Settings: "Ask me before generating") -----
