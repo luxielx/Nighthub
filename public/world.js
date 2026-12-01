@@ -69,9 +69,12 @@ const MINOR_RE = /\b(child|children|kid|kids|toddler|infant|baby|teen|teenage|te
 const isMinor = (n) => MINOR_RE.test([n.role, n.look, n.personality, n.name, n.age && +n.age < 18 ? 'minor' : ''].filter(Boolean).join(' '));
 const LORE_KINDS = ['history', 'custom', 'belief', 'law', 'creature', 'artifact', 'mystery', 'food', 'festival', 'slang', 'place', 'other'];
 async function aiWorld(premise, genre, onStep, keep = null) {
-  const sys = 'You are an award-winning worldbuilder for a mature text RPG. All characters are adults. Output ONE valid JSON object only, no other text. Never use double quotes inside strings. ' + CLICHE;
+  const sys = 'You are an award-winning worldbuilder for a mature text RPG. All characters are adults. Output ONE valid JSON object only, no other text. Never use double quotes inside strings. ' + CLICHE + ' All place names are invented, never real towns, provinces or countries.';
   const ins = { flavour: pick(INSPIRE.flavour)[0], twist: pick(INSPIRE.twist)[0], conflict: pick(INSPIRE.conflict)[0], feature: pick(INSPIRE.feature)[0] };
-  const seed = `Ingredients to blend in (the player's idea always wins; bend these to fit, drop any that clash):\n- cultural flavour: ${ins.flavour}\n- strange truth: ${ins.twist}\n- central conflict: ${ins.conflict}\n- landmark feature: ${ins.feature}`;
+  const own = String(premise || '').trim().length > 25 && !keep;   // the player described the setting: random ingredients must not compete with it
+  const seed = own ? `The player's idea defines the setting, culture and place names. Follow it closely. Optional spice, use only if it fits: ${ins.twist}.`
+    : `Ingredients to blend in (bend these to fit, drop any that clash):\n- cultural flavour: ${ins.flavour}\n- strange truth: ${ins.twist}\n- central conflict: ${ins.conflict}\n- landmark feature: ${ins.feature}`;
+  if (own) ins.flavour = '(from your idea)';
   const g0 = `Genre: ${genre || 'any'}${GENRES[genre] ? ' (' + GENRES[genre] + ')' : ''}\nPlayer's idea: ${premise || '(surprise me)'}\n${seed}`;
   const S5 = (n, t) => onStep?.(`${n}/5 · ${t}…`);
   S5(1, keep ? 'Rules and the central conflict' : 'Concept, lore and conflict');
@@ -317,7 +320,7 @@ function rolePicker(px, getWorld, initial = null) {
     const j = await strictJSON('You design player characters for a mature text RPG. The player is an adult. One JSON object only. Never use double quotes inside strings.',
       `World: ${w.name}. ${w.tagline || ''}\nLore: ${(w.lore || '').slice(0, 600)}\nMagic: ${w.rules?.magic || '-'} Tech: ${w.rules?.tech || '-'}\nConflict: ${w.conflict || '-'}\nFactions: ${(w.factions || []).map(f => f.name).join(', ')}\nStart: ${w.start?.region || ''}. ${w.start?.hook || ''}\n` +
       (who ? `The player describes his character: ${who}\nTurn exactly that into ${n === 1 ? 'one character' : n + ' variations'}; keep his idea, only fill gaps.\n` : `Suggest ${n} very different roles a newcomer could play in THIS world (not generic warrior/rogue/mage; use the world's own jobs, sects, trades and outcasts).\n`) +
-      `Return {"roles":[{"name":"role title, 2-4 words","concept":"1-2 sentences: who he is, a past, a reason to be in this story","main":"STR|DEX|INT|CHA","stats":{"STR":10,"DEX":10,"INT":10,"CHA":10},` +
+      `Return {"roles":[{"name":"what people call him: a job or title, 2-4 words, e.g. Freelance Exorcist, Disgraced Knight (not a poetic phrase)","concept":"1-2 sentences: who he is, a past, a reason to be in this story","main":"STR|DEX|INT|CHA","stats":{"STR":10,"DEX":10,"INT":10,"CHA":10},` +
       `"move":{"name":"signature move name","kind":"strike|precise|blast|sway","stat":"STR|DEX|INT","desc":"what it looks like, few words"},"weapon":{"name":"","bonus":1},"armor":{"name":"","bonus":0},"items":["1-2 personal items"]}]}\n` +
       `Stats 8-16 each, total ${STAT_BUDGET}. Kinds: strike = heavy blow, precise = quick or hidden attack, blast = magic/tech/explosive, sway = words and charm. Weapon bonus 1-3, armor 0-2.`, n === 1 ? 500 : 1100, 0.9, j => Array.isArray(j.roles) && j.roles.length);
     status(''); return j.roles.map(normRole); };

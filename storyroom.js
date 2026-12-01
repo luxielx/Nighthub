@@ -71,7 +71,7 @@ module.exports = function storyRoom(ctx) {
   const NOQ = 'Output ONE valid JSON object only, no other text. Never use double quotes inside strings.';
   const ADULTS = 'Every character is an adult (18+); never include children or teenagers.';
   const CLICHE = 'Avoid generic AI names (Eldoria, Aetheria, Shadowfall, Elara, Lyra, Kael, Seraphina, Thorne, Vex, Aria, Zephyr, Nyx) and stock phrases (a shiver down the spine, eyes like pools, a dance of shadows, little did they know, the air was thick with tension).';
-  const WRITER = `You are the head writer of an anime-style interactive story (think a gripping Korean webnovel or a seasonal anime). The player is the protagonist and has full freedom; the plot is a plan the world steers toward, never a script that forces the player. ${ADULTS} ${CLICHE} ${NOQ}`;
+  const WRITER = `You are the head writer of an anime-style interactive story (think a gripping Korean webnovel or a seasonal anime). The player is the protagonist and has full freedom; the plot is a plan the world steers toward, never a script that forces the player. In the plan NEVER decide what the protagonist does, says, feels or chooses: describe situations, pressures, other people's actions and the dilemmas he faces. ${ADULTS} ${CLICHE} ${NOQ}`;
   const CRITIC = `You are a strict story editor. You are hard to impress: scores of 5 are rare. You must point at concrete problems and give concrete fixes. Judge: does it make sense, is it interesting, does the player have real choices, is it consistent. ${NOQ}`;
   const MINOR_RE = /\b(child|children|kid|kids|toddler|infant|baby|teen|teenage|teenager|minor|schoolgirl|schoolboy|little (girl|boy)|loli|shota)\b|\b(1[0-7]|[1-9])[- ]?(years?|yo)[- ]?old\b/i;
   const BAD_NAMES = /\b(Eldoria|Aetheria|Shadowfall|Elara|Lyra|Kael|Seraphina|Thorne|Vex|Aria|Zephyr|Nyx|Kaelen)\b/;
@@ -135,7 +135,7 @@ module.exports = function storyRoom(ctx) {
   // ---------------- stages ----------------
   async function stConcept(s, w) {
     const ctxt = `${worldBrief(w)}\n\n${hero(s)}\n\n${baseBrief(s)}`;
-    const shape = `{"logline":"","theme":"","question":"","voice":"how the narration should sound: 3 short rules","antagonist":{"name":"","want":"","method":"","why_sympathetic":""},` +
+    const shape = `{"logline":"","theme":"","question":"","voice":"3 short style rules for the narration, which is always second person present tense (you)","antagonist":{"name":"","want":"","method":"","why_sympathetic":""},` +
       `"hero_ties":"how the protagonist's past is woven into the plot","mysteries":[{"secret":"","reveal_ep":1}],"endings":[{"name":"","condition":"what the player must do or choose","outcome":""}],"stakes":"what is lost if the hero fails"}`;
     const { obj } = await loop(s, 'Concept',
       () => askJSON(WRITER, `${ctxt}\n\nDevelop the baseline into a strong story concept. 2-3 mysteries, 2-3 endings that depend on the player's choices. Return ${shape}`, 1100, 0.9, j => j.logline && j.antagonist),
@@ -146,22 +146,24 @@ module.exports = function storyRoom(ctx) {
   }
   async function stOutline(s, w) {
     const N = s.episodes, ctxt = `${worldBrief(w)}\n\n${hero(s)}\n\n${baseBrief(s)}\n\n${conceptBrief(s.bible)}`;
-    const shape = `{"episodes":[{"n":1,"title":"","act":1,"location":"a region of the world","summary":"2 sentences","purpose":"what changes","reveal":"what we learn or none","choice":"the meaningful choice the player faces","cliffhanger":"1 line"}]}`;
-    const draft = async () => {
-      const eps = [];
-      for (let a = 1; a <= N; a += 6) {
-        const b = Math.min(N, a + 5);
+    const shape = `{"episodes":[{"n":1,"title":"","act":1,"location":"a region of the world","summary":"2 sentences","purpose":"what changes","reveal":"what we learn or none","choice":"the dilemma the protagonist faces, with its options (do not decide it)","cliffhanger":"1 line"}]}`;
+    const more = async (eps) => {   // keep asking until the season has all its episodes
+      for (let tries = 0; eps.length < N && tries < Math.ceil(N / 4) + 4; tries++) {
+        const a = eps.length + 1, b = Math.min(N, a + 4);
         const j = await askJSON(WRITER, `${ctxt}\n\n${eps.length ? 'EPISODES SO FAR:\n' + eps.map(e => `Ep${e.n} "${e.title}": ${e.summary}`).join('\n') + '\n\n' : ''}` +
-          `Outline episodes ${a} to ${b} of ${N}. Act 1 sets up and ends on a turn, act 2 escalates and ends on a dark low point, act 3 resolves toward the endings. Vary the locations. Every episode has a real choice. Return ${shape}`,
-          Math.min(1800, 260 * (b - a + 1)), 0.9, j => Array.isArray(j.episodes) && j.episodes.length >= 1);
-        j.episodes.slice(0, b - a + 1).forEach((e, k) => eps.push({ ...e, n: a + k }));
+          `Outline episodes ${a} to ${b} of ${N} (exactly ${b - a + 1} episodes). Act 1 sets up and ends on a turn, act 2 escalates and ends on a dark low point, act 3 resolves toward the endings. Vary the locations. ` +
+          `Every episode puts a real dilemma in front of the protagonist (two or more options; do not pick for him). Return ${shape}`,
+          Math.min(1800, 300 * (b - a + 1)), 0.9, j => Array.isArray(j.episodes) && j.episodes.length >= 1);
+        j.episodes.filter(e => e?.title || e?.summary).slice(0, b - a + 1).forEach(e => eps.push({ ...e, n: eps.length + 1 }));
       }
-      return { episodes: eps };
+      return eps;
     };
+    const draft = async () => ({ episodes: await more([]) });
     const { obj } = await loop(s, 'Season outline', draft,
       (o) => askJSON(CRITIC, `${ctxt}\n\nOUTLINE:\n${o.episodes.map(e => `Ep${e.n} [act ${e.act}, ${e.location}] "${e.title}": ${e.summary} Choice: ${e.choice}. Reveal: ${e.reveal}. Cliff: ${e.cliffhanger}`).join('\n')}\n\n` +
-        `Check: pacing and escalation, each mystery is set up before its reveal, every episode has a real choice, no repeated episode shapes, endings reachable, cliffhangers make you want the next one. Put the episode number in "where". ${RUBRIC(['pacing', 'escalation', 'payoffs', 'agency', 'variety'])}`, 900, 0.3, j => j.scores),
+        `Check: pacing and escalation, each mystery is set up before its reveal, every episode has a real dilemma (not a decision already made for the protagonist), the plan never decides the protagonist's actions, no repeated episode shapes, endings reachable, cliffhangers make you want the next one. Put the episode number in "where". ${RUBRIC(['pacing', 'escalation', 'payoffs', 'agency', 'variety'])}`, 900, 0.3, j => j.scores),
       async (o, iss) => {   // targeted: rewrite only the episodes the editor named, or all when the note is general
+        if (o.episodes.length < N) { o.episodes = await more(o.episodes); return o; }
         const named = new Set(iss.flatMap(x => String(x.where || '').match(/\d+/g) || []).map(Number));
         const ids = named.size ? [...named].filter(n => n >= 1 && n <= N) : o.episodes.map(e => e.n);
         for (let i = 0; i < ids.length; i += 6) {
@@ -184,10 +186,12 @@ module.exports = function storyRoom(ctx) {
       j => Array.isArray(j.elements) && j.elements.length >= 6).then(j => j.elements.slice(0, 6)).catch(e => { if (e.pause) throw e; return ELEMENTS_DEFAULT; });
     save(s);
     if (!s.bible.cast?.length) {   // who is in this story
-      const j = await askJSON(WRITER, `${ctxt}\n\nBaseline cast: ${(s.cast || []).map(c => c.name + ' (' + c.role + ')').join(', ')}\n\nList every recurring character this season needs (6-10), including the antagonist and the baseline cast. ` +
+      const j = await askJSON(WRITER, `${ctxt}\n\nBaseline cast: ${(s.cast || []).map(c => c.name + ' (' + c.role + ')').join(', ')}\n\nList every recurring character this season needs (6-10), including the antagonist and the baseline cast, but NOT the protagonist. No two characters may share a name. ` +
         `Mixed genders, at least half women, varied ages (all adults). Mark importance: main (big arc, many scenes), supporting, minor. Return {"cast":[{"name":"","role":"","importance":"main|supporting|minor","episodes":[1,2]}]}`,
         900, 0.8, j => Array.isArray(j.cast) && j.cast.length >= 3);
-      const seen = new Set(); s.bible.cast = j.cast.filter(c => c?.name && !MINOR_RE.test(`${c.role}`) && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase())).slice(0, 10);
+      const me = String(s.protagonist?.name || '').toLowerCase(), seen = [];
+      const dup = (n) => { const t = n.toLowerCase().split(/\s+/); return seen.some(x => x === t.join(' ') || (t.length === 1 && x.split(/\s+/).includes(t[0])) || (x.split(/\s+/).length === 1 && t.includes(x))); };
+      s.bible.cast = j.cast.filter(c => { if (!c?.name || MINOR_RE.test(`${c.role}`) || c.name.toLowerCase() === me || /protagonist|the player/i.test(c.role || '') || dup(c.name)) return false; seen.push(c.name.toLowerCase()); return true; }).slice(0, 10);
       save(s);
     }
     const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-25 danbooru tags for the permanent look (hair, eyes, body, outfit), no pose","personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
@@ -232,7 +236,7 @@ module.exports = function storyRoom(ctx) {
       const { obj, score } = await loop(s, `Episode ${n}`,
         () => askJSON(WRITER, `${ctxt}\n\nWrite episode ${n}: "${o.title}" (${o.location}). Outline: ${o.summary} Choice: ${o.choice}. Reveal: ${o.reveal}. Cliffhanger: ${o.cliffhanger}\n` +
           `3-5 beats, each reachable in several ways (the player is free). The opening hooks immediately. 1-2 key scenes. Return ${shape}`, 1700, 0.9, j => Array.isArray(j.beats) && j.beats.length >= 2 && j.cliffhanger),
-        (e) => askJSON(CRITIC, `${ctxt}\n\nEPISODE ${n} DRAFT:\n${JSON.stringify(e)}\n\nCheck: continuity with the recent episodes and cast secrets, it makes sense, it is interesting, beats can be reached in more than one way (agency), the choice really matters, the cliffhanger lands. ${RUBRIC(['continuity', 'sense', 'interest', 'agency', 'cliffhanger'])}`, 800, 0.3, j => j.scores),
+        (e) => askJSON(CRITIC, `${ctxt}\n\nEPISODE ${n} DRAFT:\n${JSON.stringify(e)}\n\nCheck: continuity with the recent episodes and cast secrets, it makes sense, it is interesting, beats are situations (never the protagonist's decided actions) that can be reached in more than one way (agency), the choice really matters, the cliffhanger lands. ${RUBRIC(['continuity', 'sense', 'interest', 'agency', 'cliffhanger'])}`, 800, 0.3, j => j.scores),
         (e, iss) => askJSON(WRITER, `${ctxt}\n\nEPISODE ${n} DRAFT:\n${JSON.stringify(e)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the episode fixing every note. Same JSON shape ${shape}`, 1700, 0.85, j => Array.isArray(j.beats) && j.beats.length >= 2),
         (e) => [...(MINOR_RE.test(JSON.stringify(e)) ? [{ where: 'characters', problem: 'a minor appears', fix: 'only adults' }] : []),
           ...((e.beats || []).length > 6 ? [{ where: 'beats', problem: 'too many beats', fix: 'merge into 3-5' }] : [])]);
@@ -381,7 +385,7 @@ module.exports = function storyRoom(ctx) {
 
   const summary = (s) => ({ id: s.id, title: s.title, logline: s.logline, worldId: s.worldId, episodes: s.episodes, status: s.status, playable: !!s.playable, cover: s.assets?.cover || null,
     progress: { ...(s.progress || {}), pct: pct(s) }, updated: s.updated, created: s.created, error: s.error || null });
-  const spoilerFree = (s) => ({ ...summary(s), premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, protagonist: s.protagonist, art: s.art, log: (s.log || []).slice(-30),
+  const spoilerFree = (s) => ({ ...summary(s), idea: s.idea || '', premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, protagonist: s.protagonist, art: s.art, log: (s.log || []).slice(-30),
     review: s.bible?.review || null });
 
   // ---------------- HTTP ----------------
@@ -412,7 +416,10 @@ module.exports = function storyRoom(ctx) {
     if (act === 'rewrite' && r.method === 'POST') {   // start over from a stage (e.g. redo the art)
       const b = await body(); const st = STAGES.includes(b.stage) ? b.stage : 'concept';
       if (cur?.id === s.id) { json(res, 409, { error: 'busy' }); return true; }
-      s.job = { stage: st }; if (st === 'assets') s.assets = null; save(s); run(s.id); json(res, 200, { ok: true }); return true;
+      const KEYS = { concept: ['concept'], outline: ['outline'], cast: ['elements', 'cast'], foes: ['foes'], episodes: ['episodes'], tableread: ['review'] };
+      s.bible ||= {}; for (const k of STAGES.slice(STAGES.indexOf(st))) for (const x of (KEYS[k] || [])) delete s.bible[x];
+      if (STAGES.indexOf(st) <= STAGES.indexOf('assets')) s.assets = null; s.playable = false; s.status = 'writing';
+      s.job = { stage: st }; save(s); run(s.id); json(res, 200, { ok: true }); return true;
     }
     if (!act && r.method === 'DELETE') {
       if (cur?.id === s.id) cur.stop = true;

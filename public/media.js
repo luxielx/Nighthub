@@ -169,7 +169,7 @@ function bindMediaSettings() {
   const a = $('#setAutoPics'), b = $('#setAutoBg');
   if (a) { a.checked = !!S.autoPics; a.onchange = () => { S.autoPics = a.checked; saveSettings(); }; }
   if (b) { b.checked = !!S.autoBg; b.onchange = () => { S.autoBg = b.checked; saveSettings(); applyBackdrop(); }; }
-  for (const [id, key] of [['setTextFirst', 'textFirst'], ['setRpgNarrate', 'rpgNarrate'], ['setSharedMem', 'sharedMemory']]) { const x = $('#' + id); if (x) { x.checked = S[key] !== false; x.onchange = () => { S[key] = x.checked; saveSettings(); }; } }
+  for (const [id, key] of [['setTextFirst', 'textFirst'], ['setRpgNarrate', 'rpgNarrate'], ['setSharedMem', 'sharedMemory'], ['setFx', 'fx'], ['setSfx', 'sfx']]) { const x = $('#' + id); if (x) { x.checked = S[key] !== false; x.onchange = () => { S[key] = x.checked; saveSettings(); }; } }
 }
 bindMediaSettings();
 loadAddons();

@@ -49,9 +49,9 @@ function normRole(j) {   // anything the AI or the player typed -> fair, playabl
   const mv = j?.move || {}, kind = MOVE_KINDS[mv.kind] ? mv.kind : main === 'CHA' ? 'sway' : main === 'INT' ? 'blast' : main === 'DEX' ? 'precise' : 'strike';
   const gw = j?.weapon || j?.gear?.[0] || {}, ga = j?.armor || j?.gear?.[1] || {};
   return { name: String(j?.name || 'Wanderer').slice(0, 40), concept: String(j?.concept || '').slice(0, 400), st, hp: roleHp(st), atk: main === 'CHA' ? 'DEX' : main,
-    move: { n: String(mv.name || mv.n || 'Signature move').slice(0, 30), kind, stat: kind === 'sway' ? 'CHA' : STATS4.includes(mv.stat) && mv.stat !== 'CHA' ? mv.stat : (main === 'CHA' ? 'DEX' : main), desc: String(mv.desc || '').slice(0, 80) },
+    move: { n: String(mv.name || mv.n || 'Signature move').slice(0, 30), kind, stat: kind === 'sway' ? 'CHA' : STATS4.includes(mv.stat) && mv.stat !== 'CHA' ? mv.stat : (main === 'CHA' ? 'DEX' : main), desc: String(mv.desc || '').slice(0, 140) },
     gear: [{ n: String(gw.name || gw.n || 'Knife').slice(0, 40), t: 'weapon', v: Math.max(1, Math.min(3, +gw.bonus || +gw.v || 1)) }, { n: String(ga.name || ga.n || 'Travel clothes').slice(0, 40), t: 'armor', v: Math.max(0, Math.min(2, +ga.bonus || +ga.v || 0)) }],
-    items: (Array.isArray(j?.items) ? j.items : []).map(x => String(x?.name || x || '').slice(0, 40)).filter(Boolean).slice(0, 2) };
+    items: (Array.isArray(j?.items) ? j.items : []).map(x => String(x?.name || x || '').slice(0, 70)).filter(Boolean).slice(0, 2) };
 }
 const ROLE = () => R().role || roleFromClass(R().cls);
 function newHero(roleOrCls) {
@@ -222,6 +222,7 @@ async function rpgAfter(target) {
   if (window.__rpgJ && typeof worldLearn === 'function') await worldLearn(window.__rpgJ, notes);
   target.text = clean; if (notes.length) target.rpg = notes;
   saveChat(); renderMsgs(); renderHud();
+  if (typeof fxNotes === 'function') fxNotes(notes);
   if (check) setTimeout(() => rollCheck(check.stat, check.dc), 400);
 }
 
@@ -229,6 +230,7 @@ async function rpgAfter(target) {
 function systemLine(text) { msgs.push({ role: 'user', text, sys: true }); }
 async function rollCheck(stat, dc) {
   const h = R(), roll = d(20), m = mod(h.st[stat] ?? 10), tot = roll + m, ok = roll === 20 || (roll !== 1 && tot >= dc);
+  if (typeof fxDice === 'function') await fxDice({ stat, roll, mod: m, dc, ok });
   systemLine(`🎲 ${stat} check: ${roll}${sgn(m)} = ${tot} vs DC ${dc} → ${roll === 20 ? 'CRITICAL SUCCESS' : roll === 1 ? 'CRITICAL FAIL' : ok ? 'SUCCESS' : 'FAIL'}`);
   renderMsgs(); await narrateShort();
 }

@@ -112,8 +112,8 @@ async function suggestBaseline(adjust = '') {
       `Protagonist: ${s.protagonist.name}, ${me.name}. ${me.concept}${s.protagonist.past ? ' Past: ' + s.protagonist.past : ''}\nPlayer's idea: ${s.idea || '(surprise me)'}\nTone wanted: ${s.tone || 'any'}\nLength: ${s.episodes} episodes${prev}\n\n` +
       `Return {"title":"","logline":"one sentence hook","premise":"90-140 words: the situation, what the protagonist wants, what stands in the way, why now","question":"the central dramatic question","tone":"3-5 words",` +
       `"acts":["act 1 in one or two sentences","act 2 (escalation, no spoilers of the final twist)","act 3 (the direction of the climax, not the ending)"],"cast":[{"name":"","role":"","hook":"one line: why they matter to the protagonist"}]}\n` +
-      `4-6 cast members (use some known people of the world), all adults, mixed genders. Tie the plot to the protagonist's past if given.`, 1300, adjust ? 0.8 : 0.95, j => j.title && j.premise && Array.isArray(j.acts));
-    Object.assign(s, { title: j.title, logline: j.logline || '', premise: j.premise, question: j.question || '', tone: j.tone || s.tone, acts: j.acts.slice(0, 3), cast: (j.cast || []).filter(c => c?.name && !isMinor(c)).slice(0, 6) });
+      `4-6 cast members besides the protagonist (never list the protagonist; use some known people of the world), all adults, mixed genders, no two with the same name. Tie the plot to the protagonist's past if given.`, 1300, adjust ? 0.8 : 0.95, j => j.title && j.premise && Array.isArray(j.acts));
+    Object.assign(s, { title: j.title, logline: j.logline || '', premise: j.premise, question: j.question || '', tone: j.tone || s.tone, acts: j.acts.slice(0, 3), cast: (j.cast || []).filter(c => c?.name && !isMinor(c) && c.name.toLowerCase() !== s.protagonist.name.toLowerCase() && !/protagonist|the player/i.test(c.role || '')).slice(0, 6) });
     await saveDraft();
     st(''); $('#stBase').innerHTML = baselineForm(s); bindBaseline(); $('#stWrite').disabled = false; b.textContent = '✨ Another take';
   } catch (e) { st('⚠️ ' + e.message); }
