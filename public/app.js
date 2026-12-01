@@ -75,7 +75,13 @@ function avatarHtml(c, cls = '') {
 // ---------- character list: sorting, ⋯ menu, delete ----------
 let CMETA = {};
 const cardKind = (c) => c.data?.extensions?.nightdeck?.rpg ? 'adventure' : c.data?.extensions?.nightdeck?.group ? 'group' : 'character';
-const SORTS = { recent: 'Recent', az: 'A → Z', new: 'Newest', type: 'Type' };
+const SORTS = { recent: 'Recent', group: 'By story / world', az: 'A → Z', new: 'Newest', type: 'Type' };
+function charGroup(c) {   // which story or world a card belongs to
+  const nd = c.data?.extensions?.nightdeck || {}, sid = nd.story || nd.rpg?.story, wid = nd.world || nd.rpg?.world;
+  if (sid) { const st = (typeof ST !== 'undefined' ? ST.list : []).find(x => x.id === sid); return '📖 ' + (st?.title || 'Story'); }
+  if (wid) { const w = (typeof WORLDS !== 'undefined' ? WORLDS : []).find(x => x.id === wid); return '🌍 ' + (w?.name || 'World'); }
+  return isGroup(c) ? '👥 Group chats' : nd.rpg ? '⚔ Adventures' : '💗 Your characters';
+}
 function sortedChars() {
   const sort = S.charSort || 'recent', kindRank = { character: 0, group: 1, adventure: 2 };
   const t = (c) => CMETA[c.file] || {};
@@ -83,6 +89,7 @@ function sortedChars() {
     const a = A.c, b = B.c;
     if (sort === 'az') return a.name.localeCompare(b.name);
     if (sort === 'new') return (t(b).created || 0) - (t(a).created || 0);
+    if (sort === 'group') { const ga = charGroup(a), gb = charGroup(b); if (ga !== gb) return ga.startsWith('💗') ? -1 : gb.startsWith('💗') ? 1 : ga.localeCompare(gb); }
     if (sort === 'type') return kindRank[cardKind(a)] - kindRank[cardKind(b)] || a.name.localeCompare(b.name);
     return Math.max(t(b).last || 0, t(b).created || 0) - Math.max(t(a).last || 0, t(a).created || 0);
   });
@@ -118,7 +125,8 @@ function renderCharList() {
   const hidden = (c) => !!c.data?.extensions?.nightdeck?.world && !(cur && cur.file === c.file) && !(typeof JADE !== 'undefined' && JADE.unlocked.has(c.file));   // world NPCs live in their world's roster
   const list = sortedChars().filter(({ c }) => !hidden(c));
   const ss = $('#sideSort'); if (ss) { ss.innerHTML = sortSelect('sideSortSel'); $('#sideSortSel').onchange = (e) => { S.charSort = e.target.value; saveSettings(); renderCharList(); }; }
-  $('#charList').innerHTML = list.map(({ c, i }) => `<div class="char ${cur && cur.file === c.file ? 'act' : ''}" data-i="${i}">
+  let lastG = null; const gh = (c, cls) => { if (S.charSort !== 'group') return ''; const g = charGroup(c); if (g === lastG) return ''; lastG = g; return `<div class="${cls}">${esc(g)}</div>`; };
+  $('#charList').innerHTML = list.map(({ c, i }) => `${gh(c, 'chgrp')}<div class="char ${cur && cur.file === c.file ? 'act' : ''}" data-i="${i}">
     ${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${esc((c.data.tags || []).slice(0, 3).join(' · '))}</small></div><button class="cmore" data-more="${i}" title="More">⋯</button></div>`).join('')
     || '<p class="hint">No characters yet. Click ＋ to import a card.</p>';
   document.querySelectorAll('#charList .char').forEach(el => holdMenu(el, () => cardMenu(chars[+el.dataset.i])));
@@ -126,7 +134,7 @@ function renderCharList() {
   const dc = $('#deckChars');
   if (dc) {
     const ds = $('#deckSort'); if (ds) { ds.innerHTML = sortSelect('deckSortSel'); $('#deckSortSel').onchange = (e) => { S.charSort = e.target.value; saveSettings(); renderCharList(); if (typeof renderDeckWorlds === 'function') renderDeckWorlds(); }; }
-    dc.innerHTML = list.map(({ c, i }) => `<div class="dchar" data-i="${i}">${avatarHtml(c)}<button class="cmore" data-more="${i}" title="More">⋯</button><b>${esc(c.name)}</b><small>${esc(cardKind(c) === 'character' ? (c.data.tags || []).slice(0, 2).join(' · ') : cardKind(c))}</small></div>`).join('')
+    lastG = null; dc.innerHTML = list.map(({ c, i }) => `${gh(c, 'dgrp')}<div class="dchar" data-i="${i}">${avatarHtml(c)}<button class="cmore" data-more="${i}" title="More">⋯</button><b>${esc(c.name)}</b><small>${esc(cardKind(c) === 'character' ? (c.data.tags || []).slice(0, 2).join(' · ') : cardKind(c))}</small></div>`).join('')
       + `<div class="dchar add" data-go="create"><div class="ini">＋</div><b>New</b><small>Create a character</small></div>`
       + `<div class="dchar addg"><div class="ini">👥</div><b>Group</b><small>Chat with several</small></div>`
       + `<div class="dchar adda"><div class="ini">⚔</div><b>Adventure</b><small>Text RPG</small></div>`;
@@ -511,14 +519,6 @@ const styleNeg = (id) => id === 'anime' ? S.imgNeg : (S.styleP?.[id]?.neg ?? STY
 function setStyleP(id, key, v) { if (id === 'anime') S[key === 'pos' ? 'imgPos' : 'imgNeg'] = v; else { S.styleP = S.styleP || {}; S.styleP[id] = { pos: stylePos(id), neg: styleNeg(id), ...(S.styleP[id] || {}), [key]: v }; } saveSettings(); }
 function preferredStyle(ctx) { const id = (ctx === 'chat' && cur && S.charStyle?.[cur.file]) || S.style || 'anime'; return styleById(id).id; }
 async function checkpoints() { return STY.filter(x => x.installed).map(x => x.file); }
-function sdxlWorkflow(tags, w, h, styleId = S.style) { return sdxlWF(`${stylePos(styleId)}, ${tags}`, styleNeg(styleId), w, h, styleId); }
-function currentArt() {   // the art bible of whatever world/story you are in right now
-  try {
-    if (typeof isAdventure === 'function' && isAdventure()) { const sp = typeof storyP === 'function' ? storyP() : null; return sp?.art || (typeof curWorld === 'function' ? curWorld()?.art : null) || null; }
-    const ed = $('#worldEd'); if (ed && !ed.hidden && typeof WE !== 'undefined' && WE.w?.art) return WE.w.art;
-    const wid = (who?.() || cur)?.data?.extensions?.nightdeck?.world; if (wid && typeof WCACHE !== 'undefined') return WCACHE[wid]?.art || null;
-  } catch (e) {} return null;
-}
 function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
   const st = styleById(styleId);
   const art = extra.art === false ? null : (extra.art || currentArt());

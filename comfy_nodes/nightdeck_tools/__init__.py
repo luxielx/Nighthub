@@ -14,15 +14,23 @@ from PIL import Image
 import folder_paths
 
 _SESS = {}
-MODEL_DIR = os.path.join(folder_paths.models_dir, "nightdeck")
+def _model_path(name):
+    """models/nightdeck/<name> in the install, or next to any checkpoints folder (shared model folders)."""
+    dirs = [os.path.join(folder_paths.models_dir, "nightdeck")]
+    try:
+        dirs += [os.path.join(os.path.dirname(p.rstrip("/\\")), "nightdeck") for p in folder_paths.get_folder_paths("checkpoints")]
+    except Exception:
+        pass
+    for d in dirs:
+        if os.path.exists(os.path.join(d, name)):
+            return os.path.join(d, name)
+    raise RuntimeError(f"NIGHTDECK: model {name} not found in {dirs} (install the add-on in NIGHTDECK settings)")
 
 
 def _session(name):
     import onnxruntime as ort
     if name not in _SESS:
-        path = os.path.join(MODEL_DIR, name)
-        if not os.path.exists(path):
-            raise RuntimeError(f"NIGHTDECK: model missing: {path} (install the add-on in NIGHTDECK settings)")
+        path = _model_path(name)
         _SESS[name] = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
     return _SESS[name]
 

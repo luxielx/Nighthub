@@ -191,14 +191,14 @@ module.exports = function storyRoom(ctx) {
     save(s);
     if (!s.bible.cast?.length) {   // who is in this story
       const j = await askJSON(WRITER, `${ctxt}\n\nBaseline cast: ${(s.cast || []).map(c => c.name + ' (' + c.role + ')').join(', ')}\n\nList every recurring character this season needs (6-10), including the antagonist and the baseline cast, but NOT the protagonist. No two characters may share a name. ` +
-        `Mixed genders, at least half women, varied ages (all adults). Mark importance: main (big arc, many scenes), supporting, minor. Return {"cast":[{"name":"","role":"","importance":"main|supporting|minor","episodes":[1,2]}]}`,
+        `Mostly women (at least two thirds; the player recruits only women), a few men are fine as rivals or villains, varied ages (all adults). Mark importance: main (big arc, many scenes), supporting, minor. Return {"cast":[{"name":"","role":"","importance":"main|supporting|minor","episodes":[1,2]}]}`,
         900, 0.8, j => Array.isArray(j.cast) && j.cast.length >= 3);
       const me = String(s.protagonist?.name || '').toLowerCase(), seen = [];
       const dup = (n) => { const t = n.toLowerCase().split(/\s+/); return seen.some(x => x === t.join(' ') || (t.length === 1 && x.split(/\s+/).includes(t[0])) || (x.split(/\s+/).length === 1 && t.includes(x))); };
       s.bible.cast = j.cast.filter(c => { if (!c?.name || MINOR_RE.test(`${c.role}`) || c.name.toLowerCase() === me || /protagonist|the player/i.test(c.role || '') || dup(c.name)) return false; seen.push(c.name.toLowerCase()); return true; }).slice(0, 10);
       save(s);
     }
-    const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-25 danbooru tags for the permanent look (hair, eyes, body, outfit), no pose","personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
+    const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-22 concrete danbooru tags, comma separated: ONE hair color + style, eye color, body, outfit pieces, accessories. No abstract ideas, no pose, no prefixes","personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
       `"want":"","fear":"","secret":"","arc":"how they change across the 3 acts","relation":"to the protagonist at the start","first_line":"what they say when first met","voice":"voice for TTS in 6-10 words","faction":"",${KIT}}`;
     const els = s.bible.elements.map(e => e.name).join(', ');
     for (const [ci, c] of s.bible.cast.entries()) {
@@ -206,11 +206,12 @@ module.exports = function storyRoom(ctx) {
       const others = s.bible.cast.filter(x => x !== c && x.personality).map(x => `${x.name}: ${String(x.personality).slice(0, 60)}`).join(' | ');
       const { obj, score } = await loop(s, `Character ${ci + 1} of ${s.bible.cast.length}`,
         () => askJSON(WRITER, `${ctxt}\n\nOTHER CHARACTERS (stay distinct from them): ${others || '-'}\nElements: ${els}\n\nWrite the full profile of ${c.name}, ${c.role} (${c.importance}). Return ${shape}`, 1200, 0.9, j => j.name && j.personality && j.kit),
-        (o) => askJSON(CRITIC, `${ctxt}\n\nOTHER CHARACTERS: ${others || '-'}\n\nPROFILE:\n${JSON.stringify(o)}\n\nCheck: memorable and distinct voice, fits the outline and world, flaw is real, secret matters to the plot, kit matches who they are, adult. ${RUBRIC(['distinct', 'depth', 'plot_fit', 'kit_fit'])}`, 600, 0.3, j => j.scores),
+        (o) => askJSON(CRITIC, `${ctxt}\n\nOTHER CHARACTERS: ${others || '-'}\n\nPROFILE:\n${JSON.stringify(o)}\n\nCheck: memorable and distinct voice, fits the outline and world, flaw is real, secret matters to the plot, kit matches who they are, adult, gender matches the role and look, image_tags are concrete visual tags with no contradictions (one hair color, one outfit). ${RUBRIC(['distinct', 'depth', 'plot_fit', 'kit_fit'])}`, 600, 0.3, j => j.scores),
         (o, iss) => askJSON(WRITER, `${ctxt}\n\nPROFILE:\n${JSON.stringify(o)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the profile fixing the notes. Same JSON shape ${shape}`, 1200, 0.85, j => j.name && j.personality && j.kit),
         (o) => [...(MINOR_RE.test(`${o.role} ${o.appearance} ${o.image_tags}`) || (+o.age && +o.age < 18) ? [{ where: 'age', problem: 'must be an adult', fix: 'make them 18+' }] : []),
           ...(BAD_NAMES.test(o.name || '') ? [{ where: 'name', problem: 'overused AI name', fix: 'rename' }] : [])]);
       Object.assign(c, obj, { name: c.name, importance: c.importance, episodes: c.episodes, age: Math.max(18, +obj.age || 25), approved: true, score });
+      c.image_tags = cleanTags(c.image_tags, c.gender);
       save(s);
     }
   }
@@ -220,7 +221,7 @@ module.exports = function storyRoom(ctx) {
     const j = await askJSON(WRITER, `${ctxt}\n\nWorld creatures:\n${lore || '-'}\nElements: ${s.bible.elements.map(e => e.name).join(', ')}\n\n` +
       `Design the enemies of this season: 4-6 regular enemy types (soldiers, beasts, monsters) and one boss per act (the last is the antagonist or their champion). ` +
       `Return {"foes":[{"name":"","type":"regular|boss","act":1,"episode":0,"look":"one sentence","image_tags":"10-20 danbooru tags","tactic":"how it fights",${KIT}}]}`, 1800, 0.85, j => Array.isArray(j.foes) && j.foes.length >= 2);
-    s.bible.foes = j.foes.filter(f => f?.name);
+    s.bible.foes = j.foes.filter(f => f?.name).map(f => ({ ...f, image_tags: cleanTags(f.image_tags || f.look, '') }));
     note(s, `Enemies designed: ${s.bible.foes.length}`);
   }
   async function stEpisodes(s, w) {
@@ -265,6 +266,19 @@ module.exports = function storyRoom(ctx) {
       if (fixed) s.bible.episodes[n - 1] = { ...e, ...fixed, n: +n, approved: true };
       save(s);
     }
+  }
+
+  // ---------------- clean image tags (AI writers produce junk prefixes, arrays, contradictions, abstract ideas) ----------------
+  const ABSTRACT = /\b(power|purity|aura of|energy|destiny|fate|soul|spirit_?ual|ambition|ambitious|experienced|mature|mysterious|corporate|admin|look|style|vibe|feel|presence|wisdom|sacred|ritual|ancient|symbol|contract|equipment|papers?|building|signs?|circle)\b/i;
+  const HAIR = /\b(black|white|silver|blonde|blond|red|pink|blue|green|purple|brown|grey|gray|orange)[ _]hair\b/i;
+  function cleanTags(t, gender) {
+    let a = (Array.isArray(t) ? t : String(t || '').replace(/[\[\]{}"]/g, '').split(/[,\n]+|\s{2,}/)).map(x => String(x).trim()).filter(Boolean);
+    if (a.length === 1 && a[0].includes(' ')) a = a[0].split(/\s+/);            // space separated tag soup
+    a = a.map(x => x.replace(/^[A-Z]{1,2}_/, '').replace(/_/g, ' ').replace(/[()]/g, '').replace(/:\d(\.\d+)?/g, '').trim().toLowerCase()).filter(x => x && x.length < 40 && !ABSTRACT.test(x));
+    const out = [], seen = new Set(); let hair = null;
+    for (const x of a) { if (seen.has(x)) continue; const h = x.match(HAIR); if (h) { if (hair && hair !== h[1]) continue; hair = h[1]; } seen.add(x); out.push(x); }
+    const g = String(gender || '').toLowerCase(), lead = /^f|wom|girl/.test(g) ? '1girl' : /^m|man|boy/.test(g) ? '1boy' : '';
+    return [lead, ...out.filter(x => !/^\d(girl|boy)s?$/.test(x))].filter(Boolean).slice(0, 22).join(', ');
   }
 
   // ---------------- art direction: the rules every picture follows ----------------
@@ -342,6 +356,8 @@ module.exports = function storyRoom(ctx) {
     return q;
   }
   async function stAssets(s, w) {
+    for (const c of s.bible.cast || []) c.image_tags = cleanTags(c.image_tags, c.gender);
+    for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
     save(s);
     const castBy = (n) => s.bible.cast.find(c => c.name === n), region = (l) => (w?.regions || []).find(r => r.name.toLowerCase() === String(l).toLowerCase() || String(l).toLowerCase().includes(r.name.toLowerCase()));

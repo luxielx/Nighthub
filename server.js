@@ -33,7 +33,7 @@ const DEFAULT_CFG = {
   kobold: {
     autoStart: true,
     exe: 'E:\\OII\\koboldcpp\\koboldcpp.exe',
-    model: 'E:\\OII\\models\\MN-12B-Mag-Mell-R1-Q4_K_M.gguf',
+    model: 'E:\\OII\\models\\TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf',
     port: 5001,
     args: ['--usevulkan', '--gpulayers', '999', '--contextsize', '16384', '--flashattention', '--quantkv', '1', '--skiplauncher', '--quiet'],
   },
@@ -165,11 +165,8 @@ async function installAddon(a) {
 
 // chat "brains": the user can switch between a fast and a smart model
 const CHAT_MODELS = [
-  { id: 'fast', name: 'Fast', model: 'Mag-Mell 12B', desc: 'The original model (Mag-Mell 12B). Quick, but more of a yes-girl than Rocinante-X.', file: 'MN-12B-Mag-Mell-R1-Q4_K_M.gguf', builtin: true, vram: 9.5, ctx: 16384 },
-  { id: 'rocx', name: 'Rocinante-X', model: 'Rocinante-X 12B v1', desc: 'Recommended. Won the NIGHTDECK test: firmer personalities, resists "I win" moves, cleanest game/feelings tracking. Same speed as Fast.', gb: 7.48, vram: 9.5, ctx: 16384,
+  { id: 'rocx', name: 'Rocinante-X', model: 'Rocinante-X 12B v1', desc: 'Recommended. Firm personalities, resists "I win" moves, clean game/feelings tracking. ~60 tokens/s.', gb: 7.48, vram: 9.5, ctx: 16384, builtin: true,
     file: 'TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf', url: 'https://huggingface.co/bartowski/TheDrummer_Rocinante-X-12B-v1-GGUF/resolve/main/TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf' },
-  { id: 'gemmar1', name: 'Gemma-R1', model: 'Gemma 3 R1 12B', desc: 'Gemma 3 tune with "less positivity": sharper, less agreeable characters.', gb: 7.3, vram: 9.8, ctx: 16384, noQuantKV: true,
-    file: 'TheDrummer_Gemma-3-R1-12B-v1-Q4_K_M.gguf', url: 'https://huggingface.co/bartowski/TheDrummer_Gemma-3-R1-12B-v1-GGUF/resolve/main/TheDrummer_Gemma-3-R1-12B-v1-Q4_K_M.gguf' },
   { id: 'smart', name: 'Smart', model: 'Cydonia 24B v4.3', desc: 'Twice the size: sharper personalities and better at saying no. On a 16 GB card it is slow (about 30-50 s per reply) and pauses for every picture/video. Close games and heavy apps for best speed.',
     file: 'TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf', gb: 11.5, vram: 12.6, ctx: 8192, noQuantKV: true,
     url: 'https://huggingface.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF/resolve/main/TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf' },
@@ -403,10 +400,7 @@ const publicJob = (j) => j && ({ id: j.id, kind: j.kind, state: j.state, phase: 
 
 // ---------------- voices: engines ----------------
 const ENGINES = {
-  qwen17: { label: 'Qwen3-TTS 1.7B · your designed voices · best quality, slowest', model: 'Qwen3-TTS-12Hz-1.7B-Base-q8_0.gguf', tokenizer: true, clone: true, vramGB: 3 },
   qwen06: { label: 'Qwen3-TTS 0.6B · your designed voices (Asian + Western)', model: 'qwen3-tts-0.6b-q8_0.gguf', tokenizer: true, clone: true, vramGB: 1.8 },
-  qwengpu: { label: 'Qwen3-TTS 1.7B on GPU · your designed voices · fastest quality', py: true, hf: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base', clone: true, vramGB: 5 },
-  qwengpu06: { label: 'Qwen3-TTS 0.6B on GPU · your designed voices · lighter', py: true, hf: 'Qwen/Qwen3-TTS-12Hz-0.6B-Base', clone: true, vramGB: 3 },
   kokoro: { label: 'Kokoro · instant · Western voices only', model: 'Kokoro_no_espeak_Q4.gguf', tokenizer: false, clone: false, vramGB: 0.5 },
 };
 const engine = () => ENGINES[CFG.tts.engine] || ENGINES.qwen06;
@@ -886,6 +880,17 @@ async function proxy(r, res, n, prefix) {
   r.pipe(up);
 }
 
+// one-time cleanup (v20): rarely used models/files are MOVED (not deleted) to E:\OII\_to_delete. Empty that folder yourself when happy.
+setTimeout(() => {
+  const flag = path.join(ROOT, 'data', '.cleanup20'); if (fs.existsSync(flag)) return;
+  const up = path.resolve(ROOT, '..'), md = chatModelDir(), dest = path.join(up, '_to_delete');
+  const items = [path.join(up, 'old-scripts'), path.join(up, 'cards'), path.join(md, 'tts', 'Qwen3-TTS-12Hz-1.7B-Base-q8_0.gguf'), path.join(md, 'hf', 'Qwen3-TTS-12Hz-1.7B-Base'), path.join(ROOT, 'tts-gpu'),
+    ...(CFG.chatModel === 'fast' ? [] : [path.join(md, 'MN-12B-Mag-Mell-R1-Q4_K_M.gguf')])];
+  for (const it of items) { try { if (!fs.existsSync(it)) continue; fs.mkdirSync(dest, { recursive: true }); fs.renameSync(it, path.join(dest, path.basename(it))); log(`Cleanup: moved ${it} to _to_delete`); } catch (e) { log(`Cleanup: ${it}: ${e.message}`); } }
+  if (CFG.tts.engine && !['kokoro', 'qwen06'].includes(CFG.tts.engine)) saveCfgPatch({ tts: { engine: 'kokoro' } });
+  if (CFG.chatModel === 'fast') saveCfgPatch({ chatModel: 'rocx' });
+  fs.writeFileSync(flag, new Date().toISOString());
+}, 3000);
 // writers' room for stories (background job)
 let STORY = null;
 let ECON = null;

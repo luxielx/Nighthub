@@ -594,3 +594,10 @@ button.danger{color:#ff7a8a;border-color:rgba(255,90,110,.4)}
 .ucard.flip{animation:flipin .5s cubic-bezier(.2,1.3,.4,1) both}
 @keyframes flipin{from{transform:rotateY(90deg) scale(.7);opacity:0}to{transform:none;opacity:1}}
 .wskip{position:absolute;bottom:18px;color:rgba(255,255,255,.4)}
+.chgrp{font-size:11px;letter-spacing:.12em;color:#ff8ac8;font-weight:800;margin:12px 6px 4px;text-transform:uppercase}.dgrp{writing-mode:vertical-rl;transform:rotate(180deg);font-size:11px;letter-spacing:.12em;color:#ff8ac8;font-weight:800;align-self:center;padding:0 2px;white-space:nowrap;max-height:180px;overflow:hidden;text-overflow:ellipsis}
+.winv{font-weight:600;color:#cbb8ff;font-size:12px;margin-left:6px}
+.ulv{color:#fff;font-weight:800;margin-left:4px;letter-spacing:0}
+.ustats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin:6px 0;font-size:13px}.ustats b{color:#fff}
+.uskills{display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04)}.uskills p{margin:2px 0 0}
+.ulvup{margin:8px 0;padding:10px;border-radius:12px;background:rgba(120,190,255,.06);border:1px solid rgba(120,190,255,.2);display:flex;flex-direction:column;gap:8px}
+#sheet{z-index:8500}

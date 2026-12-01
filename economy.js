@@ -18,10 +18,25 @@ module.exports = function economy(ctx) {
   const persist = () => fs.writeFileSync(F, JSON.stringify(DB));
   function W(scope) {
     if (!/^(story|world):[\w-]+$/.test(scope)) throw new Error('bad wallet');
-    if (!DB.wallets[scope]) { DB.wallets[scope] = { jade: START, pity: { since: 0, lost: false }, roster: {}, team: [], log: [{ t: Date.now(), d: START, why: 'Welcome gift' }], earned: {}, daily: '', nextSSR: false }; persist(); }
-    const w = DB.wallets[scope]; const ks = Object.keys(w.earned); if (ks.length > 3000) for (const k of ks.slice(0, 1000)) delete w.earned[k]; w.log = w.log.slice(-120);
+    if (!DB.wallets[scope]) { DB.wallets[scope] = { inv: { credits: 20000, books: 10, passes: 0 }, jade: START, pity: { since: 0, lost: false }, roster: {}, team: [], log: [{ t: Date.now(), d: START, why: 'Welcome gift' }], earned: {}, daily: '', nextSSR: false }; persist(); }
+    const w = DB.wallets[scope]; w.inv ||= { credits: 20000, books: 10, passes: 0 }; const ks = Object.keys(w.earned); if (ks.length > 3000) for (const k of ks.slice(0, 1000)) delete w.earned[k]; w.log = w.log.slice(-120);
     return w;
   }
+
+  // ----- game rules: simple stats, upgrade = level up -----
+  const MAXLV = 80, RBASE = { SSR: { hp: 1100, atk: 620, def: 460 }, SR: { hp: 900, atk: 500, def: 380 }, R: { hp: 760, atk: 420, def: 320 } };
+  const CLASS_MOD = { striker: { atk: 1.15, def: 0.9 }, guardian: { hp: 1.2, def: 1.25, atk: 0.85 }, support: { hp: 1.05, atk: 0.85 }, mage: { atk: 1.2, hp: 0.9, def: 0.85 }, sniper: { atk: 1.25, hp: 0.85, def: 0.8 } };
+  const lvCost = (lv) => ({ books: 1 + Math.floor(lv / 10), credits: 500 + lv * 150 });
+  function unitStats(u, kit) {
+    const b = RBASE[u.rarity] || RBASE.R, k = kit || {}, cm = CLASS_MOD[String(k.class || '').toLowerCase()] || {}, lv = u.lvl || 1;
+    const grow = 1 + 0.09 * (lv - 1), eid = 1 + 0.06 * (u.eidolon || 0), knob = (x) => 0.85 + 0.03 * Math.max(1, Math.min(10, +x || 5));
+    const hp = Math.round(b.hp * grow * eid * (cm.hp || 1) * knob(k.hp)), atk = Math.round(b.atk * grow * eid * (cm.atk || 1) * knob(k.atk)), def = Math.round(b.def * grow * eid * (cm.def || 1) * knob(k.def));
+    const spd = Math.round(95 + (+k.spd || 5) * 2 + (u.rarity === 'SSR' ? 4 : u.rarity === 'SR' ? 2 : 0));
+    return { hp, atk, def, spd, power: Math.round(hp / 4 + atk * 1.4 + def + spd * 3) };
+  }
+  // item rewards that come with jade (each reward kind gives the rest of the economy too)
+  const LOOT = { beat: { credits: 600 }, choice: { credits: 800, books: 1 }, episode: { credits: 6000, books: 6, passes: 1 }, finale: { credits: 20000, books: 20, passes: 5 }, quest: { credits: 2500, books: 2 },
+    level: { books: 2 }, meet: { credits: 300 }, region: { credits: 1500, books: 1 }, win: { credits: 1200, books: 1 }, boss: { credits: 8000, books: 5, passes: 1 } };
 
   // ----- who can be pulled in this wallet's banner -----
   // the gacha only offers women: story cast has a gender; world people are judged from what we know about them
@@ -61,13 +76,13 @@ module.exports = function economy(ctx) {
   }
   function pull(scope, n) {
     const w = W(scope), b = banner(scope); if (!b.units.length) throw new Error('Nobody to summon here yet');
-    const cost = COST * n; if (w.jade < cost) throw new Error(`Not enough Stellar Jade (${w.jade} / ${cost})`);
-    w.jade -= cost; const res = [];
+    const usePass = Math.min(w.inv.passes || 0, n), cost = COST * (n - usePass); if (w.jade < cost) throw new Error(`Not enough Stellar Jade (${w.jade} / ${cost})`);
+    w.jade -= cost; w.inv.passes -= usePass; const res = [];
     for (let i = 0; i < n; i++) {
       const u = rollOne(b, w, n === 10 && i === n - 1 && !res.some(x => x.rarity !== 'R')); if (!u) continue;
       const own = w.roster[u.id], isNew = !own;
       if (own) { if ((own.eidolon || 0) < 6) own.eidolon = (own.eidolon || 0) + 1; else { const back = { SSR: 480, SR: 120, R: 30 }[u.rarity]; w.jade += back; } }
-      else w.roster[u.id] = { id: u.id, name: u.name, file: u.file, rarity: u.rarity, eidolon: 0, got: Date.now() };
+      else w.roster[u.id] = { id: u.id, name: u.name, file: u.file, rarity: u.rarity, eidolon: 0, lvl: 1, got: Date.now() };
       res.push({ ...u, isNew, eidolon: w.roster[u.id].eidolon });
     }
     w.log.push({ t: Date.now(), d: -cost, why: `${n}× warp` });
@@ -79,8 +94,9 @@ module.exports = function economy(ctx) {
     const w = W(scope); key = String(key || '').slice(0, 160);
     if (key && w.earned[key]) return { jade: w.jade, dup: true };
     const d = Math.max(1, Math.min(CAP[kind] || CAP.misc, Math.round(+amount || 0)));
-    w.jade += d; if (key) w.earned[key] = 1; w.log.push({ t: Date.now(), d, why: String(reason || kind || 'reward').slice(0, 80) }); persist();
-    return { jade: w.jade, got: d };
+    w.jade += d; if (key) w.earned[key] = 1; w.log.push({ t: Date.now(), d, why: String(reason || kind || 'reward').slice(0, 80) });
+    const items = LOOT[kind] || {}; for (const [k, v] of Object.entries(items)) w.inv[k] = (w.inv[k] || 0) + v; persist();
+    return { jade: w.jade, got: d, items };
   }
   function view(scope) {
     const w = W(scope), b = banner(scope), all = new Map(b.units.map(u => [u.id, u]));
@@ -88,7 +104,8 @@ module.exports = function economy(ctx) {
     return { scope, name: b.name, cover: b.cover, jade: w.jade, cost: COST, rates: { ...RATES, soft: SOFT, hard: HARD }, pity: w.pity.since, daily: w.daily !== today, team: w.team, elements: b.elements || [],
       featured: b.units.filter(u => b.featured.includes(u.id)).map(u => ({ id: u.id, name: u.name, portrait: u.portrait, role: u.role, element: u.element })),
       pool: b.units.map(u => ({ id: u.id, name: u.name, rarity: u.rarity, portrait: w.roster[u.id] ? u.portrait : null, owned: !!w.roster[u.id] })),
-      roster: Object.values(w.roster).map(r => ({ ...(all.get(r.id) || {}), ...r, file: all.get(r.id)?.file || r.file, portrait: all.get(r.id)?.portrait || cardAvatar(r.file) })),
+      inv: w.inv, maxLv: MAXLV,
+      roster: Object.values(w.roster).map(r => { const u = all.get(r.id) || {}, lvl = r.lvl || 1; return { ...u, ...r, lvl, file: u.file || r.file, portrait: u.portrait || cardAvatar(r.file), stats: unitStats({ ...r, lvl }, u.kit), next: lvl < MAXLV ? lvCost(lvl) : null }; }),
       log: w.log.slice(-25).reverse() };
   }
   // every unlocked card, for the client's character list
@@ -103,18 +120,26 @@ module.exports = function economy(ctx) {
       if (p === '/api/jade/earn' && r.method === 'POST') { const b = await body(); json(res, 200, earn(scopeOf(b), b)); return true; }
       if (p === '/api/jade/daily' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)), today = new Date().toISOString().slice(0, 10);
         if (w.daily === today) { json(res, 200, { jade: w.jade, dup: true }); return true; }
-        w.daily = today; w.jade += DAILY; w.log.push({ t: Date.now(), d: DAILY, why: 'Daily login' }); persist(); json(res, 200, { jade: w.jade, got: DAILY }); return true; }
+        w.daily = today; w.jade += DAILY; w.inv.books += 3; w.inv.credits += 8000; w.log.push({ t: Date.now(), d: DAILY, why: 'Daily login' }); persist(); json(res, 200, { jade: w.jade, got: DAILY }); return true; }
       if (p === '/api/jade/warp' && r.method === 'POST') { const b = await body(); json(res, 200, pull(scopeOf(b), +b.n === 10 ? 10 : 1)); return true; }
+      if (p === '/api/jade/levelup' && r.method === 'POST') {   // times: 1, 10 or 'max' (as many as you can afford)
+        const b = await body(), w = W(scopeOf(b)), u = w.roster[b.id]; if (!u) throw new Error('Not in your roster');
+        const want = b.times === 'max' ? MAXLV : Math.max(1, Math.min(MAXLV, +b.times || 1)); let n = 0; u.lvl ||= 1;
+        while (n < want && u.lvl < MAXLV) { const c = lvCost(u.lvl); if (w.inv.books < c.books || w.inv.credits < c.credits) break; w.inv.books -= c.books; w.inv.credits -= c.credits; u.lvl++; n++; }
+        if (!n) throw new Error(u.lvl >= MAXLV ? 'Already at max level' : 'Not enough EXP Books or Credits'); persist();
+        json(res, 200, { lvl: u.lvl, up: n, inv: w.inv }); return true; }
       if (p === '/api/jade/team' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)); w.team = (b.ids || []).filter(id => w.roster[id]).slice(0, 4); persist(); json(res, 200, { team: w.team }); return true; }
       if (p === '/api/jade/link' && r.method === 'POST') {   // a world person got a real card after being pulled
         const b = await body(), w = W(scopeOf(b)), u = w.roster[b.id]; if (u) { u.file = safe(b.file); persist(); } json(res, 200, { ok: !!u }); return true; }
       if (p === '/api/jade/cheat' && r.method === 'POST') {
         const b = await body(), w = W(scopeOf(b)), bn = banner(scopeOf(b)), did = [];
         if (+b.jade) { w.jade += Math.round(+b.jade); w.log.push({ t: Date.now(), d: Math.round(+b.jade), why: '🛠 cheat' }); did.push(`${b.jade} jade`); }
-        if (b.unlock) for (const u of bn.units.filter(u => b.unlock === 'all' || u.id === b.unlock)) if (!w.roster[u.id]) { w.roster[u.id] = { id: u.id, name: u.name, file: u.file, rarity: u.rarity, eidolon: 0, got: Date.now() }; did.push('unlocked ' + u.name); }
+        if (b.unlock) for (const u of bn.units.filter(u => b.unlock === 'all' || u.id === b.unlock)) if (!w.roster[u.id]) { w.roster[u.id] = { id: u.id, name: u.name, file: u.file, rarity: u.rarity, eidolon: 0, lvl: 1, got: Date.now() }; did.push('unlocked ' + u.name); }
         if (b.nextSSR) { w.nextSSR = true; did.push('next warp is SSR'); }
         if (b.resetPity) { w.pity = { since: 0, lost: false }; did.push('pity reset'); }
         if (b.maxEidolon) for (const r of Object.values(w.roster)) r.eidolon = 6;
+        for (const k of ['credits', 'books', 'passes']) if (+b[k]) { w.inv[k] = (w.inv[k] || 0) + Math.round(+b[k]); did.push(`${b[k]} ${k}`); }
+        if (b.maxLevel) for (const r of Object.values(w.roster)) r.lvl = MAXLV;
         persist(); log(`🛠 Cheat on ${bn.name}: ${did.join(', ') || 'nothing'}`); json(res, 200, { ok: true, did, jade: w.jade }); return true; }
       // what happened in a story playthrough, so pulled characters remember it in 1:1 chats
       if (p.startsWith('/api/storymem/')) {

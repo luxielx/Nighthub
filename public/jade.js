@@ -16,9 +16,11 @@ async function earnJade(kind, amount, key, reason) {
   const scope = jadeScope(); if (!scope) return;
   try {
     const r = await jApi('/earn', { scope, kind, amount, key: `${cur.file}|${key}`, reason });
-    if (r.got) { JADE.cache[scope] = r.jade; jadeToast(r.got, reason); renderJadeChip(); }
+    if (r.got) { JADE.cache[scope] = r.jade; jadeToast(r.got, reason + itemText(r.items)); renderJadeChip(); }
   } catch (e) {}
 }
+const ITEMS = { credits: ['🪙', 'Credits'], books: ['📘', 'EXP Books'], passes: ['🎫', 'Star Rail Passes'] };
+const itemText = (it) => it && Object.keys(it).length ? ' · ' + Object.entries(it).map(([k, v]) => `${ITEMS[k]?.[0] || ''}+${fmtJ(v)}`).join(' ') : '';
 function jadeToast(n, why) {
   const el = document.createElement('div'); el.className = 'jtoast'; el.innerHTML = `<b>💠 +${fmtJ(n)}</b><span>${esc(why || '')}</span>`;
   document.body.appendChild(el); setTimeout(() => el.classList.add('out'), 2200); setTimeout(() => el.remove(), 2700);
@@ -59,7 +61,7 @@ function unitCard(u, big = false) {
   const r = RAR[u.rarity] || RAR.R;
   return `<div class="ucard ${r.cls} ${big ? 'big' : ''} ${u.owned === false ? 'locked' : ''}" ${u.id ? `data-unit="${esc(u.id)}"` : ''}>
     ${u.portrait ? `<img src="${u.portrait}">` : `<div class="usil">?</div>`}
-    <div class="uinfo"><i>${'★'.repeat(r.stars)}</i><b>${esc(u.owned === false ? '???' : u.name)}</b>${u.eidolon ? `<small>E${u.eidolon}</small>` : ''}</div></div>`;
+    <div class="uinfo"><i>${'★'.repeat(r.stars)}${u.lvl ? ` <span class="ulv">Lv${u.lvl}</span>` : ''}</i><b>${esc(u.owned === false ? '???' : u.name)}</b>${u.eidolon ? `<small>E${u.eidolon}</small>` : ''}</div></div>`;
 }
 function renderWarp() {
   const { v, tab } = WARP; let el = $('#warpScr');
@@ -71,16 +73,17 @@ function renderWarp() {
         <div class="wfeat">${v.featured.slice(0, 4).map(f => unitCard({ ...f, rarity: 'SSR' }, true)).join('')}</div>
         <p class="hint">SSR ${(v.rates.SSR * 100).toFixed(0)}% · SR ${(v.rates.SR * 100).toFixed(0)}% · 10× warps always include an SR or better · SSR guaranteed within <b>${toHard}</b> warps</p></div>
       <div class="row wrap end wbtns">${v.daily ? '<button class="ghost" id="wDaily">🎁 Daily 300</button>' : ''}
-        <button class="wbtn" data-warp="1">Warp ×1<span>💠 ${v.cost}</span></button><button class="wbtn ten" data-warp="10">Warp ×10<span>💠 ${v.cost * 10}</span></button></div>
+        <button class="wbtn" data-warp="1">Warp ×1<span>${v.inv?.passes ? '🎫 1' : '💠 ' + v.cost}</span></button><button class="wbtn ten" data-warp="10">Warp ×10<span>${v.inv?.passes ? `🎫 ${Math.min(10, v.inv.passes)} + 💠 ${v.cost * (10 - Math.min(10, v.inv.passes))}` : '💠 ' + v.cost * 10}</span></button></div>
       <h3 class="wh">Who can be found here</h3><div class="ugrid">${v.pool.map(u => unitCard(u)).join('')}</div>`
-    : tab === 'roster' ? `<div class="ugrid">${v.roster.map(u => unitCard({ ...u, owned: true })).join('') || '<p class="hint">Nobody yet. Warp to recruit characters.</p>'}</div><p class="hint">Tap a character to chat 1:1 or change your team. They remember what happened in your story.</p>`
+    : tab === 'roster' ? `<div class="ugrid">${[...v.roster].sort((a, b) => (b.stats?.power || 0) - (a.stats?.power || 0)).map(u => unitCard({ ...u, owned: true })).join('') || '<p class="hint">Nobody yet. Warp to recruit characters.</p>'}</div><p class="hint">Tap a character to chat 1:1 or change your team. They remember what happened in your story.</p>`
     : tab === 'team' ? `<div class="teamrow">${[0, 1, 2, 3].map(i => { const id = v.team[i], u = v.roster.find(x => x.id === id); return u ? unitCard({ ...u, owned: true }) : `<div class="ucard empty" data-slot="${i}"><div class="usil">＋</div></div>`; }).join('')}</div>
-      <p class="hint">Your team of 4 fights with you and can join your adventures as companions. Tap a member to swap them out.</p>`
+      <p class="hint">Team power: <b>${fmtJ(v.team.map(id => v.roster.find(x => x.id === id)?.stats?.power || 0).reduce((a, b) => a + b, 0))}</b> · Your team of 4 fights with you and can join your adventures as companions. Tap a member to level up or swap.</p>`
     : `<div class="panel"><h2>// 🛠 CHEATS <small>it's your game</small></h2>
         <div class="row"><input id="chJade" type="number" value="16000" style="flex:1"><button class="primary" id="chAdd">💠 Add jade</button></div>
-        <div class="row wrap" style="margin-top:8px"><button class="ghost" data-cheat="nextSSR">✨ Next warp is SSR</button><button class="ghost" data-cheat="unlock">🔓 Unlock everyone</button><button class="ghost" data-cheat="resetPity">↺ Reset pity</button><button class="ghost" data-cheat="maxEidolon">⭐ Max eidolons</button></div></div>`;
+        <div class="row wrap" style="margin-top:8px"><button class="ghost" data-cheat="nextSSR">✨ Next warp is SSR</button><button class="ghost" data-cheat="unlock">🔓 Unlock everyone</button><button class="ghost" data-cheat="resetPity">↺ Reset pity</button><button class="ghost" data-cheat="maxEidolon">⭐ Max eidolons</button><button class="ghost" data-cheat="maxLevel">⬆ Everyone Lv80</button></div>
+        <div class="row wrap" style="margin-top:8px"><button class="ghost" data-give="credits:1000000">🪙 +1M credits</button><button class="ghost" data-give="books:200">📘 +200 books</button><button class="ghost" data-give="passes:10">🎫 +10 passes</button></div></div>`;
   el.innerHTML = `<div class="wtop"><div class="wtabs">${[['warp', '✦ Warp'], ['roster', `Roster ${v.roster.length}`], ['team', 'Team'], ['cheat', '🛠']].map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" data-wtab="${k}">${n}</button>`).join('')}</div>
-      <div class="wjade">💠 ${fmtJ(v.jade)}</div><button class="wx" id="wClose">✕</button></div><div class="wbody">${body}</div>`;
+      <div class="wjade">💠 ${fmtJ(v.jade)} <span class="winv">🪙 ${fmtJ(v.inv?.credits)} · 📘 ${fmtJ(v.inv?.books)} · 🎫 ${fmtJ(v.inv?.passes)}</span></div><button class="wx" id="wClose">✕</button></div><div class="wbody">${body}</div>`;
   $('#wClose').onclick = closeWarp;
   el.querySelectorAll('[data-wtab]').forEach(b => b.onclick = () => { WARP.tab = b.dataset.wtab; renderWarp(); });
   el.querySelectorAll('[data-warp]').forEach(b => b.onclick = () => doWarp(+b.dataset.warp));
@@ -89,6 +92,7 @@ function renderWarp() {
   el.querySelectorAll('[data-slot]').forEach(c => c.onclick = () => { WARP.tab = 'roster'; renderWarp(); toast('Tap a character → Add to team'); });
   const add = $('#chAdd'); if (add) add.onclick = () => cheat({ jade: +$('#chJade').value });
   el.querySelectorAll('[data-cheat]').forEach(b => b.onclick = () => cheat({ [b.dataset.cheat]: b.dataset.cheat === 'unlock' ? 'all' : true }));
+  el.querySelectorAll('[data-give]').forEach(b => b.onclick = () => { const [k, n] = b.dataset.give.split(':'); cheat({ [k]: +n }); });
 }
 async function cheat(b) {
   const r = await jApi('/cheat', { scope: WARP.scope, ...b }); if (r.error) return toast('⚠️ ' + r.error);
@@ -97,18 +101,28 @@ async function cheat(b) {
 }
 function unitMenu(id) {
   const u = WARP.v.roster.find(x => x.id === id); if (!u) return;
-  const inTeam = WARP.v.team.includes(id);
-  sheet(`<div class="row" style="gap:12px;align-items:center">${unitCard({ ...u, owned: true })}<div><h3 style="margin:0">${esc(u.name)}</h3><p class="hint">${esc(u.role || '')}${u.element ? ' · ' + esc(u.element) : ''} · ${u.rarity}${u.eidolon ? ' · Eidolon ' + u.eidolon : ''}</p></div></div>
-    <div class="pwrlist">${u.file ? `<button class="pwr" id="umChat"><b>💬 Chat with ${esc(u.name)}</b><small>A private chat. They remember what happened in your story.</small></button>` : `<button class="pwr" id="umMake"><b>✍ Write ${esc(u.name)}'s card</b><small>Creates their full character card and portrait.</small></button>`}
+  const inTeam = WARP.v.team.includes(id), st = u.stats || {}, k = u.kit || {}, inv = WARP.v.inv || {};
+  const els = WARP.v.elements || [], el = els.find(e => e.name === k.element);
+  sheet(`<div class="row" style="gap:12px;align-items:flex-start"><div style="width:110px;flex:none">${unitCard({ ...u, owned: true })}</div><div style="flex:1;min-width:0"><h3 style="margin:0">${esc(u.name)} <small class="hint">Lv${u.lvl}/${WARP.v.maxLv}</small></h3>
+      <p class="hint">${esc(u.role || '')} · ${u.rarity}${u.eidolon ? ' · E' + u.eidolon : ''}${k.class ? ' · ' + esc(k.class) : ''}${k.element ? ' · ' + (el?.icon || '') + ' ' + esc(k.element) : ''}${k.row ? ' · ' + esc(k.row) + ' row' : ''}</p>
+      <div class="ustats"><span>❤ HP <b>${fmtJ(st.hp)}</b></span><span>⚔ ATK <b>${fmtJ(st.atk)}</b></span><span>🛡 DEF <b>${fmtJ(st.def)}</b></span><span>💨 SPD <b>${fmtJ(st.spd)}</b></span><span>✦ Power <b>${fmtJ(st.power)}</b></span></div></div></div>
+    ${(k.skills || []).length ? `<div class="uskills">${k.skills.map(x => `<div><b>${esc(x.name)}</b> <small>${esc(x.kind || '')}${x.cd ? ' · CD ' + x.cd : ''}</small><p class="hint">${esc(x.desc || '')}</p></div>`).join('')}${k.passive?.name ? `<div><b>✧ ${esc(k.passive.name)}</b> <small>passive</small><p class="hint">${esc(k.passive.desc || '')}</p></div>` : ''}</div>` : ''}
+    ${u.next ? `<div class="ulvup"><span class="hint">Next level: 📘 ${u.next.books} · 🪙 ${fmtJ(u.next.credits)} &nbsp;(you have 📘 ${fmtJ(inv.books)} · 🪙 ${fmtJ(inv.credits)})</span>
+      <div class="row wrap"><button class="primary sm" data-lv="1">⬆ Level up</button><button class="ghost sm" data-lv="10">+10</button><button class="ghost sm" data-lv="max">Max</button></div></div>` : '<p class="hint">⭐ Max level</p>'}
+    <div class="pwrlist">${u.file ? `<button class="pwr" id="umChat"><b>💬 Chat with ${esc(u.name)}</b><small>A private chat. She remembers what happened in your story.</small></button>` : `<button class="pwr" id="umMake"><b>✍ Write ${esc(u.name)}'s card</b><small>Creates her full character card and portrait.</small></button>`}
       <button class="pwr" id="umTeam"><b>${inTeam ? '➖ Remove from team' : '➕ Add to team'}</b></button></div>`);
+  document.querySelectorAll('[data-lv]').forEach(b => b.onclick = async () => {
+    const r = await jApi('/levelup', { scope: WARP.scope, id, times: b.dataset.lv === 'max' ? 'max' : +b.dataset.lv }); if (r.error) return toast('⚠️ ' + r.error);
+    if (typeof sfx === 'function') sfx('level'); toast(`⬆ ${u.name} is now Lv${r.lvl}`); const v = await jApi('?scope=' + encodeURIComponent(WARP.scope)); WARP.v = v; unitMenu(id); });
   const ch = $('#umChat'); if (ch) ch.onclick = async () => { closeSheet(); closeWarp(); await loadChars(); const c = chars.find(x => x.file === u.file); if (c) openChar(c); else toast('Card not found'); };
   const mk = $('#umMake'); if (mk) mk.onclick = async () => { mk.disabled = true; mk.querySelector('b').textContent = 'Writing and painting… (~1 min)'; await afterUnlock([u]); closeSheet(); openWarp(WARP.scope, 'roster'); };
   $('#umTeam').onclick = async () => { const ids = inTeam ? WARP.v.team.filter(x => x !== id) : [...WARP.v.team, id].slice(-4); await jApi('/team', { scope: WARP.scope, ids }); closeSheet(); openWarp(WARP.scope, WARP.tab); };
 }
+const _closeSheet0 = closeSheet; closeSheet = function () { _closeSheet0(); if (WARP && $('#warpScr')) jApi('?scope=' + encodeURIComponent(WARP.scope)).then(v => { if (WARP) { WARP.v = v; renderWarp(); } }).catch(() => {}); };
 
 // ---------- the warp itself ----------
 async function doWarp(n) {
-  const { scope, v } = WARP; if (v.jade < v.cost * n) return toast(`Not enough Stellar Jade (${fmtJ(v.jade)} / ${fmtJ(v.cost * n)})`);
+  const { scope, v } = WARP; if (v.jade < v.cost * (n - Math.min(n, v.inv?.passes || 0))) return toast(`Not enough Stellar Jade (${fmtJ(v.jade)} / ${fmtJ(v.cost * n)})`);
   const r = await jApi('/warp', { scope, n }); if (r.error) return toast('⚠️ ' + r.error);
   await warpAnimation(r.results);
   await afterUnlock(r.results.filter(x => x.isNew));
