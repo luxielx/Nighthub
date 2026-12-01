@@ -83,7 +83,8 @@ module.exports = function storyRoom(ctx) {
     let last;
     for (let i = 0; i < tries; i++) {
       try { const j = looseJSON(await llm(system, user, max, i ? Math.max(0.5, temp - 0.15 * i) : temp)); if (check(j)) return j; last = new Error('incomplete answer'); }
-      catch (e) { if (e.pause) throw e; last = e; if (/JSON/.test(e.message)) max = Math.min(4000, Math.round(max * 1.6)); }   // cut off: give the next try more room
+      catch (e) { if (e.pause) throw e; last = e; if (/JSON/.test(e.message)) max = Math.min(4000, Math.round(max * 1.6)); }
+      if (last?.message === 'incomplete answer') max = Math.min(4000, Math.round(max * 1.4));   // a cut-off answer can also parse but miss fields   // cut off: give the next try more room
     }
     throw last;
   }
@@ -224,9 +225,9 @@ module.exports = function storyRoom(ctx) {
         Object.assign(c, { light: true, approved: true, personality: c.personality || '', image_tags: '' }); note(s, `Character ${ci + 1} of ${s.bible.cast.length}: supporting man, kept light`); save(s); continue; }
       const others = s.bible.cast.filter(x => x !== c && x.personality).map(x => `${x.name}: ${String(x.personality).slice(0, 60)}`).join(' | ');
       const { obj, score } = await loop(s, `Character ${ci + 1} of ${s.bible.cast.length}`,
-        () => askJSON(WRITER, `${ctxt}\n\nOTHER CHARACTERS (stay distinct from them): ${others || '-'}\nElements: ${els}\n\nWrite the full profile of ${c.name}, ${c.role} (${c.importance}). Return ${shape}`, 1200, 0.9, j => j.name && j.personality && j.kit),
+        () => askJSON(WRITER, `${ctxt}\n\nOTHER CHARACTERS (stay distinct from them): ${others || '-'}\nElements: ${els}\n\nWrite the full profile of ${c.name}, ${c.role} (${c.importance}). Return ${shape}`, 1900, 0.9, j => j.name && j.personality && j.kit),
         (o) => askJSON(CRITIC, `${ctxt}\n\nOTHER CHARACTERS: ${others || '-'}\n\nPROFILE:\n${JSON.stringify(o)}\n\nCheck: memorable and distinct voice, fits the outline and world, flaw is real, secret matters to the plot, kit matches who they are, adult, gender matches the role and look, image_tags are concrete visual tags with no contradictions (one hair color, one outfit). ${RUBRIC(['distinct', 'depth', 'plot_fit', 'kit_fit'])}`, 600, 0.3, j => j.scores),
-        (o, iss) => askJSON(WRITER, `${ctxt}\n\nPROFILE:\n${JSON.stringify(o)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the profile fixing the notes. Same JSON shape ${shape}`, 1200, 0.85, j => j.name && j.personality && j.kit),
+        (o, iss) => askJSON(WRITER, `${ctxt}\n\nPROFILE:\n${JSON.stringify(o)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the profile fixing the notes. Same JSON shape ${shape}`, 1900, 0.85, j => j.name && j.personality && j.kit),
         (o) => [...(MINOR_RE.test(`${o.role} ${o.appearance} ${o.image_tags}`) || (+o.age && +o.age < 18) ? [{ where: 'age', problem: 'must be an adult', fix: 'make them 18+' }] : []),
           ...(BAD_NAMES.test(o.name || '') ? [{ where: 'name', problem: 'overused AI name', fix: 'rename' }] : [])]);
       Object.assign(c, obj, { name: c.name, importance: c.importance, episodes: c.episodes, age: Math.max(18, +obj.age || 25), approved: true, score });
