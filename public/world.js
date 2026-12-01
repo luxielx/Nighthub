@@ -120,7 +120,7 @@ async function aiWorld(premise, genre, onStep, keep = null) {
   const d = { lorebook: [...(d1.lorebook || []), ...(d2.lorebook || [])] };
   S5(5, 'People and the opening');
   const e = await strictJSON(sys, `${ctx}\nRegions: ${regs.map(r => r.name).join(', ')}\nFactions: ${facs.map(f => `${f.name} (leader ${f.leader || '?'})`).join(', ')}\n\n` +
-    `Return {"npcs":[{"name":"","role":"","look":"8-14 words","personality":"8-14 words incl. a flaw","want":"what they want","secret":"what they hide","faction":"a faction or none","home":"one of the regions"}],` +
+    `Return {"npcs":[{"name":"","gender":"female|male","role":"","look":"8-14 words","personality":"8-14 words incl. a flaw","want":"what they want","secret":"what they hide","faction":"a faction or none","home":"one of the regions"}],` +
     `"start":{"region":"one of the safe regions","hook":"two or three sentences: an urgent situation the player is dropped into, with a choice"}}\n` +
     `Give 6-7 memorable people: mixed genders, at least three women, varied ages (all adults), some faction leaders, some ordinary folk, at least one who will oppose the player and one who could become an ally.`, 1600, 0.95, j => Array.isArray(j.npcs) && j.npcs.length >= 3);
   const lb = (d.lorebook || []).filter(x => x?.title && x?.text).map(x => ({ title: String(x.title), kind: LORE_KINDS.includes(x.kind) ? x.kind : 'other',

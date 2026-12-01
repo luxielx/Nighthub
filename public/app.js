@@ -542,6 +542,14 @@ function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
     wf['23'] = { class_type: 'IPAdapterAdvanced', inputs: { model: ['4', 0], ipadapter: ['20', 0], image: ['22', 0], clip_vision: ['21', 0], weight: extra.faceWeight ?? 0.6, weight_type: 'linear', combine_embeds: 'concat', start_at: 0, end_at: extra.faceEnd ?? 1, embeds_scaling: 'V only' } };
     wf['3'].inputs.model = ['23', 0];
   }
+  if (!extra.noFix && typeof addonOk === 'function' && addonOk('facefix') && !/no humans|scenery/.test(pos)) {   // face detailer pass
+    wf['30'] = { class_type: 'NDFaceCrop', inputs: { image: ['8', 0], padding: 1.9, size: 1024 } };
+    wf['31'] = { class_type: 'VAEEncode', inputs: { pixels: ['30', 0], vae: ['4', 2] } };
+    wf['32'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: 20, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 0.38, model: wf['3'].inputs.model, positive: ['6', 0], negative: ['7', 0], latent_image: ['31', 0] } };
+    wf['33'] = { class_type: 'VAEDecode', inputs: { samples: ['32', 0], vae: ['4', 2] } };
+    wf['34'] = { class_type: 'NDFacePaste', inputs: { image: ['8', 0], face: ['33', 0], box: ['30', 1], feather: 0.14 } };
+    wf['9'].inputs.images = ['34', 0];
+  }
   return wf;
 }
 function styleOptions(sel) {

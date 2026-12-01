@@ -28,6 +28,7 @@ module.exports = function storyRoom(ctx) {
       if (!userBusy() && !imagesBusy) break;
       setLabel(cur, userBusy() ? 'Waiting: you are chatting' : 'Waiting: a picture is being made'); await sleep(5000);
     }
+    if (ctx.storyBrain) await ctx.storyBrain(true);   // the bigger writer model, if you picked one (only while you are not chatting)
     if (!(await ensure('kobold', 'story room'))) throw new Error('The chat AI could not start');
     const wait = lastEnd + (CFG.gpuSafe !== false ? 2500 : 600) - Date.now(); if (wait > 0) await sleep(wait);
     try {
@@ -296,6 +297,15 @@ module.exports = function storyRoom(ctx) {
       '3': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: st.steps || 28, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 1, model: ['4', 0], positive: ['6', 0], negative: ['7', 0], latent_image: ['5', 0] } },
       '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } }, '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/story', images: ['8', 0] } } };
     if (st.clipSkip > 1) wf['10'] = { class_type: 'CLIPSetLastLayer', inputs: { stop_at_clip_layer: -st.clipSkip, clip: ['4', 1] } };
+    if (kind === 'person' && ctx.addonReady?.('facefix')) {   // face detailer: crop the face, redraw it at full size, paste it back
+      const model = () => wf['3'].inputs.model;
+      wf['30'] = { class_type: 'NDFaceCrop', inputs: { image: ['8', 0], padding: 1.9, size: 1024 } };
+      wf['31'] = { class_type: 'VAEEncode', inputs: { pixels: ['30', 0], vae: ['4', 2] } };
+      wf['33'] = { class_type: 'VAEDecode', inputs: { samples: ['32', 0], vae: ['4', 2] } };
+      wf['34'] = { class_type: 'NDFacePaste', inputs: { image: ['8', 0], face: ['33', 0], box: ['30', 1], feather: 0.14 } };
+      wf['9'].inputs.images = ['34', 0];
+      wf.__fix = model;
+    }
     if (face && s.art?.face) {
       wf['20'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: 'ip-adapter-plus-face_sdxl_vit-h.safetensors' } };
       wf['21'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors' } };
@@ -303,6 +313,7 @@ module.exports = function storyRoom(ctx) {
       wf['23'] = { class_type: 'IPAdapterAdvanced', inputs: { model: ['4', 0], ipadapter: ['20', 0], image: ['22', 0], clip_vision: ['21', 0], weight: 0.45, weight_type: 'linear', combine_embeds: 'concat', start_at: 0, end_at: 0.6, embeds_scaling: 'V only' } };
       wf['3'].inputs.model = ['23', 0];
     }
+    if (wf.__fix) { wf['32'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: 20, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 0.38, model: wf.__fix(), positive: ['6', 0], negative: ['7', 0], latent_image: ['31', 0] } }; delete wf.__fix; }
     return wf;
   }
   async function paint(s, kind, wf) {
@@ -321,6 +332,7 @@ module.exports = function storyRoom(ctx) {
     const q = [], add = (o) => q.push({ ...o, done: false });
     add({ k: 'cover', label: 'Cover art' });
     s.bible.cast.forEach((c, i) => add({ k: 'portrait', who: c.name, label: `Portrait ${i + 1} of ${s.bible.cast.length}` }));
+    if (ctx.addonReady?.('cutout')) s.bible.cast.forEach((c, i) => add({ k: 'sprite', who: c.name, label: `Sprite ${i + 1} of ${s.bible.cast.length}` }));
     s.bible.episodes.forEach(e => add({ k: 'card', ep: e.n, label: `Episode ${e.n} title card` }));
     const locs = [...new Set(s.bible.episodes.map(e => e.location).filter(Boolean))].slice(0, 10);
     locs.forEach((l, i) => add({ k: 'location', loc: l, label: `Location ${i + 1} of ${locs.length}` }));
@@ -349,6 +361,8 @@ module.exports = function storyRoom(ctx) {
             creator_notes: `Cast of the story "${s.title}"`, extensions: { nightdeck: { world: s.worldId, story: s.id, role: c.role || '', age: c.age, image_tags: c.image_tags || '', voice_desc: c.voice || '', kit: c.kit || null } } };
           c.file = await saveCard({ data, avatar: url, file: c.file || null, overwrite: !!c.file });
         }
+        else if (a.k === 'sprite') { const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!ref) { a.done = true; continue; }
+          c.sprite = await paint(s, 'image', { '1': { class_type: 'LoadImage', inputs: { image: ref } }, '2': { class_type: 'NDRemoveBG', inputs: { image: ['1', 0] } }, '3': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/sprite', images: ['2', 0] } } }); }
         else if (a.k === 'card') { const e = s.bible.episodes[a.ep - 1], r = region(e.location);
           s.assets.cards[a.ep] = await paint(s, 'image', sdxl(s, `no humans, scenery, wide shot, ${r ? r.kind + ', ' : ''}${String(e.location || '').toLowerCase()}, ${String(e.opening || '').slice(0, 160)}, cinematic, dramatic sky`, 1216, 832)); }
         else if (a.k === 'location') { const r = region(a.loc);
@@ -397,7 +411,7 @@ module.exports = function storyRoom(ctx) {
       else { s.status = 'error'; s.error = String(e.message).slice(0, 200); log(`Story room error: ${e.message}`); }
       save(s);
     } finally {
-      cur = null; const next = line.shift(); if (next) setTimeout(() => run(next), 1000);
+      cur = null; const next = line.shift(); if (next) setTimeout(() => run(next), 1000); else ctx.storyBrain?.(false).catch?.(() => {});
     }
   }
   // resume whatever was interrupted by a restart/crash
@@ -423,7 +437,7 @@ module.exports = function storyRoom(ctx) {
     if (act === 'bible' && r.method === 'GET') { json(res, 200, { bible: s.bible || {}, assets: s.assets || {}, log: s.log || [] }); return true; }   // "peek": spoilers
     if (act === 'play' && r.method === 'GET') {   // what the game needs to run it (the client keeps it hidden from the player)
       json(res, 200, { id: s.id, title: s.title, worldId: s.worldId, protagonist: s.protagonist, concept: s.bible?.concept || null, outline: s.bible?.outline || [], episodes: s.bible?.episodes || [],
-        cast: (s.bible?.cast || []).map(c => ({ name: c.name, role: c.role, file: c.file, importance: c.importance, kit: c.kit, portrait: c.portrait, episodes: c.episodes, secret: c.secret, want: c.want })),
+        cast: (s.bible?.cast || []).map(c => ({ name: c.name, role: c.role, file: c.file, importance: c.importance, kit: c.kit, portrait: c.portrait, sprite: c.sprite || null, gender: c.gender || '', episodes: c.episodes, secret: c.secret, want: c.want })),
         foes: s.bible?.foes || [], elements: s.bible?.elements || [], art: s.bible?.art || null, economy: s.economy !== false, assets: s.assets || {} }); return true;
     }
     if (!act && r.method === 'PUT') {   // edit baseline (only while it is a draft)

@@ -125,10 +125,17 @@ const ADDONS = [
     zip: 'https://codeload.github.com/cubiq/ComfyUI_IPAdapter_plus/zip/refs/heads/main',
     files: [{ url: 'https://huggingface.co/h94/IP-Adapter/resolve/main/sdxl_models/ip-adapter-plus-face_sdxl_vit-h.safetensors', dest: () => path.join(SM(), 'ipadapter', 'ip-adapter-plus-face_sdxl_vit-h.safetensors') },
       { url: 'https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors', dest: () => path.join(SM(), 'clip_vision', 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors') }] },
+  { id: 'facefix', name: 'Face detailer', desc: 'Redraws faces at full resolution in wide shots and scene art (anime face detector + a light second pass).', mb: 60, pip: ['onnxruntime'], restartComfy: true,
+    files: [{ url: 'https://raw.githubusercontent.com/luxielx/Nighthub/main/comfy_nodes/nightdeck_tools/__init__.py', dest: () => path.join(CFG.comfy.dir, 'custom_nodes', 'nightdeck_tools', '__init__.py') },
+      { url: 'https://huggingface.co/deepghs/anime_face_detection/resolve/main/face_detect_v1.4_s/model.onnx', dest: () => path.join(SM(), 'nightdeck', 'anime_face_v1.4_s.onnx') }] },
+  { id: 'cutout', name: 'Background remover', desc: 'Cuts characters out as clean sprites (anime-tuned ISNet) for battles and gacha cards.', mb: 180, pip: ['onnxruntime'], restartComfy: true,
+    files: [{ url: 'https://raw.githubusercontent.com/luxielx/Nighthub/main/comfy_nodes/nightdeck_tools/__init__.py', dest: () => path.join(CFG.comfy.dir, 'custom_nodes', 'nightdeck_tools', '__init__.py') },
+      { url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx', dest: () => path.join(SM(), 'nightdeck', 'isnet-anime.onnx') }] },
 ];
 const addonDl = {};
+const pipOk = (pkg) => fs.existsSync(path.join(ROOT, 'data', `pip_${pkg}.ok`));
 const nodeDir = (a) => path.join(CFG.comfy.dir, 'custom_nodes', a.node);
-const addonInstalled = (a) => a.files.every(f => fs.existsSync(f.dest())) && (!a.node || fs.existsSync(path.join(nodeDir(a), '__init__.py')));
+const addonInstalled = (a) => a.files.every(f => fs.existsSync(f.dest())) && (!a.node || fs.existsSync(path.join(nodeDir(a), '__init__.py'))) && (a.pip || []).every(pipOk);
 async function installAddon(a) {
   const d = addonDl[a.id] = { state: 'downloading', progress: 0, phase: 'Starting…' };
   try {
@@ -144,6 +151,12 @@ async function installAddon(a) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       d.phase = `${path.basename(dest)} (${i + 1}/${a.files.length})`;
       await download(f.url, dest, (p) => { d.progress = (i + p) / a.files.length; });
+    }
+    for (const pkg of a.pip || []) {   // python packages for ComfyUI (CPU-only ones; torch is never touched)
+      if (pipOk(pkg)) continue; d.phase = `Installing ${pkg}…`;
+      const py = (Array.isArray(CFG.comfy.python) ? CFG.comfy.python : [CFG.comfy.python]).find(p => fs.existsSync(p)); if (!py) throw new Error('ComfyUI python not found');
+      await new Promise((ok, bad) => execFile(py, ['-m', 'pip', 'install', '--disable-pip-version-check', pkg], { windowsHide: true, timeout: 600e3 }, (e, out, err) => e ? bad(new Error(`pip ${pkg}: ${String(err || e.message).slice(-300)}`)) : ok()));
+      fs.writeFileSync(path.join(ROOT, 'data', `pip_${pkg}.ok`), new Date().toISOString());
     }
     d.state = 'done'; d.progress = 1; d.phase = 'Ready'; log(`Add-on installed: ${a.name}`);
     if (a.node || a.restartComfy) { d.phase = 'Restarting ComfyUI…'; await stop('comfy'); ensure('comfy', 'add-on installed').then(() => { d.phase = 'Ready'; }); }
@@ -163,10 +176,18 @@ const CHAT_MODELS = [
 ];
 const chatModelDir = () => path.dirname(DEFAULT_CFG.kobold.model);
 const activeChatModel = () => { const m = CHAT_MODELS.find(x => x.id === CFG.chatModel); return m && fs.existsSync(path.join(chatModelDir(), m.file)) ? m : CHAT_MODELS[0]; };
+let brainOverride = null;   // model id the Writers' Room is using right now (null = your chat brain)
+const runningModel = () => { const m = brainOverride && CHAT_MODELS.find(x => x.id === brainOverride); return m && (m.builtin || fs.existsSync(path.join(chatModelDir(), m.file))) ? m : activeChatModel(); };
+async function storyBrain(on) {
+  const want = on && CFG.storyModel && CFG.storyModel !== activeChatModel().id ? CFG.storyModel : null;
+  if (want === brainOverride) return;
+  brainOverride = want; log(want ? `Writers' room switches to ${runningModel().model}` : `Chat brain back to ${activeChatModel().model}`);
+  if (['running', 'starting', 'external'].includes(svc.kobold.state)) { await stop('kobold'); await ensure('kobold', want ? 'story writer brain' : 'chat brain'); }
+}
 const chatDl = {};
 function commandFor(n) {
   if (n === 'kobold') {
-    const c = CFG.kobold, m = activeChatModel();
+    const c = CFG.kobold, m = runningModel();
     const args = [...c.args]; const ci = args.indexOf('--contextsize'); if (ci >= 0) args[ci + 1] = String(m.ctx);
     if (m.noQuantKV || CFG.gpuSafe !== false) { const qi = args.indexOf('--quantkv'); if (qi >= 0) args.splice(qi, 2); }   // quantized KV + flash attention falls back to CPU on Vulkan for this model
     if (CFG.gpuSafe !== false) {   // GPU-safe: flash attention on Vulkan/AMD can hang the driver under long generations; smaller batches = shorter GPU bursts
@@ -287,7 +308,7 @@ const NODE_PHASE = { UNETLoader: 'Loading video model', CLIPLoader: 'Loading tex
 
 async function comfyFree() { try { await req(CFG.comfy.port, '/free', { method: 'POST', body: { unload_models: true, free_memory: true } }); await sleep(1200); } catch (e) {} }
 const LIVE = ['running', 'starting', 'external'];
-const VRAM_OF = { vision: () => 3.3, kobold: () => (activeChatModel().vram || CFG.koboldVramGB) + (CFG.gpuSafe !== false ? 1.3 : 0) /* full-size KV cache without flash attention */, tts: () => ((engine().py || CFG.tts.gpu) ? engine().vramGB : 0) };
+const VRAM_OF = { vision: () => 3.3, kobold: () => (runningModel().vram || CFG.koboldVramGB) + (CFG.gpuSafe !== false ? 1.3 : 0) /* full-size KV cache without flash attention */, tts: () => ((engine().py || CFG.tts.gpu) ? engine().vramGB : 0) };
 const PAUSE_ORDER = ['vision', 'tts', 'kobold'];   // cheapest to reload first
 function budgetGB(excluding = []) { return CFG.gpuVramGB - CFG.reserveGB - Object.keys(VRAM_OF).filter(n => LIVE.includes(svc[n].state) && !excluding.includes(n)).reduce((a, n) => a + VRAM_OF[n](), 0); }
 
@@ -488,6 +509,16 @@ const STYLES = [
     cfg: 6, steps: 28, sampler: 'euler_ancestral', scheduler: 'normal', clipSkip: 2,
     pos: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest, detailed eyes, detailed skin, cinematic lighting, adult',
     neg: ILL_NEG },
+  { id: 'nova', name: 'Vivid anime', model: 'Nova Anime XL (Illustrious)', desc: 'Bright, high-contrast modern anime; great for gacha cards and key art. Sister model of the 3D style.', file: 'NovaAnimeXL.safetensors', gb: 6.94,
+    url: 'https://huggingface.co/Crody/NovaSpace/resolve/main/NovaAnimeXL.safetensors',
+    cfg: 5, steps: 28, sampler: 'euler_ancestral', scheduler: 'normal', clipSkip: 2,
+    pos: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest, vibrant colors, detailed eyes, adult',
+    neg: ILL_NEG },
+  { id: 'noob', name: 'Anime (wide knowledge)', model: 'NoobAI-XL 1.1', desc: 'Knows the most anime styles, outfits and tags; the most faithful to detailed prompts.', file: 'NoobAI-XL-v1.1.safetensors', gb: 7.1,
+    url: 'https://huggingface.co/Laxhar/noobai-XL-1.1/resolve/main/NoobAI-XL-v1.1.safetensors',
+    cfg: 5, steps: 28, sampler: 'euler_ancestral', scheduler: 'normal', clipSkip: 2,
+    pos: 'masterpiece, best quality, newest, absurdres, highres, very awa, detailed eyes, adult',
+    neg: ILL_NEG + ', old, early, mid' },
 ];
 const styleDl = {};   // id -> {state, progress, gotGB, error}
 function diskFreeGB(dir) {
@@ -843,7 +874,7 @@ function serveFile(res, file) {
 }
 async function proxy(r, res, n, prefix) {
   const s = svc[n];
-  if (n === 'kobold' && STORY) { STORY.userChatted(); if (s.state === 'paused' && s.pausedBy === 'story-art') await ensure('kobold', 'you are chatting (story art waits)'); }
+  if (n === 'kobold' && STORY) { STORY.userChatted(); if (brainOverride) await storyBrain(false); if (s.state === 'paused' && s.pausedBy === 'story-art') await ensure('kobold', 'you are chatting (story art waits)'); }
   if (s.state === 'paused') return json(res, 503, { error: 'paused', service: n, message: 'Paused while a GPU job runs. Resumes automatically.' });
   if (!['running', 'external'].includes(s.state)) {
     const ok = await ensure(n, 'requested by the app');
@@ -859,7 +890,7 @@ async function proxy(r, res, n, prefix) {
 let STORY = null;
 let ECON = null;
 setTimeout(() => { try { ECON = require('./economy')({ ROOT, log, safe }); } catch (e) { log('Economy failed to load: ' + e.message); } }, 0);
-setTimeout(() => { try { STORY = require('./storyroom')({ ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
+setTimeout(() => { try { STORY = require('./storyroom')({ ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
     const u = new URL(r.url, 'http://127.0.0.1');
@@ -989,7 +1020,8 @@ const server = http.createServer(async (r, res) => {
     if (p === '/api/gallery' && r.method === 'GET') return json(res, 200, galleryList());
     if (p === '/api/gallery' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, { added: galleryAdd(b.items || []) }); }
     if (p === '/api/gallery/delete' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, galleryDelete(b.ids || [])); }
-    if (p === '/api/chatmodels' && r.method === 'GET') return json(res, 200, { active: activeChatModel().id, models: CHAT_MODELS.map(m => ({ ...m, installed: !!m.builtin || fs.existsSync(path.join(chatModelDir(), m.file)), dl: chatDl[m.id] || null })) });
+    if (p === '/api/storybrain' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id); saveCfgPatch({ storyModel: m ? m.id : '' }); return json(res, 200, { ok: true, storyModel: CFG.storyModel || '' }); }
+    if (p === '/api/chatmodels' && r.method === 'GET') return json(res, 200, { storyModel: CFG.storyModel || '', active: activeChatModel().id, models: CHAT_MODELS.map(m => ({ ...m, installed: !!m.builtin || fs.existsSync(path.join(chatModelDir(), m.file)), dl: chatDl[m.id] || null })) });
     if (p === '/api/chatmodels/install' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id);
       if (!m?.url) return json(res, 400, { error: 'unknown model' });

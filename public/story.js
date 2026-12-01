@@ -251,6 +251,8 @@ async function replyIdeas() {
 
 // ---------- chat brain (fast / smart model) ----------
 const m_gb = (id, j) => j.models.find(m => m.id === id)?.gb ?? '?';
+document.addEventListener('change', async (e) => { if (e.target?.id !== 'storyBrain') return;
+  await fetch('/api/storybrain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: e.target.value }) }); toast('✍ Story writer brain saved'); });
 document.addEventListener('change', async (e) => { if (e.target?.id !== 'gpuSafe') return;
   const on = e.target.checked; toast(on ? 'GPU-safe mode on · restarting the chat AI…' : 'GPU-safe mode off · restarting the chat AI…');
   await fetch('/api/gpusafe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }).catch(() => {}); window.GPU_SAFE = on; loadBrains(); });
@@ -261,6 +263,8 @@ async function loadBrains() {
   const gs = await fetch('/api/gpusafe').then(r => r.json()).catch(() => ({ on: true })); window.GPU_SAFE = gs.on;
   box.innerHTML = `<div class="stylerow ${gs.on ? 'on' : ''}"><div><b>🛡 GPU-safe mode</b><p class="hint">Recommended for AMD cards. Turns off flash attention, uses smaller GPU batches and short pauses between AI calls. Stops long jobs (like world generation) from crashing the graphics driver. Slightly more VRAM, a little slower.</p></div>
     <div class="sr"><label class="switch"><input type="checkbox" id="gpuSafe" ${gs.on ? 'checked' : ''}><span></span></label></div></div>` +
+    `<div class="stylerow"><div><b>✍ Story writer brain</b><p class="hint">The model the Writers' Room uses while you are not chatting. A bigger one writes better stories; it switches back to your chat brain (about 20 s) when you start chatting.</p></div>
+      <div class="sr"><select id="storyBrain"><option value="">Same as chat</option>${j.models.filter(m => m.installed).map(m => `<option value="${m.id}" ${j.storyModel === m.id ? 'selected' : ''}>${esc(m.name)} · ${esc(m.model)}</option>`).join('')}</select></div></div>` +
     '<p class="hint" style="margin:8px 0 0">Chat brain</p>' + j.models.map(m => {
     const d = m.dl, on = j.active === m.id;
     const right = on ? '<span class="pill ok">✓ in use</span>'

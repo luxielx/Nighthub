@@ -24,18 +24,22 @@ module.exports = function economy(ctx) {
   }
 
   // ----- who can be pulled in this wallet's banner -----
+  // the gacha only offers women: story cast has a gender; world people are judged from what we know about them
+  const MALE = /\b(male|man|men|boy|guy|gentleman|he|him|his|husband|father|brother|son|king|lord|prince|monk|priest|sir|mister|mr)\b/i, FEMALE = /\b(female|woman|women|girl|lady|she|her|wife|mother|sister|daughter|queen|princess|priestess|madam|mrs|ms|miss|maiden|witch|nun|empress|matriarch)\b/i;
+  const isWoman = (x) => { const g = String(x.gender || '').toLowerCase(); if (g) return /^f|woman|girl|female/.test(g) && !/^male/.test(g);
+    const t = `${x.role || ''} ${x.look || ''} ${x.personality || ''} ${x.appearance || ''} ${x.image_tags || ''}`; return (FEMALE.test(t) || /\b\d?girls?\b|1girl/i.test(t)) && !(MALE.test(t) && !/1girl|woman|female/i.test(t)); };
   const LEADER = /\b(leader|master|queen|king|lord|lady|director|captain|priestess|high priest|general|boss|head|chief|commander|emperor|empress|grandmaster|matriarch|patriarch)\b/i;
   function banner(scope) {
     const [kind, id] = scope.split(':');
     if (kind === 'story') {
       const s = readJSON(path.join(SDIR, safe(id) + '.json')); if (!s) throw new Error('story not found');
-      const units = (s.bible?.cast || []).map(c => ({ id: 'n:' + c.name, name: c.name, file: c.file || null, role: c.role || '', rarity: c.importance === 'main' ? 'SSR' : c.importance === 'supporting' ? 'SR' : 'R',
+      const units = (s.bible?.cast || []).filter(isWoman).map(c => ({ id: 'n:' + c.name, name: c.name, file: c.file || null, role: c.role || '', rarity: c.importance === 'main' ? 'SSR' : c.importance === 'supporting' ? 'SR' : 'R',
         portrait: c.portrait || cardAvatar(c.file), kit: c.kit || null, element: c.kit?.element || '', story: s.id, world: s.worldId }));
       return { scope, name: s.title, cover: s.assets?.cover || null, units, featured: units.filter(u => u.rarity === 'SSR').map(u => u.id), elements: s.bible?.elements || [] };
     }
     const w = readJSON(path.join(WDIR, safe(id) + '.json')); if (!w) throw new Error('world not found');
     const leaders = new Set((w.factions || []).map(f => String(f.leader || '').toLowerCase()).filter(Boolean));
-    const units = (w.npcs || []).filter(n => n.name && !n.story).map(n => ({ id: 'n:' + n.name, name: n.name, file: n.file || null, role: n.role || '',
+    const units = (w.npcs || []).filter(n => n.name && !n.story && isWoman(n)).map(n => ({ id: 'n:' + n.name, name: n.name, file: n.file || null, role: n.role || '',
       rarity: leaders.has(n.name.toLowerCase()) ? 'SSR' : LEADER.test(n.role || '') ? 'SR' : 'R', portrait: cardAvatar(n.file), kit: n.kit || null, world: w.id, sketch: !n.file }));
     if (!units.some(u => u.rarity === 'SSR')) units.filter(u => u.rarity === 'SR').slice(0, 2).forEach(u => u.rarity = 'SSR');
     return { scope, name: w.name, cover: w.cover || null, units, featured: units.filter(u => u.rarity === 'SSR').map(u => u.id) };
