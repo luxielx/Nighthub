@@ -139,13 +139,55 @@ class NDFacePaste:
 class NDRemoveBG:
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"image": ("IMAGE",)}}
+        return {"required": {"image": ("IMAGE",)},
+                "optional": {"keep_largest": ("BOOLEAN", {"default": False})}}
     RETURN_TYPES = ("IMAGE", "MASK")
     RETURN_NAMES = ("rgba", "mask")
     FUNCTION = "run"
     CATEGORY = "nightdeck"
 
-    def run(self, image):
+    @staticmethod
+    def _largest(alpha, rgb):
+        """Keep only the biggest figure (drops extra mini chibis / sheet copies), then trim to a padded square."""
+        from collections import deque
+        H, W = alpha.shape
+        G = 160
+        g = np.asarray(Image.fromarray((alpha * 255).astype(np.uint8), "L").resize((G, G), Image.BILINEAR)) > 70
+        lab = np.zeros((G, G), np.int32); sizes = [0]; n = 0
+        for y in range(G):
+            for x in range(G):
+                if g[y, x] and not lab[y, x]:
+                    n += 1; sz = 0; q = deque([(y, x)]); lab[y, x] = n
+                    while q:
+                        cy, cx = q.popleft(); sz += 1
+                        for ny, nx in ((cy+1, cx), (cy-1, cx), (cy, cx+1), (cy, cx-1)):
+                            if 0 <= ny < G and 0 <= nx < G and g[ny, nx] and not lab[ny, nx]:
+                                lab[ny, nx] = n; q.append((ny, nx))
+                    sizes.append(sz)
+        if n == 0:
+            return alpha, rgb
+        best = int(np.argmax(sizes))
+        keep = lab == best
+        for _ in range(3):   # dilate a little so soft edges and hair strands survive
+            k = keep.copy()
+            k[1:] |= keep[:-1]; k[:-1] |= keep[1:]; k[:, 1:] |= keep[:, :-1]; k[:, :-1] |= keep[:, 1:]
+            keep = k
+        km = np.asarray(Image.fromarray(keep.astype(np.uint8) * 255, "L").resize((W, H), Image.BILINEAR)).astype(np.float32) / 255.0
+        alpha = alpha * km
+        ys, xs = np.where(alpha > 0.1)
+        if len(ys) == 0:
+            return alpha, rgb
+        y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+        side = int(max(y1 - y0, x1 - x0) * 1.08) + 2
+        cy, cx = (y0 + y1) // 2, (x0 + x1) // 2
+        out_a = np.zeros((side, side), np.float32); out_c = np.full((side, side, 3), 255, np.uint8)
+        sy, sx = cy - side // 2, cx - side // 2
+        ay0, ax0 = max(sy, 0), max(sx, 0); ay1, ax1 = min(sy + side, H), min(sx + side, W)
+        out_a[ay0 - sy:ay1 - sy, ax0 - sx:ax1 - sx] = alpha[ay0:ay1, ax0:ax1]
+        out_c[ay0 - sy:ay1 - sy, ax0 - sx:ax1 - sx] = rgb[ay0:ay1, ax0:ax1]
+        return out_a, out_c
+
+    def run(self, image, keep_largest=False):
         s = _session("isnet-anime.onnx")
         inp = s.get_inputs()[0]
         outs, masks = [], []
@@ -159,6 +201,8 @@ class NDRemoveBG:
             pred = s.run(None, {inp.name: x})[0][0, 0]
             pred = (pred - pred.min()) / max(pred.max() - pred.min(), 1e-6)
             alpha = np.asarray(Image.fromarray((pred * 255).astype(np.uint8), "L").resize((W, H), Image.LANCZOS)).astype(np.float32) / 255.0
+            if keep_largest:
+                alpha, rgb = self._largest(alpha, rgb)
             rgba = np.concatenate([rgb.astype(np.float32) / 255.0, alpha[..., None]], axis=2)
             outs.append(torch.from_numpy(rgba))
             masks.append(torch.from_numpy(1.0 - alpha))   # ComfyUI convention: 1 = transparent

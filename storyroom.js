@@ -392,7 +392,7 @@ module.exports = function storyRoom(ctx) {
           wf['7'].inputs.text += ', sticker sheet, character sheet, multiple views, multiple girls, multiple persons, detailed background, scenery, indoors, realistic proportions, cropped, out of frame, peeking, door, window, mirror, frame, border, text, watermark';
           if (wf['23']) { wf['23'].inputs.weight = 0.22; wf['23'].inputs.end_at = 0.35; }
           delete wf['30']; delete wf['31']; delete wf['32']; delete wf['33']; delete wf['34']; wf['9'].inputs.images = ['8', 0];   // no face pass on chibi
-          if (ctx.addonReady?.('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0] } }; wf['9'].inputs.images = ['40', 0]; }
+          if (ctx.addonReady?.('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0], keep_largest: true } }; wf['9'].inputs.images = ['40', 0]; }
           const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', wf);
           const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'stk' + a.mood + '.png'), await ctx.fetchLocal(url)); }
         else if (a.k === 'card') { const e = s.bible.episodes[a.ep - 1], r = region(e.location);

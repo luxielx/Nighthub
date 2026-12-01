@@ -20,7 +20,7 @@ async function makeStickers(c, onProgress) {
   for (const k of keys) {
     const wf = sdxlWF(`${stylePos(styleId)}, (chibi:1.4), (super deformed:1.3), big head, small body, 1girl, solo, ${tags}, (${STICKERS[k]}:1.3), full body, centered, entire body in frame, (simple background, white background:1.4), thick outline`,
       styleNeg(styleId) + STICKER_NEG, 1024, 1024, styleId, { face, faceWeight: 0.22, faceEnd: 0.35, noFix: true, art: false });
-    if (addonOk('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0] } }; wf['9'].inputs.images = ['40', 0]; }
+    if (addonOk('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0], keep_largest: true } }; wf['9'].inputs.images = ['40', 0]; }
     try { const out = await jobRun(face ? 'imageface' : 'image', wf, () => {});
       await fetch('/api/expressions/' + encodeURIComponent(c.file), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood: stkKey(k), url: out[0].url }) }); }
     catch (e) { toast(`⚠️ sticker ${k}: ${e.message}`); }
