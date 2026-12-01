@@ -729,3 +729,71 @@ body:has(#workBar) .app{padding-top:22px;box-sizing:border-box}
 .astkw{position:relative;display:inline-block}.astkw .aredo{width:24px;height:24px;font-size:11px;top:2px;right:2px}
 .lookgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:10px 0}
 #lkPrev{font-family:Consolas,monospace;font-size:11px;padding:8px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
+
+/* =========================================================================
+   v25 theme: near-black, one accent, line icons (Lucide). Overrides above.
+   ========================================================================= */
+:root{--bg:#09090b;--bg2:#0f0f12;--card:#141417;--card2:#1a1a1f;--panel:rgba(15,15,18,.92);--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);
+  --txt:#ececf1;--dim:#8b8b96;--acc:#b98cff;--acc2:#9a6bff;--accbg:rgba(185,140,255,.10);
+  --hot:var(--acc);--vio:var(--acc2);--cyan:var(--acc);--ok:#4ade80;--bad:#f87171;--act:#c4b5fd;--say:#f5d08a;--r:12px}
+body{background:var(--bg);font-family:Inter,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;letter-spacing:.005em}
+#backdrop{filter:blur(60px) saturate(.9) brightness(.18)}
+#backdrop::after{background:linear-gradient(180deg,rgba(9,9,11,.55),rgba(9,9,11,.92))}
+/* icons */
+.ic{width:1.15em;height:1.15em;vertical-align:-.2em;flex:none;display:inline-block;stroke-width:1.75}
+button .ic{margin-right:.35em}button .ic:last-child:first-child{margin-right:0}
+html.icons #tabbar button i{filter:none}
+#tabbar button i .ic{width:22px;height:22px;margin:0}
+/* side + nav */
+.side{background:var(--bg2);border-right:1px solid var(--line);backdrop-filter:none}
+.logo{background:none;-webkit-text-fill-color:var(--txt);color:var(--txt);filter:none;font-weight:800;letter-spacing:.12em;font-size:22px}
+.logo::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--acc);margin-left:6px;vertical-align:4px}
+nav button{display:flex;align-items:center;gap:10px;border-radius:10px}
+nav button.act{background:var(--accbg);color:var(--txt);box-shadow:inset 2px 0 0 var(--acc)}
+#tabbar{background:rgba(9,9,11,.96)!important;border-top:1px solid var(--line)!important;backdrop-filter:blur(12px)}
+#tabbar button{color:#6f6f7a}#tabbar button.act{color:var(--acc)}
+/* surfaces */
+.chat-h{background:rgba(9,9,11,.85);border-bottom:1px solid var(--line)}
+.chat-h img{box-shadow:0 0 0 1px var(--line2);border-radius:12px}
+.char.act{border-color:var(--line2);background:var(--card)}
+.ini{background:var(--card2);color:var(--dim)}
+#sheet .sheet,.sheet,.modal,.panel{background:var(--bg2)!important;border:1px solid var(--line)!important;box-shadow:0 20px 60px rgba(0,0,0,.6)!important}
+/* buttons */
+.ghost{border:1px solid var(--line2);color:var(--txt);background:transparent;border-radius:10px}
+.ghost:hover{border-color:var(--acc);color:var(--txt);background:var(--accbg)}
+.primary{background:var(--acc)!important;color:#140b24!important;border:0!important;border-radius:10px;font-weight:700;box-shadow:0 6px 24px rgba(185,140,255,.22)!important}
+.primary:hover{filter:brightness(1.08)}
+.pwr{background:var(--card)!important;border:1px solid var(--line)!important;border-radius:var(--r)!important}
+.pwr:hover{border-color:var(--line2)!important;background:var(--card2)!important}
+.pwr.danger b{color:var(--bad)}
+input,select,textarea{background:var(--card)!important;border:1px solid var(--line)!important;border-radius:10px!important}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc)!important}
+/* home cards */
+.dchar{border-radius:14px}
+.dchar.add .ini,.dchar .ini{background:var(--card)!important;border:1px solid var(--line);color:var(--dim)}
+#deckWorlds .wgroup{background:var(--bg2);border-color:var(--line)}
+.deckh{color:var(--dim);letter-spacing:.18em}
+.hubb{background:var(--card)!important;border-color:var(--line)!important}
+.hubb:hover{border-color:var(--acc)!important}
+.hubb i{color:var(--acc)}.hubb i .ic{width:22px;height:22px}
+/* work bar + toasts */
+#workBar{background:var(--bg2)!important;border:1px solid var(--line)!important}
+#workBar i{background:var(--accbg)!important}
+#workBar b{color:var(--acc)}
+.toast{background:var(--card2)!important;border:1px solid var(--line2)!important;color:var(--txt)!important}
+/* chat bubbles stay readable, calmer */
+.msg .bubble,.bubble{background:var(--card)!important;border:1px solid var(--line)!important}
+.msg.me .bubble,.me .bubble{background:var(--accbg)!important;border-color:rgba(185,140,255,.18)!important}
+/* game screens */
+#warpScr,#battleScr,#assetScr{background:var(--bg)}
+.bstage{background:var(--card);border-color:var(--line)}.bstage.next{border-color:var(--acc);box-shadow:none}
+.bstage.boss{background:linear-gradient(135deg,rgba(185,140,255,.10),var(--card))}
+.bskill{background:var(--acc)!important;color:#140b24;box-shadow:none!important}.bskill.e{background:#f87171!important;color:#1b0707}
+.bskbtn{background:var(--card2)}.bskbtn.sel{border-color:var(--acc);box-shadow:none}
+.bbar i{background:var(--ok)!important}
+.aredo{background:rgba(9,9,11,.8)}
+html{scrollbar-color:var(--line2) transparent}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px}::-webkit-scrollbar-track{background:transparent}
+.sbox{background:var(--bg2)!important;border:1px solid var(--line)!important}
+#toast{background:var(--card2)!important;border:1px solid var(--line2)!important}
+.chip,.chips button{background:var(--card)!important;border:1px solid var(--line)!important;color:var(--txt)!important}

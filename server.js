@@ -1144,6 +1144,26 @@ const server = http.createServer(async (r, res) => {
       });
       return;
     }
+    if (p === '/api/icons/install' && r.method === 'POST') {   // Lucide icons (ISC license): fetch just the ones the UI uses, once, into public/icons/sprite.svg
+      if (!isLocal(r)) return json(res, 403, { error: 'only on the PC' });
+      const b = JSON.parse(await readBody(r) || '{}'), names = [...new Set((b.names || []).filter(n => /^[a-z0-9-]{2,40}$/.test(n)))].slice(0, 120);
+      const dir = path.join(ROOT, 'public', 'icons'); fs.mkdirSync(dir, { recursive: true });
+      const got = {}, miss = [];
+      for (const n of names) {
+        try {
+          const t = await fetch(`https://unpkg.com/lucide-static@latest/icons/${n}.svg`).then(r => r.ok ? r.text() : Promise.reject(new Error(r.status)));
+          const inner = t.replace(/<!--[\s\S]*?-->/g, '').replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').trim();
+          if (!inner) throw new Error('empty'); got[n] = inner;
+        } catch (e) { miss.push(n); }
+      }
+      const old = fs.existsSync(path.join(dir, 'sprite.svg')) ? fs.readFileSync(path.join(dir, 'sprite.svg'), 'utf8') : '';
+      for (const m of old.matchAll(/<symbol id="([^"]+)"[^>]*>([\s\S]*?)<\/symbol>/g)) if (!got[m[1]]) got[m[1]] = m[2];
+      const sprite = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><!-- Lucide icons, ISC license, https://lucide.dev/license -->\n` +
+        Object.entries(got).map(([n, x]) => `<symbol id="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${x}</symbol>`).join('\n') + '\n</svg>';
+      fs.writeFileSync(path.join(dir, 'sprite.svg'), sprite);
+      log(`Icons: ${Object.keys(got).length} Lucide icons saved${miss.length ? ` (${miss.length} not found: ${miss.join(', ')})` : ''}`);
+      return json(res, 200, { ok: true, count: Object.keys(got).length, missing: miss });
+    }
     if (p === '/api/disk/kobold-temp') {   // KoboldCpp's leftover unpacked copies (_MEI*) in C: Temp: measure (GET) or clear (POST)
       if (!isLocal(r)) return json(res, 403, { error: 'only on the PC' });
       const del = r.method === 'POST';
