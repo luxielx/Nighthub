@@ -416,9 +416,9 @@ module.exports = function storyRoom(ctx) {
         }
         else if (a.k === 'body') {   // 2) full body drawn from her face close-up (face-locked strongly, same tags and outfit)
           const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!c) { a.done = true; continue; }
-          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.25), standing, looking at viewer, simple background`, 768, 1344, ref);
-          if (wf['23']) { wf['23'].inputs.weight = 0.62; wf['23'].inputs.end_at = 0.75; }
-          wf['7'].inputs.text += ', (head out of frame, cropped head, head cut off:1.4), close-up, portrait, cropped legs, out of frame, multiple views';
+          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), facing viewer, looking at viewer, mature female, plain studio background`, 768, 1344, ref);
+          if (wf['23']) { wf['23'].inputs.weight = 0.55; wf['23'].inputs.end_at = 0.65; }   // strong enough for her face, loose enough not to bend the pose
+          wf['7'].inputs.text += ', (head out of frame, cropped head:1.4), (leg up, raised leg, foot on object, sitting, kneeling, crouching:1.3), (bad anatomy, deformed legs, extra legs, twisted body:1.3), props, furniture, statue, child, loli, close-up, portrait, cropped legs, out of frame, multiple views';
           c.body = await paint(s, ref ? 'imageface' : 'image', wf); s.assets.bodies ||= {};
           s.assets.bodies[c.name] = await asFaceRef(c.body, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}_body.png`); a.url = c.body; }
         else if (a.k === 'sprite') { const c = castBy(a.who), ref = c && (s.assets.bodies?.[c.name] || s.assets.faces[c.name]); if (!ref) { a.done = true; continue; }   // 3) cut out of the full body
