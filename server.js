@@ -242,6 +242,7 @@ async function ensure(n, why = '') {
     let cmd, args, cwd, env;
     try { ({ cmd, args, cwd, env } = commandFor(n)); } catch (e) { setState(n, 'crashed'); log(`${s.name}: ${e.message}`); return false; }
     if (!fs.existsSync(cmd)) { setState(n, 'crashed'); log(`${s.name}: missing ${cmd}`); return false; }
+    if (n === 'kobold' && ['running', 'external'].includes(svc.comfy.state) && ![...jobs.values()].some(j => !j.finishedAt)) await comfyFree();   // ComfyUI keeps its models in VRAM after pictures: free it so the chat model fits
     log(`Starting ${s.name}${why ? ' (' + why + ')' : ''}`);
     setState(n, 'starting'); s.pausedBy = null;
     const out = fs.openSync(path.join(LOGS, n + '.log'), 'a');
@@ -1119,6 +1120,41 @@ const server = http.createServer(async (r, res) => {
       return;
     }
     if (p === '/api/shutdown' && r.method === 'POST') { json(res, 200, { ok: true }); setTimeout(shutdown, 300); return; }
+    // 💽 disk helper: measure big model/cache folders on C: and move them to E: (a junction stays behind so apps still find them)
+    if (p === '/api/disk' && r.method === 'GET') {
+      if (!isLocal(r)) return json(res, 403, { error: 'only on the PC' });
+      const H = process.env.USERPROFILE || 'C:\\Users\\Default', L = process.env.LOCALAPPDATA || H + '\\AppData\\Local', R = process.env.APPDATA || H + '\\AppData\\Roaming';
+      const cands = [H + '\\.cache\\huggingface', H + '\\.cache\\torch', H + '\\.cache\\pip', H + '\\.cache\\uv', H + '\\.cache', H + '\\.ollama', H + '\\.miopen', H + '\\.qwen', H + '\\.local',
+        L + '\\uv\\cache', L + '\\pip\\cache', L + '\\Temp', L + '\\Programs\\@comfyorgcomfyui-electron', L + '\\Programs\\ComfyUI', R + '\\ComfyUI', H + '\\Documents\\ComfyUI', H + '\\Downloads', L + '\\npm-cache', L + '\\lm-studio', H + '\\.lmstudio'];
+      const ps = `$ErrorActionPreference='SilentlyContinue'; $o=@(); foreach($p in @(${cands.map(c => `'${c.replace(/'/g, "''")}'`).join(',')})){ if(Test-Path $p){ $i=Get-Item $p -Force; $j=[bool]($i.Attributes -band [IO.FileAttributes]::ReparsePoint); $sz= if($j){0}else{(Get-ChildItem $p -Recurse -Force -File | Measure-Object Length -Sum).Sum}; $o+=[pscustomobject]@{path=$p;bytes=[int64]$sz;link=$j;target=$(if($j){$i.Target}else{''})} } }; $d=Get-PSDrive C,E | % {[pscustomobject]@{name=$_.Name;free=$_.Free;used=$_.Used}}; [pscustomobject]@{items=$o;drives=$d} | ConvertTo-Json -Depth 4 -Compress`;
+      execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 300e3, maxBuffer: 8e6 }, (e, out) => {
+        if (e && !out) return json(res, 500, { error: e.message });
+        try { json(res, 200, JSON.parse(out)); } catch (x) { json(res, 500, { error: 'bad output', out: String(out).slice(0, 500) }); }
+      });
+      return;
+    }
+    if (p === '/api/disk/move' && r.method === 'POST') {
+      if (!isLocal(r)) return json(res, 403, { error: 'only on the PC' });
+      const b = JSON.parse(await readBody(r) || '{}'), src = String(b.path || '');
+      const H = (process.env.USERPROFILE || '').toLowerCase();
+      if (!/^c:\\/i.test(src) || !H || !src.toLowerCase().startsWith(H) && !src.toLowerCase().startsWith((process.env.LOCALAPPDATA || '').toLowerCase()) && !src.toLowerCase().startsWith((process.env.APPDATA || '').toLowerCase())) return json(res, 400, { error: 'only folders under your user profile on C:' });
+      const dst = 'E:\\OII\\moved_from_C\\' + src.slice(3).replace(/[\\:]/g, '_');
+      log(`Disk: moving ${src} → ${dst}`);
+      // robocopy /MOVE copies then deletes; only if everything moved do we put a junction at the old place
+      const ps = `$ErrorActionPreference='Stop'; $s='${src.replace(/'/g, "''")}'; $d='${dst.replace(/'/g, "''")}';
+        if((Get-Item $s -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){ throw 'already a link' }
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+        robocopy $s $d /E /MOVE /COPY:DAT /DCOPY:T /R:1 /W:1 /NFL /NDL /NP /NJH | Out-Null
+        if($LASTEXITCODE -ge 8){ throw "robocopy failed ($LASTEXITCODE): some files are in use" }
+        if(Test-Path $s){ $left=(Get-ChildItem $s -Recurse -Force -File | Measure-Object).Count; if($left -gt 0){ throw "$left files are still in use at the old place; close the app using them and try again" }; Remove-Item $s -Recurse -Force }
+        cmd /c mklink /J "$s" "$d" | Out-Null
+        'ok'`;
+      execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 3600e3, maxBuffer: 4e6 }, (e, out, err) => {
+        if (e) { log(`Disk: move of ${src} stopped: ${String(err || e.message).trim().split('\n')[0]}`); return json(res, 500, { error: String(err || e.message).trim().split('\n')[0] }); }
+        log(`Disk: moved ${src} to ${dst} (linked back)`); json(res, 200, { ok: true, to: dst });
+      });
+      return;
+    }
     if (p === '/api/power' && r.method === 'POST') {   // shut down / sleep the whole PC (e.g. from the phone)
       const b = JSON.parse(await readBody(r)); const ps = (cmd) => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true }, () => {});
       if (b.action === 'shutdown') {

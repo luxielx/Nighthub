@@ -34,7 +34,13 @@ module.exports = function storyRoom(ctx) {
         setLabel(cur, userBusy() ? chatWait() : 'Waiting: a picture is being made'); await sleep(5000);
       }
       if (ctx.storyBrain) await ctx.storyBrain(role);   // writer and critic are different models when you picked them (only while you are not chatting)
-      if (!(await ensure('kobold', 'story room'))) throw new Error('The chat AI could not start');
+      if (!(await ensure('kobold', 'story room'))) {   // usually the GPU is still busy letting go of pictures: wait and try again before giving up
+        startFails = (startFails || 0) + 1;
+        if (startFails > 5) { startFails = 0; throw new Error('The chat AI could not start'); }
+        setLabel(cur, `Waiting for the GPU to free up (try ${startFails} of 5)`); log(`Writers' room: chat AI did not start, retrying in 60 s (${startFails}/5)`);
+        await sleep(60e3); continue;
+      }
+      startFails = 0;
       if (userBusy() || (ctx.brainIs && !ctx.brainIs(role))) continue;
       const wait = lastEnd + (CFG.gpuSafe !== false ? 2500 : 600) - Date.now(); if (wait > 0) await sleep(wait);
       let out;
@@ -353,7 +359,13 @@ module.exports = function storyRoom(ctx) {
   }
   // copy a finished picture into ComfyUI's input folder so it can be a face reference
   async function asFaceRef(url, name) {
-    try { const buf = await ctx.fetchLocal(url); const dir = path.join(CFG.comfy.dir, 'input'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), buf); return name; } catch (e) { return null; }
+    // through ComfyUI's own upload API: the Desktop app keeps its input folder somewhere else than the install folder
+    try {
+      const buf = await ctx.fetchLocal(url);
+      const fd = new FormData(); fd.append('image', new Blob([buf], { type: 'image/png' }), name); fd.append('overwrite', 'true');
+      const r = await fetch(`http://127.0.0.1:${CFG.comfy.port}/upload/image`, { method: 'POST', body: fd }).then(r => r.json());
+      return r?.name ? (r.subfolder ? r.subfolder + '/' + r.name : r.name) : null;
+    } catch (e) { log('Story room: face reference upload failed: ' + e.message); return null; }
   }
   function planAssets(s, w) {
     const q = [], add = (o) => q.push({ ...o, done: false });
@@ -375,6 +387,8 @@ module.exports = function storyRoom(ctx) {
     for (const c of s.bible.cast || []) c.image_tags = cleanTags(c.image_tags, c.gender);
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
+    // face references from an earlier run may sit where ComfyUI can't see them: upload them again (resumes after a restart too)
+    for (const c of s.bible.cast || []) if (c.portrait && s.assets.faces[c.name]) s.assets.faces[c.name] = await asFaceRef(c.portrait, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`) || s.assets.faces[c.name];
     save(s);
     const castBy = (n) => s.bible.cast.find(c => c.name === n), region = (l) => (w?.regions || []).find(r => r.name.toLowerCase() === String(l).toLowerCase() || String(l).toLowerCase().includes(r.name.toLowerCase()));
     const tone = `${s.tone || ''}`.slice(0, 40);
@@ -424,6 +438,7 @@ module.exports = function storyRoom(ctx) {
 
   // ---------------- the job runner (one story at a time, others wait in line) ----------------
   const line = [];
+  let startFails = 0;
   async function run(id) {
     if (cur) { if (!line.includes(id) && cur.id !== id) { line.push(id); const q = load(id); if (q && q.status !== 'queued') { q.status = 'queued'; save(q); } } return; }
     cur = { id, stop: false };
@@ -487,6 +502,13 @@ module.exports = function storyRoom(ctx) {
       const b = await body(); if (s.status !== 'draft' && !b.force) { json(res, 409, { error: 'already written' }); return true; }
       for (const k of ['title', 'logline', 'premise', 'question', 'tone', 'acts', 'cast', 'episodes', 'protagonist', 'art', 'worldId', 'idea', 'economy']) if (k in b) s[k] = b[k];
       save(s); json(res, 200, summary(s)); return true;
+    }
+    if (act === 'repaint' && r.method === 'POST') {   // redo the pictures that failed (a finished story stays playable meanwhile)
+      const failed = (s.assets?.queue || []).filter(a => a.failed);
+      if (!failed.length) { json(res, 200, { ...summary(s), repaint: 0 }); return true; }
+      failed.forEach(a => { a.done = false; delete a.failed; });
+      s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); run(s.id);
+      json(res, 200, { ...summary(s), repaint: failed.length }); return true;
     }
     if (act === 'start' && r.method === 'POST') { if (s.status === 'ready') { json(res, 200, summary(s)); return true; } s.status = cur ? 'queued' : 'writing'; save(s); run(s.id); json(res, 200, summary(s)); return true; }
     if (act === 'pause' && r.method === 'POST') { if (cur?.id === s.id) cur.stop = true; else { const i = line.indexOf(s.id); if (i >= 0) line.splice(i, 1); s.status = 'paused'; save(s); } json(res, 200, { ok: true }); return true; }
