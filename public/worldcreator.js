@@ -59,13 +59,14 @@ function bindMapDrag(box, w, onChange) {
 // ---------- full-page World editor ----------
 function crType(t) {
   document.querySelectorAll('[data-ct]').forEach(b => b.classList.toggle('on', b.dataset.ct === t));
-  $('#view-create .create').hidden = t !== 'char'; $('#worldEd').hidden = t !== 'world';
+  $('#view-create .create').hidden = t !== 'char'; $('#worldEd').hidden = t !== 'world'; const se = $('#storyEd'); if (se) se.hidden = t !== 'story';
   if (t === 'world' && !WE.w) openWorldEditor(null, false);
+  if (t === 'story' && typeof renderStudio === 'function' && !$('#storyEd').innerHTML) renderStudio();
 }
 async function openWorldEditor(id = null, go = true) {
   if (go) { show('create'); }
   document.querySelectorAll('[data-ct]').forEach(b => b.classList.toggle('on', b.dataset.ct === 'world'));
-  $('#view-create .create').hidden = true; $('#worldEd').hidden = false;
+  $('#view-create .create').hidden = true; $('#worldEd').hidden = false; const se = $('#storyEd'); if (se) se.hidden = true;
   await listWorlds();
   WE.w = id ? JSON.parse(JSON.stringify(await getWorld(id))) : { name: '', tagline: '', genre: '', tone: '', lore: '', rules: { currency: 'gold', magic: '', tech: '', danger: 2, diff: 'normal' }, regions: [], factions: [], npcs: [], start: { region: '', hook: '' } };
   WE.w.rules ||= { currency: 'gold', magic: '', tech: '', danger: 2, diff: 'normal' }; WE.sel = null;
@@ -305,3 +306,5 @@ async function openShop() {
 // wiring
 document.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => crType(b.dataset.ct));
 listWorlds().then(renderDeckWorlds);
+setTimeout(() => { if (typeof renderDeckStories === 'function') renderDeckStories(); }, 0);
+setInterval(() => { if (typeof renderDeckStories === 'function' && ST.list.some(x => ['writing', 'painting', 'queued'].includes(x.status)) && !$('#view-deck')?.hidden) renderDeckStories(); }, 15000);

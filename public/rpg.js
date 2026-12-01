@@ -130,6 +130,7 @@ function rpgSystemPrompt() {
     `Player character: ${S.user}, ${ROLE().name}.${ROLE().concept ? ' ' + ROLE().concept : ''} Signature move: ${ROLE().move.n}${ROLE().move.desc ? ' (' + ROLE().move.desc + ')' : ''}. Treat this as who he is; people react to it.`,
     `Respect the time of day and season in the [Time] line: light, weather, who is around, what is open.`,
     typeof worldBlock === 'function' ? worldBlock() : '',
+    typeof storyBlock === 'function' ? storyBlock() : '',
     comps.length ? `Party companions (adults, play them in character with their own opinions and banter, they can disagree with ${S.user}):\n` + comps.map(m => `- ${m.name}: ${m.card ? (m.card.data.personality || m.card.data.description || '') : [m.sketch?.role, m.sketch?.personality, m.sketch?.look].filter(Boolean).join(', ')}`.replace(/\s+/g, ' ').slice(0, 240)).join('\n') : '',
     `Introduce new people with a NAME when it fits; reuse known people instead of inventing duplicates.`,
     `Write every line of dialogue spoken by a named character on its OWN line, exactly like: Lyra: "Stay behind me." *draws her dagger*. Narration goes in separate lines without a name.`,
@@ -187,7 +188,7 @@ function knockedOut(notes) { const h = R(); const lost = Math.floor(h.gold / 2);
 
 // small models forget tags: one tiny extraction call (only the last turn + one-line state, ~400 tokens in, ~50 out)
 async function rpgExtract(target) {
-  if (TAG.test(target.text)) { TAG.lastIndex = 0; return ''; }   // the narrator already tagged it
+  if (TAG.test(target.text)) { TAG.lastIndex = 0; if (typeof storyActive === 'function' && storyActive()) window.__rpgJ = await directorOnly(target); return ''; }   // the narrator already tagged it
   TAG.lastIndex = 0;
   const iu = msgs.lastIndexOf(target), act = [...msgs.slice(0, iu)].reverse().find(m => m.role === 'user' && !m.sys);
   try {
@@ -199,7 +200,7 @@ async function rpgExtract(target) {
       `"check":{"stat":"STR|DEX|INT|CHA","dc":0} or null (only if the narration stops right before the outcome of a risky player action),` +
       `"new_people":[{"name":"","role":"","look":"few words"}] (named characters who appear for the first time and are NOT in Known people; never the player),` +
       `"attitude":[{"name":"person or faction","change":0}] (how their opinion of the player changed this turn, -15..+10; only clear changes),` +
-      `"minutes":0 (in-world minutes this turn took: a short exchange 5, a long talk 20-40, a meal 45, searching a place 30-90, a nap or ride 120+),"joins_party":"name if someone clearly agrees to travel with the player now, else empty","leaves_party":"name if a companion leaves, else empty"}`, 260, 0.1);
+      `"minutes":0 (in-world minutes this turn took: a short exchange 5, a long talk 20-40, a meal 45, searching a place 30-90, a nap or ride 120+),"joins_party":"name if someone clearly agrees to travel with the player now, else empty","leaves_party":"name if a companion leaves, else empty"${typeof directorAsk === 'function' ? directorAsk() : ''}}`, 330, 0.1);
     window.__rpgJ = j;
     const t = [];
     if (j.quest_new) t.push(`[[quest:${j.quest_new}]]`); if (j.quest_done) t.push(`[[done:${j.quest_done}]]`);
@@ -217,6 +218,7 @@ async function rpgAfter(target) {
   const { clean, notes, check } = rpgApplyTags(target.text);
   if (!R().timeTagged && !target.text.startsWith('🎲')) advanceTime(Math.max(3, Math.min(240, +window.__rpgJ?.minutes || 10)), notes);   // the clock always moves a little
   if (window.__rpgJ) rpgAttitude(window.__rpgJ, notes);
+  if (typeof storyActive === 'function' && storyActive()) await storyDirector(window.__rpgJ || {}, target);
   if (window.__rpgJ && typeof worldLearn === 'function') await worldLearn(window.__rpgJ, notes);
   target.text = clean; if (notes.length) target.rpg = notes;
   saveChat(); renderMsgs(); renderHud();

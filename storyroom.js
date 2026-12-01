@@ -1,0 +1,425 @@
+// NIGHTDECK Story Room: a background "writers' room" that turns a story baseline into a full, checked story bible,
+// then paints its assets. Runs on the server (survives the phone sleeping), saves after every step (resumes after a crash),
+// waits while the player is chatting, and reports spoiler-free progress.
+//
+// Roles (all the same local model, one narrow job per call):
+//   Writer (creative)  ->  Critic (strict, checklist + scores)  ->  Writer revises  ... until it passes or 3 rounds
+// Stages: concept -> outline -> cast -> foes -> episodes (one by one) -> table read -> assets
+const fs = require('fs');
+const path = require('path');
+
+module.exports = function storyRoom(ctx) {
+  const { ROOT, CFG, req, ensure, svc, addJob, jobs, saveCard, log, sleep, safe, CHARS } = ctx;
+  const DIR = path.join(ROOT, 'data', 'stories'); fs.mkdirSync(DIR, { recursive: true });
+  const WDIR = path.join(ROOT, 'data', 'worlds');
+  const file = (id) => path.join(DIR, safe(id) + '.json');
+  const load = (id) => { try { return JSON.parse(fs.readFileSync(file(id), 'utf8')); } catch (e) { return null; } };
+  const save = (s) => { s.updated = Date.now(); fs.writeFileSync(file(s.id), JSON.stringify(s)); };
+  const loadWorld = (id) => { try { return JSON.parse(fs.readFileSync(path.join(WDIR, safe(id) + '.json'), 'utf8')); } catch (e) { return null; } };
+
+  // ---------------- the model ----------------
+  let lastUserLLM = 0;                       // set by the /kobold proxy: the player is chatting
+  const userBusy = () => Date.now() - lastUserLLM < 50e3;
+  let lastEnd = 0;
+  async function llm(system, user, max = 800, temp = 0.8) {
+    for (;;) {
+      if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true });
+      const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
+      if (!userBusy() && !imagesBusy) break;
+      setLabel(cur, userBusy() ? 'Waiting: you are chatting' : 'Waiting: a picture is being made'); await sleep(5000);
+    }
+    if (!(await ensure('kobold', 'story room'))) throw new Error('The chat AI could not start');
+    const wait = lastEnd + (CFG.gpuSafe !== false ? 2500 : 600) - Date.now(); if (wait > 0) await sleep(wait);
+    try {
+      const r = await req(CFG.kobold.port, '/v1/chat/completions', { method: 'POST', timeout: 300e3,
+        body: { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: max, temperature: temp } });
+      if (r.status >= 400) throw new Error('chat AI error ' + r.status);
+      return String(r.json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    } finally { lastEnd = Date.now(); }
+  }
+  function looseJSON(t) {   // same repair as the browser: stray quotes, missing commas, cut-off endings
+    let x = String(t).replace(/```(json)?/g, '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+    const i = x.indexOf('{'); if (i < 0) throw new Error('no JSON'); x = x.slice(i);
+    const tryP = (y) => { try { return JSON.parse(y); } catch (e) { return null; } };
+    let j = tryP(x.slice(0, x.lastIndexOf('}') + 1)); if (j) return j;
+    let out = '', inStr = false;
+    for (let k = 0; k < x.length; k++) { const ch = x[k];
+      if (ch === '\\' && inStr) { out += ch + (x[k + 1] || ''); k++; continue; }
+      if (ch === '"') { if (!inStr) { inStr = true; out += ch; continue; }
+        const nx = x.slice(k + 1).match(/^\s*(.)/); if (!nx || /[,}\]:]/.test(nx[1])) { inStr = false; out += ch; } else out += "'"; continue; }
+      if (inStr && ch === '\n') { out += ' '; continue; }
+      out += ch; }
+    out = out.replace(/}\s*{/g, '},{').replace(/"\s*\n\s*"/g, '","').replace(/,\s*([}\]])/g, '$1');
+    j = tryP(out.slice(0, out.lastIndexOf('}') + 1)); if (j) return j;
+    for (let end = out.lastIndexOf('}'); end > 0; end = out.lastIndexOf('}', end - 1)) {
+      let y = out.slice(0, end + 1); const st = [];
+      for (const ch of y.replace(/"(?:[^"\\]|\\.)*"/g, '')) { if (ch === '{' || ch === '[') st.push(ch); else if (ch === '}' || ch === ']') st.pop(); }
+      y += st.reverse().map(c => c === '{' ? '}' : ']').join(''); j = tryP(y); if (j) return j;
+    }
+    throw new Error('broken JSON');
+  }
+  async function askJSON(system, user, max, temp, check, tries = 3) {
+    let last;
+    for (let i = 0; i < tries; i++) {
+      try { const j = looseJSON(await llm(system, user, max, i ? Math.max(0.5, temp - 0.15 * i) : temp)); if (check(j)) return j; last = new Error('incomplete answer'); }
+      catch (e) { if (e.pause) throw e; last = e; }
+    }
+    throw last;
+  }
+
+  // ---------------- shared prompt pieces ----------------
+  const NOQ = 'Output ONE valid JSON object only, no other text. Never use double quotes inside strings.';
+  const ADULTS = 'Every character is an adult (18+); never include children or teenagers.';
+  const CLICHE = 'Avoid generic AI names (Eldoria, Aetheria, Shadowfall, Elara, Lyra, Kael, Seraphina, Thorne, Vex, Aria, Zephyr, Nyx) and stock phrases (a shiver down the spine, eyes like pools, a dance of shadows, little did they know, the air was thick with tension).';
+  const WRITER = `You are the head writer of an anime-style interactive story (think a gripping Korean webnovel or a seasonal anime). The player is the protagonist and has full freedom; the plot is a plan the world steers toward, never a script that forces the player. ${ADULTS} ${CLICHE} ${NOQ}`;
+  const CRITIC = `You are a strict story editor. You are hard to impress: scores of 5 are rare. You must point at concrete problems and give concrete fixes. Judge: does it make sense, is it interesting, does the player have real choices, is it consistent. ${NOQ}`;
+  const MINOR_RE = /\b(child|children|kid|kids|toddler|infant|baby|teen|teenage|teenager|minor|schoolgirl|schoolboy|little (girl|boy)|loli|shota)\b|\b(1[0-7]|[1-9])[- ]?(years?|yo)[- ]?old\b/i;
+  const BAD_NAMES = /\b(Eldoria|Aetheria|Shadowfall|Elara|Lyra|Kael|Seraphina|Thorne|Vex|Aria|Zephyr|Nyx|Kaelen)\b/;
+
+  function worldBrief(w) {
+    if (!w) return 'World: (none)';
+    const ru = w.rules || {};
+    return `WORLD: ${w.name}. ${w.tagline || ''}\nTone: ${w.tone || '-'} | Naming: ${w.naming || '-'}\nLore: ${(w.lore || '').slice(0, 700)}\n` +
+      `Magic: ${ru.magic || '-'} | Tech: ${ru.tech || '-'} | Money: ${ru.currency || 'gold'}\nConflict: ${w.conflict || '-'}\n` +
+      `Regions: ${(w.regions || []).map(r => `${r.name} (${r.kind}, danger ${r.danger || 0})`).join('; ')}\n` +
+      `Factions: ${(w.factions || []).map(f => `${f.name}: ${(f.desc || '').slice(0, 80)}`).join(' | ')}\n` +
+      `Known people: ${(w.npcs || []).slice(0, 12).map(n => `${n.name} (${n.role || ''})`).join(', ')}`;
+  }
+  const hero = (s) => { const p = s.protagonist || {}; return `PROTAGONIST (the player): ${p.name || 'the player'}, ${p.role?.name || ''}. ${p.role?.concept || ''} ${p.past ? 'Past: ' + p.past : ''}`; };
+  const baseBrief = (s) => `STORY BASELINE (approved by the player, keep it):\nTitle: ${s.title}\nLogline: ${s.logline}\nPremise: ${s.premise}\nCentral question: ${s.question || '-'}\nTone: ${s.tone || '-'}\n` +
+    `Acts: ${(s.acts || []).map((a, i) => `${i + 1}. ${a}`).join(' ')}\nMain cast idea: ${(s.cast || []).map(c => `${c.name} (${c.role}): ${c.hook}`).join('; ')}\nLength: ${s.episodes} episodes`;
+  const conceptBrief = (b) => b.concept ? `CONCEPT: ${b.concept.logline || ''} Theme: ${b.concept.theme || ''}. Antagonist: ${b.concept.antagonist?.name || '-'} wants ${b.concept.antagonist?.want || '-'}. ` +
+    `Mysteries: ${(b.concept.mysteries || []).map(m => `${m.secret} (reveal ~ep ${m.reveal_ep})`).join('; ')}. Endings: ${(b.concept.endings || []).map(e => e.name).join(' / ')}. Voice: ${b.concept.voice || ''}` : '';
+  const outlineBrief = (b, upto = 99) => (b.outline || []).filter(e => e.n <= upto).map(e => `Ep${e.n} "${e.title}" [${e.location || '?'}]: ${e.summary}`).join('\n');
+
+  // ---------------- progress (spoiler-free) ----------------
+  let cur = null;                // the running job { id, stop }
+  const STAGES = ['concept', 'outline', 'cast', 'foes', 'episodes', 'tableread', 'assets', 'done'];
+  const STAGE_NAME = { concept: 'Concept', outline: 'Season outline', cast: 'Cast', foes: 'Enemies & bosses', episodes: 'Episodes', tableread: 'Table read', assets: 'Art', done: 'Done' };
+  function setLabel(job, label) { if (!job) return; const s = load(job.id); if (!s) return; s.progress = { ...(s.progress || {}), label }; save(s); }
+  function note(s, msg, score) { s.log = [...(s.log || []).slice(-80), { t: Date.now(), msg, score }]; s.progress = { ...(s.progress || {}), label: msg }; save(s); }
+  function pct(s) {
+    const st = s.job?.stage || 'concept', i = STAGES.indexOf(st), N = s.episodes || 6;
+    const w = { concept: 4, outline: 6, cast: 10, foes: 4, episodes: 46, tableread: 5, assets: 25 };
+    let p = 0; for (const k of STAGES.slice(0, i)) p += w[k] || 0;
+    if (st === 'episodes') p += 46 * ((s.bible?.episodes || []).filter(e => e?.approved).length / N);
+    if (st === 'assets') { const a = s.assets?.queue || []; p += 25 * (a.length ? a.filter(x => x.done).length / a.length : 0); }
+    if (st === 'cast') p += 10 * ((s.bible?.cast || []).filter(c => c.approved).length / Math.max(1, (s.bible?.cast || []).length || 6));
+    return Math.min(100, Math.round(p));
+  }
+
+  // ---------------- critic loop ----------------
+  // draft(): returns object · review(obj): {scores, issues} · revise(obj, issues): returns object
+  async function loop(s, what, draft, review, revise, extraChecks = () => []) {
+    let obj = await draft(); let best = null;
+    for (let round = 1; round <= 3; round++) {
+      const codeIssues = extraChecks(obj);
+      let r = { scores: {}, issues: [] };
+      try { r = await review(obj); } catch (e) { if (e.pause) throw e; }
+      const sc = Object.values(r.scores || {}).map(Number).filter(n => n >= 1 && n <= 5);
+      const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : 3.5, min = sc.length ? Math.min(...sc) : 3;
+      const issues = [...codeIssues, ...(Array.isArray(r.issues) ? r.issues : [])].filter(x => x && (x.problem || typeof x === 'string')).slice(0, 6);
+      if (!best || avg > best.avg) best = { obj, avg };
+      note(s, `${what}: critic round ${round} · ${avg.toFixed(1)}/5${issues.length ? ` · ${issues.length} note${issues.length > 1 ? 's' : ''}` : ''}`, +avg.toFixed(2));
+      const pass = !codeIssues.length && (min >= 4 && avg >= 4.2 || (round >= 2 && min >= 4) || (round === 3));
+      if (pass && (round > 1 || !issues.length || avg >= 4.6)) return { obj: (round === 3 && best.avg > avg ? best.obj : obj), score: avg };
+      if (round === 3) break;
+      note(s, `${what}: writer revising`);
+      try { obj = await revise(obj, issues) || obj; } catch (e) { if (e.pause) throw e; }
+    }
+    return { obj: best.obj, score: best.avg };
+  }
+  const issueText = (issues) => issues.map((x, i) => typeof x === 'string' ? `${i + 1}. ${x}` : `${i + 1}. [${x.where || 'general'}] ${x.problem}${x.fix ? ' → fix: ' + x.fix : ''}`).join('\n');
+  const RUBRIC = (keys) => `Return {"scores":{${keys.map(k => `"${k}":1-5`).join(',')}},"issues":[{"where":"","problem":"","fix":""}]}. Give 1-4 issues, most important first; empty list only if truly excellent.`;
+
+  // ---------------- stages ----------------
+  async function stConcept(s, w) {
+    const ctxt = `${worldBrief(w)}\n\n${hero(s)}\n\n${baseBrief(s)}`;
+    const shape = `{"logline":"","theme":"","question":"","voice":"how the narration should sound: 3 short rules","antagonist":{"name":"","want":"","method":"","why_sympathetic":""},` +
+      `"hero_ties":"how the protagonist's past is woven into the plot","mysteries":[{"secret":"","reveal_ep":1}],"endings":[{"name":"","condition":"what the player must do or choose","outcome":""}],"stakes":"what is lost if the hero fails"}`;
+    const { obj } = await loop(s, 'Concept',
+      () => askJSON(WRITER, `${ctxt}\n\nDevelop the baseline into a strong story concept. 2-3 mysteries, 2-3 endings that depend on the player's choices. Return ${shape}`, 1100, 0.9, j => j.logline && j.antagonist),
+      (o) => askJSON(CRITIC, `${ctxt}\n\nCONCEPT DRAFT:\n${JSON.stringify(o)}\n\nCheck: strong hook, originality, clear stakes, uses the world and the protagonist's past, sympathetic antagonist, endings that really depend on choices. ${RUBRIC(['hook', 'originality', 'stakes', 'world_fit', 'hero_fit'])}`, 700, 0.3, j => j.scores),
+      (o, iss) => askJSON(WRITER, `${ctxt}\n\nCONCEPT DRAFT:\n${JSON.stringify(o)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the concept fixing every note. Return the same JSON shape ${shape}`, 1100, 0.85, j => j.logline && j.antagonist),
+      (o) => BAD_NAMES.test(JSON.stringify(o)) ? [{ where: 'names', problem: 'uses an overused AI name', fix: 'rename in the style of the world' }] : []);
+    s.bible.concept = obj;
+  }
+  async function stOutline(s, w) {
+    const N = s.episodes, ctxt = `${worldBrief(w)}\n\n${hero(s)}\n\n${baseBrief(s)}\n\n${conceptBrief(s.bible)}`;
+    const shape = `{"episodes":[{"n":1,"title":"","act":1,"location":"a region of the world","summary":"2 sentences","purpose":"what changes","reveal":"what we learn or none","choice":"the meaningful choice the player faces","cliffhanger":"1 line"}]}`;
+    const draft = async () => {
+      const eps = [];
+      for (let a = 1; a <= N; a += 6) {
+        const b = Math.min(N, a + 5);
+        const j = await askJSON(WRITER, `${ctxt}\n\n${eps.length ? 'EPISODES SO FAR:\n' + eps.map(e => `Ep${e.n} "${e.title}": ${e.summary}`).join('\n') + '\n\n' : ''}` +
+          `Outline episodes ${a} to ${b} of ${N}. Act 1 sets up and ends on a turn, act 2 escalates and ends on a dark low point, act 3 resolves toward the endings. Vary the locations. Every episode has a real choice. Return ${shape}`,
+          Math.min(1800, 260 * (b - a + 1)), 0.9, j => Array.isArray(j.episodes) && j.episodes.length >= 1);
+        j.episodes.slice(0, b - a + 1).forEach((e, k) => eps.push({ ...e, n: a + k }));
+      }
+      return { episodes: eps };
+    };
+    const { obj } = await loop(s, 'Season outline', draft,
+      (o) => askJSON(CRITIC, `${ctxt}\n\nOUTLINE:\n${o.episodes.map(e => `Ep${e.n} [act ${e.act}, ${e.location}] "${e.title}": ${e.summary} Choice: ${e.choice}. Reveal: ${e.reveal}. Cliff: ${e.cliffhanger}`).join('\n')}\n\n` +
+        `Check: pacing and escalation, each mystery is set up before its reveal, every episode has a real choice, no repeated episode shapes, endings reachable, cliffhangers make you want the next one. Put the episode number in "where". ${RUBRIC(['pacing', 'escalation', 'payoffs', 'agency', 'variety'])}`, 900, 0.3, j => j.scores),
+      async (o, iss) => {   // targeted: rewrite only the episodes the editor named, or all when the note is general
+        const named = new Set(iss.flatMap(x => String(x.where || '').match(/\d+/g) || []).map(Number));
+        const ids = named.size ? [...named].filter(n => n >= 1 && n <= N) : o.episodes.map(e => e.n);
+        for (let i = 0; i < ids.length; i += 6) {
+          const part = ids.slice(i, i + 6);
+          const j = await askJSON(WRITER, `${ctxt}\n\nFULL OUTLINE:\n${o.episodes.map(e => `Ep${e.n} "${e.title}": ${e.summary}`).join('\n')}\n\nEDITOR NOTES:\n${issueText(iss)}\n\n` +
+            `Rewrite ONLY episodes ${part.join(', ')} to fix the notes, keeping the rest of the season consistent. Return ${shape}`, Math.min(1800, 280 * part.length), 0.85, j => Array.isArray(j.episodes) && j.episodes.length);
+          j.episodes.forEach((e, k) => { const n = +e.n || part[k]; const at = o.episodes.findIndex(x => x.n === n); if (at >= 0) o.episodes[at] = { ...o.episodes[at], ...e, n }; });
+        }
+        return o;
+      },
+      (o) => o.episodes.length < N ? [{ where: 'outline', problem: `only ${o.episodes.length} of ${N} episodes`, fix: 'complete the season' }] : []);
+    s.bible.outline = obj.episodes.slice(0, N);
+  }
+  const ELEMENTS_DEFAULT = [{ name: 'Flame', icon: '🔥' }, { name: 'Tide', icon: '🌊' }, { name: 'Gale', icon: '🍃' }, { name: 'Stone', icon: '⛰' }, { name: 'Radiance', icon: '✨' }, { name: 'Umbra', icon: '🌑' }];
+  const KIT = `"kit":{"element":"one of the world's elements","row":"front|back","class":"striker|guardian|support|mage|sniper","spd":1-10,"hp":1-10,"atk":1-10,"def":1-10,` +
+    `"skills":[{"name":"","kind":"damage|aoe|heal|buff|debuff|shield","cd":2-5,"power":1-5,"desc":"what it looks like"}],"passive":{"name":"","desc":"one condition and one effect"}}`;
+  async function stCast(s, w) {
+    const ctxt = `${worldBrief(w)}\n\n${hero(s)}\n\n${conceptBrief(s.bible)}\n\nOUTLINE:\n${outlineBrief(s.bible)}`;
+    s.bible.elements ||= await askJSON(WRITER, `${worldBrief(w)}\n\nName this world's 6 combat elements, flavoured by the world. Four form a cycle (each beats the next), the last two oppose each other. Return {"elements":[{"name":"","icon":"one emoji"}]}`, 300, 0.8,
+      j => Array.isArray(j.elements) && j.elements.length >= 6).then(j => j.elements.slice(0, 6)).catch(e => { if (e.pause) throw e; return ELEMENTS_DEFAULT; });
+    save(s);
+    if (!s.bible.cast?.length) {   // who is in this story
+      const j = await askJSON(WRITER, `${ctxt}\n\nBaseline cast: ${(s.cast || []).map(c => c.name + ' (' + c.role + ')').join(', ')}\n\nList every recurring character this season needs (6-10), including the antagonist and the baseline cast. ` +
+        `Mixed genders, at least half women, varied ages (all adults). Mark importance: main (big arc, many scenes), supporting, minor. Return {"cast":[{"name":"","role":"","importance":"main|supporting|minor","episodes":[1,2]}]}`,
+        900, 0.8, j => Array.isArray(j.cast) && j.cast.length >= 3);
+      const seen = new Set(); s.bible.cast = j.cast.filter(c => c?.name && !MINOR_RE.test(`${c.role}`) && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase())).slice(0, 10);
+      save(s);
+    }
+    const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-25 danbooru tags for the permanent look (hair, eyes, body, outfit), no pose","personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
+      `"want":"","fear":"","secret":"","arc":"how they change across the 3 acts","relation":"to the protagonist at the start","first_line":"what they say when first met","voice":"voice for TTS in 6-10 words","faction":"",${KIT}}`;
+    const els = s.bible.elements.map(e => e.name).join(', ');
+    for (const [ci, c] of s.bible.cast.entries()) {
+      if (c.approved) continue;
+      const others = s.bible.cast.filter(x => x !== c && x.personality).map(x => `${x.name}: ${String(x.personality).slice(0, 60)}`).join(' | ');
+      const { obj, score } = await loop(s, `Character ${ci + 1} of ${s.bible.cast.length}`,
+        () => askJSON(WRITER, `${ctxt}\n\nOTHER CHARACTERS (stay distinct from them): ${others || '-'}\nElements: ${els}\n\nWrite the full profile of ${c.name}, ${c.role} (${c.importance}). Return ${shape}`, 1200, 0.9, j => j.name && j.personality && j.kit),
+        (o) => askJSON(CRITIC, `${ctxt}\n\nOTHER CHARACTERS: ${others || '-'}\n\nPROFILE:\n${JSON.stringify(o)}\n\nCheck: memorable and distinct voice, fits the outline and world, flaw is real, secret matters to the plot, kit matches who they are, adult. ${RUBRIC(['distinct', 'depth', 'plot_fit', 'kit_fit'])}`, 600, 0.3, j => j.scores),
+        (o, iss) => askJSON(WRITER, `${ctxt}\n\nPROFILE:\n${JSON.stringify(o)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the profile fixing the notes. Same JSON shape ${shape}`, 1200, 0.85, j => j.name && j.personality && j.kit),
+        (o) => [...(MINOR_RE.test(`${o.role} ${o.appearance} ${o.image_tags}`) || (+o.age && +o.age < 18) ? [{ where: 'age', problem: 'must be an adult', fix: 'make them 18+' }] : []),
+          ...(BAD_NAMES.test(o.name || '') ? [{ where: 'name', problem: 'overused AI name', fix: 'rename' }] : [])]);
+      Object.assign(c, obj, { name: c.name, importance: c.importance, episodes: c.episodes, age: Math.max(18, +obj.age || 25), approved: true, score });
+      save(s);
+    }
+  }
+  async function stFoes(s, w) {
+    const ctxt = `${worldBrief(w)}\n\n${conceptBrief(s.bible)}\n\nOUTLINE:\n${outlineBrief(s.bible)}`;
+    const lore = (w?.lorebook || []).filter(e => e.kind === 'creature').map(e => `${e.title}: ${e.text}`).join('\n');
+    const j = await askJSON(WRITER, `${ctxt}\n\nWorld creatures:\n${lore || '-'}\nElements: ${s.bible.elements.map(e => e.name).join(', ')}\n\n` +
+      `Design the enemies of this season: 4-6 regular enemy types (soldiers, beasts, monsters) and one boss per act (the last is the antagonist or their champion). ` +
+      `Return {"foes":[{"name":"","type":"regular|boss","act":1,"episode":0,"look":"one sentence","image_tags":"10-20 danbooru tags","tactic":"how it fights",${KIT}}]}`, 1800, 0.85, j => Array.isArray(j.foes) && j.foes.length >= 2);
+    s.bible.foes = j.foes.filter(f => f?.name);
+    note(s, `Enemies designed: ${s.bible.foes.length}`);
+  }
+  async function stEpisodes(s, w) {
+    const N = s.episodes; s.bible.episodes ||= [];
+    const cast = s.bible.cast.map(c => `${c.name} (${c.role}; wants ${String(c.want || '').slice(0, 50)}; secret: ${String(c.secret || '').slice(0, 60)})`).join('\n');
+    const shape = `{"n":1,"title":"","opening":"2-3 sentences that set the scene for the title card","location":"region",` +
+      `"beats":[{"step":"what should happen (a situation, not a forced action)","done_when":"how the narrator knows it happened","who":"characters involved"}],` +
+      `"must_happen":["plot points this episode cannot end without"],"optional":["side moments the player may find"],` +
+      `"pressure":["1 subtle hint if the player wanders off","2 a character pushes the plot","3 an event brings the plot to the player"],` +
+      `"choice":{"moment":"when it appears","question":"","options":[{"label":"","consequence":""}]},` +
+      `"key_scenes":[{"scene":"a dramatic moment worth an illustration","who":["names"],"art":"15-25 danbooru tags for the picture"}],"boss":"name or none","cliffhanger":"","recap":"1-2 sentences, what happened (for memory)"}`;
+    for (let n = 1; n <= N; n++) {
+      if (s.bible.episodes[n - 1]?.approved) continue;
+      const o = s.bible.outline[n - 1] || { n, title: 'Episode ' + n };
+      const prev = s.bible.episodes.slice(Math.max(0, n - 4), n - 1).filter(Boolean).map(e => `Ep${e.n} "${e.title}": ${e.recap} Cliff: ${e.cliffhanger}`).join('\n');
+      const ctxt = `${worldBrief(w)}\n\n${hero(s)}\n\n${conceptBrief(s.bible)}\n\nSEASON OUTLINE:\n${outlineBrief(s.bible)}\n\nCAST:\n${cast}\n\nRECENT EPISODES (as written):\n${prev || '(this is the first)'}`;
+      const { obj, score } = await loop(s, `Episode ${n}`,
+        () => askJSON(WRITER, `${ctxt}\n\nWrite episode ${n}: "${o.title}" (${o.location}). Outline: ${o.summary} Choice: ${o.choice}. Reveal: ${o.reveal}. Cliffhanger: ${o.cliffhanger}\n` +
+          `3-5 beats, each reachable in several ways (the player is free). The opening hooks immediately. 1-2 key scenes. Return ${shape}`, 1700, 0.9, j => Array.isArray(j.beats) && j.beats.length >= 2 && j.cliffhanger),
+        (e) => askJSON(CRITIC, `${ctxt}\n\nEPISODE ${n} DRAFT:\n${JSON.stringify(e)}\n\nCheck: continuity with the recent episodes and cast secrets, it makes sense, it is interesting, beats can be reached in more than one way (agency), the choice really matters, the cliffhanger lands. ${RUBRIC(['continuity', 'sense', 'interest', 'agency', 'cliffhanger'])}`, 800, 0.3, j => j.scores),
+        (e, iss) => askJSON(WRITER, `${ctxt}\n\nEPISODE ${n} DRAFT:\n${JSON.stringify(e)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the episode fixing every note. Same JSON shape ${shape}`, 1700, 0.85, j => Array.isArray(j.beats) && j.beats.length >= 2),
+        (e) => [...(MINOR_RE.test(JSON.stringify(e)) ? [{ where: 'characters', problem: 'a minor appears', fix: 'only adults' }] : []),
+          ...((e.beats || []).length > 6 ? [{ where: 'beats', problem: 'too many beats', fix: 'merge into 3-5' }] : [])]);
+      s.bible.episodes[n - 1] = { ...obj, n, title: obj.title || o.title, approved: true, score };
+      note(s, `Episode ${n} of ${N} approved`, +score.toFixed(2));
+    }
+  }
+  async function stTableRead(s, w) {
+    const comp = s.bible.episodes.map(e => `Ep${e.n} "${e.title}" @${e.location}: ${e.recap} | choice: ${e.choice?.question || '-'} | cliff: ${e.cliffhanger}`).join('\n');
+    const r = await askJSON(CRITIC, `${conceptBrief(s.bible)}\n\nCAST: ${s.bible.cast.map(c => `${c.name} (${c.role}, secret: ${String(c.secret).slice(0, 60)})`).join('; ')}\n\nTHE WHOLE SEASON:\n${comp}\n\n` +
+      `Table read of the full season. Find the biggest problems across episodes: plot holes, forgotten setups, a secret never revealed, a character who vanishes, repetitive episodes, a weak finale. ` +
+      `Put the episode number in "where". ${RUBRIC(['coherence', 'payoffs', 'momentum', 'finale'])}`, 900, 0.3, j => j.scores).catch(e => { if (e.pause) throw e; return { scores: {}, issues: [] }; });
+    const sc = Object.values(r.scores || {}).map(Number).filter(Boolean); s.bible.review = { scores: r.scores, avg: sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null };
+    note(s, `Table read: ${s.bible.review.avg ? s.bible.review.avg.toFixed(1) + '/5' : 'done'} · ${(r.issues || []).length} fixes`, s.bible.review.avg);
+    const byEp = {};
+    for (const x of (r.issues || []).slice(0, 5)) for (const n of (String(x.where || '').match(/\d+/g) || []).map(Number)) if (n >= 1 && n <= s.episodes) (byEp[n] ||= []).push(x);
+    for (const [n, iss] of Object.entries(byEp)) {
+      const e = s.bible.episodes[n - 1];
+      note(s, `Table read: fixing episode ${n}`);
+      const fixed = await askJSON(WRITER, `${conceptBrief(s.bible)}\n\nTHE WHOLE SEASON:\n${comp}\n\nEPISODE ${n}:\n${JSON.stringify(e)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite episode ${n} to fix the notes without breaking other episodes. Same JSON shape.`, 1700, 0.8,
+        j => Array.isArray(j.beats) && j.beats.length >= 2).catch(err => { if (err.pause) throw err; return null; });
+      if (fixed) s.bible.episodes[n - 1] = { ...e, ...fixed, n: +n, approved: true };
+      save(s);
+    }
+  }
+
+  // ---------------- assets ----------------
+  const STYLE_FALLBACK = { pos: 'masterpiece, best quality, anime screencap, anime coloring', neg: 'lowres, bad anatomy, bad hands, text, watermark, worst quality' };
+  const EXPR = { neutral: 'calm, slight smile', happy: 'happy, smile, open mouth, sparkling eyes', flirty: 'seductive smile, half-closed eyes, blush, looking at viewer', shy: 'shy, blush, looking away, embarrassed',
+    annoyed: 'annoyed, frown, pout, crossed arms', angry: 'angry, glaring, furrowed brow, clenched teeth', sad: 'sad, teary eyes, frown, looking down', surprised: 'surprised, wide eyes, open mouth' };
+  function sdxl(s, pos, w, h, face) {
+    const st = (ctx.STYLES || []).find(x => x.id === s.art?.style) || (ctx.STYLES || [])[0] || {};
+    const P = `${s.art?.pos || st.pos || STYLE_FALLBACK.pos}, ${pos}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}, child, loli, shota, aged down`;
+    const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
+    const wf = { '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } }, '5': { class_type: 'EmptyLatentImage', inputs: { width: w, height: h, batch_size: 1 } },
+      '6': { class_type: 'CLIPTextEncode', inputs: { text: P, clip } }, '7': { class_type: 'CLIPTextEncode', inputs: { text: N, clip } },
+      '3': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: st.steps || 28, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 1, model: ['4', 0], positive: ['6', 0], negative: ['7', 0], latent_image: ['5', 0] } },
+      '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } }, '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/story', images: ['8', 0] } } };
+    if (st.clipSkip > 1) wf['10'] = { class_type: 'CLIPSetLastLayer', inputs: { stop_at_clip_layer: -st.clipSkip, clip: ['4', 1] } };
+    if (face && s.art?.face) {
+      wf['20'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: 'ip-adapter-plus-face_sdxl_vit-h.safetensors' } };
+      wf['21'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors' } };
+      wf['22'] = { class_type: 'LoadImage', inputs: { image: face } };
+      wf['23'] = { class_type: 'IPAdapterAdvanced', inputs: { model: ['4', 0], ipadapter: ['20', 0], image: ['22', 0], clip_vision: ['21', 0], weight: 0.45, weight_type: 'linear', combine_embeds: 'concat', start_at: 0, end_at: 0.6, embeds_scaling: 'V only' } };
+      wf['3'].inputs.model = ['23', 0];
+    }
+    return wf;
+  }
+  async function paint(s, kind, wf) {
+    while (userBusy()) { setLabel(cur, 'Waiting: you are chatting'); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
+    if (svc.kobold.state === 'running') await ctx.stop('kobold', 'story-art').catch(() => {});   // hand the GPU to the painter (comes back the moment you chat)
+    const job = addJob(kind, wf); job.storyRoom = true;
+    while (!job.finishedAt && job.state !== 'done' && job.state !== 'error') { await sleep(1500); if (cur?.stop) { job.cancel = true; throw Object.assign(new Error('paused'), { pause: true }); } }
+    if (job.state !== 'done' || !job.outputs?.[0]) throw new Error(job.error || 'image failed');
+    return job.outputs[0].url;
+  }
+  // copy a finished picture into ComfyUI's input folder so it can be a face reference
+  async function asFaceRef(url, name) {
+    try { const buf = await ctx.fetchLocal(url); const dir = path.join(CFG.comfy.dir, 'input'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), buf); return name; } catch (e) { return null; }
+  }
+  function planAssets(s, w) {
+    const q = [], add = (o) => q.push({ ...o, done: false });
+    add({ k: 'cover', label: 'Cover art' });
+    s.bible.cast.forEach((c, i) => add({ k: 'portrait', who: c.name, label: `Portrait ${i + 1} of ${s.bible.cast.length}` }));
+    s.bible.episodes.forEach(e => add({ k: 'card', ep: e.n, label: `Episode ${e.n} title card` }));
+    const locs = [...new Set(s.bible.episodes.map(e => e.location).filter(Boolean))].slice(0, 10);
+    locs.forEach((l, i) => add({ k: 'location', loc: l, label: `Location ${i + 1} of ${locs.length}` }));
+    (s.bible.foes || []).forEach((f, i) => add({ k: 'foe', who: f.name, label: `${f.type === 'boss' ? 'Boss' : 'Enemy'} art ${i + 1} of ${s.bible.foes.length}` }));
+    s.bible.episodes.forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => add({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}` })));
+    s.bible.cast.filter(c => c.importance === 'main').forEach((c, i, all) => { for (const m of Object.keys(EXPR)) if (m !== 'neutral') add({ k: 'expr', who: c.name, mood: m, label: `Expressions: main character ${i + 1} of ${all.length}` }); });
+    return q;
+  }
+  async function stAssets(s, w) {
+    s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
+    save(s);
+    const castBy = (n) => s.bible.cast.find(c => c.name === n), region = (l) => (w?.regions || []).find(r => r.name.toLowerCase() === String(l).toLowerCase() || String(l).toLowerCase().includes(r.name.toLowerCase()));
+    const tone = `${s.tone || ''}`.slice(0, 40);
+    for (const a of s.assets.queue) {
+      if (a.done) continue;
+      note(s, a.label);
+      try {
+        if (a.k === 'cover') { s.assets.cover = await paint(s, 'image', sdxl(s, `key visual, dramatic, cinematic lighting, ${s.bible.cast.filter(c => c.importance === 'main').slice(0, 2).map(c => c.image_tags).join(', ')}, ${tone}`, 832, 1216)); }
+        else if (a.k === 'portrait') {
+          const c = castBy(a.who); if (!c) { a.done = true; continue; }
+          const url = await paint(s, 'image', sdxl(s, `solo, ${c.image_tags}, upper body, portrait, looking at viewer, detailed background`, 832, 1216));
+          c.portrait = url; s.assets.faces[c.name] = await asFaceRef(url, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`);
+          // a real character card, so every chat feature (speech rows, voice, expressions) works in play
+          const data = { name: c.name, description: `${c.appearance || ''}\n\n${c.role || ''}`.trim(), personality: `${c.personality || ''}\nSpeech: ${c.speech || ''}\nWants: ${c.want || ''}\nFears: ${c.fear || ''}`.trim(),
+            scenario: `${s.title}: ${s.logline}`, first_mes: c.first_line || `*${c.name} looks you over.*`, mes_example: '', tags: ['story', s.title],
+            creator_notes: `Cast of the story "${s.title}"`, extensions: { nightdeck: { world: s.worldId, story: s.id, role: c.role || '', age: c.age, image_tags: c.image_tags || '', voice_desc: c.voice || '', kit: c.kit || null } } };
+          c.file = await saveCard({ data, avatar: url, file: c.file || null, overwrite: !!c.file });
+        }
+        else if (a.k === 'card') { const e = s.bible.episodes[a.ep - 1], r = region(e.location);
+          s.assets.cards[a.ep] = await paint(s, 'image', sdxl(s, `no humans, scenery, wide shot, ${r ? r.kind + ', ' : ''}${String(e.location || '').toLowerCase()}, ${String(e.opening || '').slice(0, 160)}, cinematic, dramatic sky`, 1216, 832)); }
+        else if (a.k === 'location') { const r = region(a.loc);
+          s.assets.locations[a.loc] = await paint(s, 'image', sdxl(s, `no humans, scenery, ${r?.kind || ''}, ${String(r?.desc || a.loc).slice(0, 200)}, detailed background, atmospheric`, 1216, 832)); }
+        else if (a.k === 'foe') { const f = (s.bible.foes || []).find(x => x.name === a.who);
+          s.assets.foes[a.who] = await paint(s, 'image', sdxl(s, `solo, ${f?.image_tags || f?.look || a.who}, full body, battle stance, dynamic pose, dark background${f?.type === 'boss' ? ', imposing, glowing aura' : ''}`, 832, 1216)); }
+        else if (a.k === 'cg') { const e = s.bible.episodes[a.ep - 1], ks = e.key_scenes[a.i]; const lead = (ks.who || []).map(castBy).find(Boolean);
+          const url = await paint(s, lead && s.assets.faces[lead.name] ? 'imageface' : 'image', sdxl(s, `${ks.art || ks.scene}, ${lead ? lead.image_tags : ''}, cinematic, dramatic lighting`, 1216, 832, lead && s.assets.faces[lead.name]));
+          s.assets.gallery.push({ ep: a.ep, scene: ks.scene, url }); }
+        else if (a.k === 'expr') { const c = castBy(a.who); if (!c?.file) { a.done = true; continue; }
+          const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', sdxl(s, `solo, (${EXPR[a.mood]}:1.35), ${c.image_tags}, upper body, portrait, facing viewer, simple background`, 832, 1216, s.assets.faces[c.name]));
+          const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, a.mood + '.png'), await ctx.fetchLocal(url));
+          if (!fs.existsSync(path.join(dir, 'neutral.png')) && c.portrait) fs.writeFileSync(path.join(dir, 'neutral.png'), await ctx.fetchLocal(c.portrait)); }
+        a.done = true;
+      } catch (e) { if (e.pause) throw e; a.done = true; a.failed = String(e.message).slice(0, 120); log(`Story room: ${a.label} failed: ${e.message}`); }
+      save(s);
+    }
+  }
+
+  // ---------------- the job runner (one story at a time, others wait in line) ----------------
+  const line = [];
+  async function run(id) {
+    if (cur) { if (!line.includes(id) && cur.id !== id) line.push(id); return; }
+    cur = { id, stop: false };
+    let s = load(id);
+    try {
+      if (!s) throw new Error('story not found');
+      const w = loadWorld(s.worldId);
+      s.status = 'writing'; s.bible ||= {}; s.job ||= { stage: 'concept' }; s.error = null; save(s);
+      log(`Story room: working on "${s.title}" (${s.job.stage})`);
+      for (const st of STAGES) {
+        if (STAGES.indexOf(st) < STAGES.indexOf(s.job.stage)) continue;
+        if (st === 'done') break;
+        s.job.stage = st; s.progress = { stage: st, stageName: STAGE_NAME[st], label: STAGE_NAME[st] + '…' }; if (st === 'assets') s.status = 'painting'; save(s);
+        const fn = { concept: stConcept, outline: stOutline, cast: stCast, foes: stFoes, episodes: stEpisodes, tableread: stTableRead, assets: stAssets }[st];
+        if (st === 'assets' && s.art?.skip) continue;
+        await fn(s, w); save(s);
+        if (st === 'tableread') { s.playable = true; save(s); }
+      }
+      s.job.stage = 'done'; s.status = 'ready'; s.playable = true; s.progress = { stage: 'done', stageName: 'Done', label: 'Ready to play' }; save(s);
+      log(`Story room: "${s.title}" is ready`);
+      if (svc.kobold.state === 'paused' && svc.kobold.pausedBy === 'story-art') ensure('kobold', 'story art finished');
+    } catch (e) {
+      s = load(id) || s;
+      if (e.pause) { s.status = 'paused'; s.progress = { ...(s.progress || {}), label: 'Paused' }; }
+      else { s.status = 'error'; s.error = String(e.message).slice(0, 200); log(`Story room error: ${e.message}`); }
+      save(s);
+    } finally {
+      cur = null; const next = line.shift(); if (next) setTimeout(() => run(next), 1000);
+    }
+  }
+  // resume whatever was interrupted by a restart/crash
+  setTimeout(() => { for (const f of fs.readdirSync(DIR)) { const s = load(f.replace(/\.json$/, '')); if (s && ['writing', 'painting', 'queued'].includes(s.status)) run(s.id); } }, 20e3);
+
+  const summary = (s) => ({ id: s.id, title: s.title, logline: s.logline, worldId: s.worldId, episodes: s.episodes, status: s.status, playable: !!s.playable, cover: s.assets?.cover || null,
+    progress: { ...(s.progress || {}), pct: pct(s) }, updated: s.updated, created: s.created, error: s.error || null });
+  const spoilerFree = (s) => ({ ...summary(s), premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, protagonist: s.protagonist, art: s.art, log: (s.log || []).slice(-30),
+    review: s.bible?.review || null });
+
+  // ---------------- HTTP ----------------
+  async function handle(p, r, res, { json, readBody, serveFile }) {
+    if (!p.startsWith('/api/stories')) return false;
+    const parts = p.split('/').filter(Boolean), id = safe(parts[2] || ''), act = parts[3] || '';
+    const body = async () => JSON.parse((await readBody(r)) || '{}');
+    if (!id && r.method === 'GET') { json(res, 200, fs.readdirSync(DIR).filter(f => f.endsWith('.json')).map(f => load(f.slice(0, -5))).filter(Boolean).map(summary).sort((a, b) => (b.updated || 0) - (a.updated || 0))); return true; }
+    if (!id && r.method === 'POST') {   // new draft (baseline)
+      const b = await body(); const s = { id: 's' + Date.now().toString(36), created: Date.now(), status: 'draft', ...b, bible: null, assets: null, log: [] };
+      save(s); json(res, 200, summary(s)); return true;
+    }
+    const s = load(id); if (!s) { json(res, 404, { error: 'no such story' }); return true; }
+    if (!act && r.method === 'GET') { json(res, 200, spoilerFree(s)); return true; }
+    if (act === 'bible' && r.method === 'GET') { json(res, 200, { bible: s.bible || {}, assets: s.assets || {}, log: s.log || [] }); return true; }   // "peek": spoilers
+    if (act === 'play' && r.method === 'GET') {   // what the game needs to run it (the client keeps it hidden from the player)
+      json(res, 200, { id: s.id, title: s.title, worldId: s.worldId, protagonist: s.protagonist, concept: s.bible?.concept || null, outline: s.bible?.outline || [], episodes: s.bible?.episodes || [],
+        cast: (s.bible?.cast || []).map(c => ({ name: c.name, role: c.role, file: c.file, importance: c.importance, kit: c.kit, portrait: c.portrait, episodes: c.episodes, secret: c.secret, want: c.want })),
+        foes: s.bible?.foes || [], elements: s.bible?.elements || [], assets: s.assets || {} }); return true;
+    }
+    if (!act && r.method === 'PUT') {   // edit baseline (only while it is a draft)
+      const b = await body(); if (s.status !== 'draft' && !b.force) { json(res, 409, { error: 'already written' }); return true; }
+      for (const k of ['title', 'logline', 'premise', 'question', 'tone', 'acts', 'cast', 'episodes', 'protagonist', 'art', 'worldId', 'idea']) if (k in b) s[k] = b[k];
+      save(s); json(res, 200, summary(s)); return true;
+    }
+    if (act === 'start' && r.method === 'POST') { if (s.status === 'ready') { json(res, 200, summary(s)); return true; } s.status = cur ? 'queued' : 'writing'; save(s); run(s.id); json(res, 200, summary(s)); return true; }
+    if (act === 'pause' && r.method === 'POST') { if (cur?.id === s.id) cur.stop = true; else { const i = line.indexOf(s.id); if (i >= 0) line.splice(i, 1); s.status = 'paused'; save(s); } json(res, 200, { ok: true }); return true; }
+    if (act === 'rewrite' && r.method === 'POST') {   // start over from a stage (e.g. redo the art)
+      const b = await body(); const st = STAGES.includes(b.stage) ? b.stage : 'concept';
+      if (cur?.id === s.id) { json(res, 409, { error: 'busy' }); return true; }
+      s.job = { stage: st }; if (st === 'assets') s.assets = null; save(s); run(s.id); json(res, 200, { ok: true }); return true;
+    }
+    if (!act && r.method === 'DELETE') {
+      if (cur?.id === s.id) cur.stop = true;
+      const t = path.join(ROOT, 'data', 'trash'); fs.mkdirSync(t, { recursive: true }); fs.renameSync(file(s.id), path.join(t, 'story_' + s.id + '.json'));
+      json(res, 200, { ok: true }); return true;
+    }
+    json(res, 404, { error: 'unknown' }); return true;
+  }
+  return { handle, userChatted: () => { lastUserLLM = Date.now(); }, running: () => cur?.id || null };
+};

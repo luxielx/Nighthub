@@ -843,6 +843,7 @@ function serveFile(res, file) {
 }
 async function proxy(r, res, n, prefix) {
   const s = svc[n];
+  if (n === 'kobold' && STORY) { STORY.userChatted(); if (s.state === 'paused' && s.pausedBy === 'story-art') await ensure('kobold', 'you are chatting (story art waits)'); }
   if (s.state === 'paused') return json(res, 503, { error: 'paused', service: n, message: 'Paused while a GPU job runs. Resumes automatically.' });
   if (!['running', 'external'].includes(s.state)) {
     const ok = await ensure(n, 'requested by the app');
@@ -854,6 +855,9 @@ async function proxy(r, res, n, prefix) {
   r.pipe(up);
 }
 
+// writers' room for stories (background job)
+let STORY = null;
+setTimeout(() => { try { STORY = require('./storyroom')({ ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
     const u = new URL(r.url, 'http://127.0.0.1');
@@ -882,6 +886,7 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'GET') { try { return json(res, 200, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (e) { return json(res, 200, {}); } }
       if (r.method === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); const b = JSON.parse(await readBody(r)); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} fs.writeFileSync(f, JSON.stringify({ ...d, ...b })); return json(res, 200, { ok: true }); }
     }
+    if (STORY && p.startsWith('/api/stories') && await STORY.handle(p, r, res, { json, readBody, serveFile })) return;
     if (p === '/api/worlds' || p.startsWith('/api/worlds/')) {   // RPG worlds (lore, regions, factions, people)
       const dir = path.join(ROOT, 'data', 'worlds'); fs.mkdirSync(dir, { recursive: true });
       const id = safe(p.slice(12)).replace(/\.json$/, '');
