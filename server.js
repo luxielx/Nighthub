@@ -1144,6 +1144,13 @@ const server = http.createServer(async (r, res) => {
       });
       return;
     }
+    // small shared documents (relationship stats, social feed): GET the doc, POST {doc} to replace it
+    if (p.startsWith('/api/kv/')) {
+      const ns = p.split('/')[3] || ''; if (!/^[a-z0-9_-]{1,30}$/.test(ns)) return json(res, 400, { error: 'bad name' });
+      const f = path.join(ROOT, 'data', 'kv_' + ns + '.json');
+      if (r.method === 'GET') { try { return json(res, 200, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (e) { return json(res, 200, {}); } }
+      if (r.method === 'POST') { const raw = await readBody(r, 4e6); const b = JSON.parse(raw || '{}'); fs.writeFileSync(f + '.tmp', JSON.stringify(b.doc || {})); fs.renameSync(f + '.tmp', f); return json(res, 200, { ok: true }); }
+    }
     // 📱 phone: text threads with each girl, kept apart from in-person chats
     if (p.startsWith('/api/phone')) {
       const f = path.join(ROOT, 'data', 'phone.json'); let P = {}; try { P = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} P.threads ||= {};
@@ -1154,9 +1161,10 @@ const server = http.createServer(async (r, res) => {
       const T = P.threads[file] ||= { msgs: [] };
       if (p === '/api/phone/t' && r.method === 'GET') return json(res, 200, { msgs: T.msgs.slice(-300) });
       if (p === '/api/phone/t' && r.method === 'POST') {
-        for (const m of [].concat(b.msg || [])) T.msgs.push({ from: m.from === 'her' ? 'her' : 'me', text: String(m.text || '').slice(0, 2000), img: m.img || null, t: m.t || Date.now(), read: m.from !== 'her' || !!m.read });
+        for (const m of [].concat(b.msg || [])) T.msgs.push({ from: m.from === 'her' ? 'her' : 'me', text: String(m.text || '').slice(0, 2000), img: m.img || null, media: m.media || null, t: m.t || Date.now(), read: m.from !== 'her' || !!m.read });
         T.msgs = T.msgs.slice(-600); keep(); return json(res, 200, { ok: true, n: T.msgs.length });
       }
+      if (p === '/api/phone/save' && r.method === 'POST') { if (Array.isArray(b.msgs)) { T.msgs = b.msgs.slice(-600).map(m => ({ from: m.from === 'her' ? 'her' : 'me', text: String(m.text || '').slice(0, 2000), img: m.img || null, media: m.media || null, t: m.t || Date.now(), read: !!m.read })); keep(); } return json(res, 200, { ok: true }); }
       if (p === '/api/phone/read' && r.method === 'POST') { T.msgs.forEach(m => m.read = true); keep(); return json(res, 200, { ok: true }); }
       if (p === '/api/phone/clear' && r.method === 'POST') { delete P.threads[file]; keep(); return json(res, 200, { ok: true }); }
       return json(res, 404, { error: 'not found' });

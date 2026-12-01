@@ -76,6 +76,7 @@ async function useInChat(c, scope, x) {
   if (x.kind === 'gift') {
     const st = relState(c.file); st.affection = Math.max(0, Math.min(100, st.affection + r.gain)); st.lastChange = { a: r.gain, t: 0, why: 'gift: ' + x.name };
     GIFT_NOTE = `${S.user} just gave ${c.name} a gift: ${x.name} (${x.desc}). ${r.tier === 'loves' ? `She LOVES this kind of gift (${x.cat}); show real delight, it touches her.` : r.tier === 'dislikes' ? `She does not like this kind of gift (${x.cat}); react honestly in character (polite, awkward or teasing), not cruel.` : 'She likes it; react warmly in character.'} Do not mention numbers or game terms.`;
+    relBump(c.file, 'gifts', 1, `You gave her ${x.name}${r.tier === 'loves' ? ' (she loved it)' : r.tier === 'dislikes' ? ' (not her thing)' : ''}`); if (r.tier === 'loves') relBump(c.file, 'giftsLoved');
     toast(r.tier === 'loves' ? `💗 She loves it! +${r.gain} affection` : r.tier === 'dislikes' ? `😕 Not her thing… ${r.gain} affection` : `💕 +${r.gain} affection`);
     $('#input').value = `*gives you the ${x.name.toLowerCase()}*`;
   } else if (x.id === 'film') {

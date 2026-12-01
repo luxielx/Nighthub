@@ -19,9 +19,11 @@ async function askDate(viaTicket = false) {
   if (!cur || isGroup() || isAdventure()) return toast('Dates are for 1:1 chats');
   if (dateOn()) return endDate(false);
   const c = who(), a = chatState.affection ?? 40;
-  if (!viaTicket && a < 30 && Math.random() > a / 40) {   // too early: she may say no (an invitation from the Bag always works)
-    GIFT_NOTE = `${S.user} asked ${c.name} out on a date, but it is too early for her: she declines in character (kind, teasing or flustered), maybe hinting he should get to know her better first.`;
-    $('#input').value = '*asks you out on a date*'; return send();
+  await relLoad(); const odds = dateOdds(c, viaTicket);
+  if (!odds.yes) {   // she can say no: affection, trust, mood, personality, timing all count
+    relBump(c.file, 'datesDeclined', 1, 'Turned down a date');
+    GIFT_NOTE = `${S.user} asked ${c.name} out on a date and she says no this time${odds.why.length ? ` (${odds.why.join('; ')})` : ''}. Decline in character: kind, teasing, flustered or cool, whatever fits her; she may hint at what would change her mind. Do not mention numbers.`;
+    $('#input').value = viaTicket ? '*hands you a date invitation* Will you go out with me?' : '*asks you out on a date*'; return send();
   }
   toast(`Planning a date with ${c.name}…`);
   let plan; try { plan = await planDate(c); } catch (e) { return toast('Could not plan the date: ' + e.message); }
@@ -53,6 +55,7 @@ async function endDate(auto = true) {
     typeof onMilestone === 'function' && onMilestone('first_date', c);
     (chatState.memory ||= { summary: '', facts: [] }); (chatState.memory.facts ||= []).push(`Went on a date with ${S.user}: ${d.plan.title} at ${d.plan.place}.`);
     if (d.plan.keepsake?.name && (chatState.affection || 0) >= 35) giveKeepsake(c, { kind: 'date', key: 'date:' + d.at, name: d.plan.keepsake.name, desc: d.plan.keepsake.note, icon: d.plan.keepsake.icon });
+    relBump(c.file, 'dates', 1, `Date: ${d.plan.title} (${d.plan.place})`); relOf(c.file).lastDate = Date.now(); relSave();
     toast(`💞 Date over: ${d.plan.title} · +8 affection`);
   } else if (!auto) toast('Date ended early');
   saveChat(); renderDateBtn(); renderRel?.(true);
@@ -61,7 +64,7 @@ setInterval(() => { if (dateOn() && repliesSince(chatState.date.start + 1) >= 5)
 // ----- keepsakes she gives you -----
 async function giveKeepsake(c, k) {
   const r = await fetch('/api/inv/keepsake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: cardScope(c), from: c.name, file: c.file, ...k }) }).then(r => r.json()).catch(() => null);
-  if (r?.ok) toast(`🎀 ${c.name} gave you: ${k.name}`);
+  if (r?.ok) { toast(`🎀 ${c.name} gave you: ${k.name}`); relBump(c.file, 'keepsakes', 1, `She gave you ${k.name}`); }
 }
 // as you get closer she gives you something personal (once per level)
 const KEEP_LEVELS = [50, 75, 90];

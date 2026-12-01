@@ -1,141 +1,193 @@
-// ---------- 📱 Phone: text threads with the girls, separate from being together in person ----------
-const PHONE = { open: false, view: 'list', file: null, cache: {}, threads: {}, busy: false };
+// ---------- 📱 Phone: texts with the girls (and their world's version of a phone), apart from being together ----------
+const PHONE = { open: false, view: 'home', file: null, cache: {}, threads: {}, busy: false, dev: {} };
 const pApi = (p, b) => fetch('/api/phone' + p, b ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : undefined).then(r => r.json());
-// does her world have phones? (a fantasy kingdom or a wuxia empire does not)
+// ----- does her world have phones? if not, what do they use instead? -----
 const NO_PHONE = /\b(kingdom|empire|dynasty|medieval|feudal|sword|sorcer|magic|mage|witch|cultivat|sect|wuxia|xianxia|monaster|knight|castle|guild|oath|tribe|ancient|edo|heian|joseon|tang|ming|victorian|steampunk|samurai|ronin|elven|dragon|realm|fae)\b/i;
 const HAS_PHONE = /\b(modern|contemporary|city|cyber|neon|sci-?fi|future|space|school|college|universit|office|idol|phone|smartphone|internet|online|stream|corporate|apartment|subway|tokyo|seoul|shanghai|bar|caf[eé]|club|hacker|android)\b/i;
-function phoneWorld(c) {
-  const nd = c?.data?.extensions?.nightdeck || {}, wid = nd.world || nd.rpg?.world, w = wid && typeof WCACHE !== 'undefined' ? WCACHE[wid] : null;
+const worldOfCard = (c) => { const nd = c?.data?.extensions?.nightdeck || {}, wid = nd.world || nd.rpg?.world; return wid && typeof WCACHE !== 'undefined' ? WCACHE[wid] || null : null; };
+function phoneWorld(c) {   // true = a modern world with real phones (also used by the social app)
   if (S.phoneOK?.[c.file] != null) return S.phoneOK[c.file];
+  const w = worldOfCard(c); if (w?.device) return !!w.device.modern;
   const text = w ? `${w.genre || ''} ${w.name || ''} ${w.tagline || ''} ${w.tone || ''} ${(w.lore || '').slice(0, 600)}` : `${c.data?.scenario || ''} ${(c.data?.description || '').slice(0, 800)}`;
-  if (w?.tech) return w.tech === 'phone';
   const yes = (text.match(new RegExp(HAS_PHONE, 'gi')) || []).length, no = (text.match(new RegExp(NO_PHONE, 'gi')) || []).length;
-  return w ? yes > no : no <= yes || no < 2;   // your own characters: modern unless clearly not
+  return w ? yes > no : no <= yes || no < 2;
 }
-function contacts() {
-  return chars.filter(c => cardKind(c) === 'character' && !isGroup(c) && phoneWorld(c) &&
+async function deviceOf(c) {
+  if (PHONE.dev[c.file]) return PHONE.dev[c.file];
+  const nd = c?.data?.extensions?.nightdeck || {}, wid = nd.world || nd.rpg?.world, w = wid ? await getWorld(wid).catch(() => null) : null;
+  let d = { name: 'phone', images: true, video: true, modern: true, how: '' };
+  if (w?.device) d = w.device;
+  else if (!phoneWorld(c) && w) {
+    try {
+      const j = await strictJSON('You design believable worldbuilding details. One JSON object only. Never use double quotes inside strings.',
+        `World: ${w.name}. ${w.tagline || ''}\n${(w.lore || '').slice(0, 700)}\n\nPeople here have no phones. What do they use to send short messages to someone far away? Use something that exists in this world, or invent one that fits its magic or technology (a sending stone, a jade message talisman, folded spirit cranes…). ` +
+        `Return {"name":"2-4 words","how":"one sentence: how it works","images":true|false (can it carry a picture of the sender?)}`, 260, 0.8, j => j.name);
+      d = { name: String(j.name).toLowerCase(), how: j.how || '', images: !!j.images, video: false, modern: false };
+      w.device = d; await putWorld(w);
+    } catch (e) { d = { name: 'message stone', how: 'a pair of stones that carry written words', images: false, video: false, modern: false }; }
+  }
+  return PHONE.dev[c.file] = d;
+}
+function contacts() {   // everyone you have met (or recruited)
+  return chars.filter(c => cardKind(c) === 'character' && !isGroup(c) &&
     (CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n || (typeof JADE !== 'undefined' && JADE.unlocked?.has(c.file)) || !c.data?.extensions?.nightdeck?.world));
 }
 const herAff = (c) => META?.[c.file]?.mem?.rel?.a ?? (cur?.file === c.file ? chatState?.affection : null) ?? 35;
-function unreadTotal() { return Object.values(PHONE.threads).reduce((a, t) => a + (t.unread || 0), 0); }
+const unreadTotal = () => Object.values(PHONE.threads).reduce((a, t) => a + (t.unread || 0), 0);
 async function phoneRefresh() {
   const j = await pApi('').catch(() => null); if (j?.threads) PHONE.threads = j.threads;
   const b = $('#wbPhone'); if (b) { const n = unreadTotal(); b.querySelector('em').textContent = n || ''; b.classList.toggle('has', !!n); }
 }
 async function threadOf(file) { const j = await pApi('/t?file=' + encodeURIComponent(file)).catch(() => ({ msgs: [] })); PHONE.cache[file] = j.msgs || []; return PHONE.cache[file]; }
+const saveThread = (file) => pApi('/save', { file, msgs: PHONE.cache[file] || [] });
 const timeLbl = (t) => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 
 // ----- her texting voice -----
-function textSystem(c) {
-  const d = c.data || {}, a = herAff(c), stage = typeof stageOf === 'function' ? stageOf(a) : null;
-  const act = typeof nowActivity === 'function' ? nowActivity(c) : null;
+function textSystem(c, dev) {
+  const d = c.data || {}, a = herAff(c), stage = typeof stageOf === 'function' ? stageOf(a) : null, act = typeof nowActivity === 'function' ? nowActivity(c) : null;
+  const media = dev.images ? ` Now and then (rarely, when it fits) you may send a photo of yourself: write [photo: what the photo shows] on its own line${dev.video ? ', or a short clip: [video: what happens in it]' : ''}.` : ' Your device carries words only, no pictures.';
   return [
-    `You are ${c.name}, texting ${S.user} on your phone. You are NOT together right now: this is a text conversation, not a roleplay scene.`,
-    `Write like real texts from ${c.name}: 1-3 short messages, each on its own line, casual, her own way of typing (her emoji habits, slang, punctuation). Never *actions*, never narration, never describe what you are doing in third person. You may mention what you are up to. To send a photo of yourself write [selfie] on its own line (rarely, when it fits).`,
+    dev.modern ? `You are ${c.name}, texting ${S.user} on your phone. You are NOT together right now: this is a text conversation, not a roleplay scene.`
+      : `You are ${c.name}, sending messages to ${S.user} through your ${dev.name} (${dev.how}). In your world this is how people talk at a distance: always call it your ${dev.name}, never a phone. You are NOT together right now.`,
+    `Write like real messages from ${c.name}: 1-3 short messages, each on its own line, in her own way of writing${dev.modern ? ' (her emoji habits, slang, punctuation)' : ' (the manners of her world)'}. Never *actions*, never narration.${media}`,
     `It is ${typeof nowText === 'function' ? nowText() : new Date().toString()}.${act ? ` Around now she is usually: ${act.doing} (${act.place}).` : ''}`,
     `\n[${c.name}]\n${(d.description || '').slice(0, 1200)}`, d.personality ? `\n[Personality]\n${d.personality.slice(0, 600)}` : '',
     stage ? `\n[How she feels about ${S.user}] ${stage[1]}: ${stage[2]} (affection ${a}/100)` : '',
-    typeof sharedBlock === 'function' ? sharedBlock(c) || '' : '',
-    `\nYou remember everything that happened between you in person too; texting can refer to it ("last night at the bar…"). Both are adults.`,
+    typeof sharedBlock === 'function' ? sharedBlock(c) || '' : '', typeof socialNote === 'function' ? socialNote(c) : '',
+    `\nYou remember everything that happened between you in person too, and can refer to it. Both are adults.`,
   ].filter(Boolean).join('\n').replace(/\{\{char\}\}/gi, c.name).replace(/\{\{user\}\}/gi, S.user);
 }
-const threadText = (msgs, c) => msgs.slice(-16).map(m => `${m.from === 'her' ? c.name : S.user}: ${m.img ? '[photo] ' : ''}${m.text}`).join('\n');
-function splitTexts(t, c) {
-  return String(t || '').replace(new RegExp('^' + c.name + '\\s*:\\s*', 'gim'), '').replace(/\*[^*]+\*/g, '').split(/\n+/).map(x => x.trim().replace(/^["“]|["”]$/g, '')).filter(x => x && x.length < 400).slice(0, 3);
+function threadText(msgs, c) {
+  return msgs.slice(-16).map((m, i, arr) => {
+    if (m.media) return `${c.name}: [sent a ${m.media.kind}: ${m.media.desc}] (${m.media.seen ? `${S.user} opened it` : `${S.user} has NOT opened it yet`})`;
+    const read = m.from === 'her' && i === arr.length - 1 && m.read ? ` (${S.user} read this${Date.now() - m.t > 2 * 36e5 ? ' and has not replied for a while' : ''})` : '';
+    return `${m.from === 'her' ? c.name : S.user}: ${m.img ? '[photo] ' : ''}${m.text}${read}`;
+  }).join('\n');
+}
+function parseTexts(t, c, dev) {
+  const out = [];
+  for (let l of String(t || '').replace(new RegExp('^' + c.name + '\\s*:\\s*', 'gim'), '').replace(/\*[^*]+\*/g, '').split(/\n+/)) {
+    l = l.trim().replace(/^["“]|["”]$/g, ''); if (!l || l.length > 400) continue;
+    const m = l.match(/^\[(photo|selfie|video)\s*:?\s*([^\]]*)\]$/i);
+    if (m) { const kind = /video/i.test(m[1]) && dev.video ? 'video' : 'photo'; if (dev.images) out.push({ from: 'her', text: '', media: { kind, desc: (m[2] || 'a selfie').trim(), state: 'locked', seen: false } }); continue; }
+    out.push({ from: 'her', text: l.replace(/\[(photo|selfie|video)[^\]]*\]/ig, '').trim() });
+  }
+  return out.filter(x => x.text || x.media).slice(0, 4);
 }
 async function herReply(c, opener = false) {
-  const msgs = PHONE.cache[c.file] || await threadOf(c.file);
+  const dev = await deviceOf(c), msgs = PHONE.cache[c.file] || await threadOf(c.file);
   const gap = msgs.length ? Date.now() - msgs[msgs.length - 1].t : null;
   const ask = opener
-    ? `(She texts ${S.user} first${gap ? `; the last text was ${typeof gapText === 'function' ? gapText(gap) : Math.round(gap / 36e5) + ' hours'} ago` : ' for the first time; she got his number recently'}. Something fitting her day, mood and feelings for him. Recent thread:\n${threadText(msgs, c) || '(none)'}\nWrite only her texts.)`
-    : `(Text thread so far:\n${threadText(msgs, c)}\n\nWrite ${c.name}'s next text(s) only.)`;
-  const raw = await llmOnce(textSystem(c), ask, 140, 0.9);
-  const lines = splitTexts(raw, c); if (!lines.length) return [];
-  const out = []; let selfie = false;
-  for (const l of lines) { if (/^\[selfie\]$/i.test(l)) { selfie = true; continue; } out.push({ from: 'her', text: l.replace(/\[selfie\]/ig, '').trim(), t: Date.now() + out.length }); }
-  if (selfie) out.push({ from: 'her', text: '', img: 'pending', t: Date.now() + 9 });
-  await pApi('/t', { file: c.file, msg: out.map(m => ({ ...m, read: PHONE.open && PHONE.file === c.file })) });
-  (PHONE.cache[c.file] ||= []).push(...out);
-  if (selfie) phoneSelfie(c).catch(() => {});
+    ? `(She messages ${S.user} first${gap ? `; the last message was ${typeof gapText === 'function' ? gapText(gap) : Math.round(gap / 36e5) + ' hours'} ago` : ' for the first time'}. Something fitting her day, mood and feelings for him. Thread so far:\n${threadText(msgs, c) || '(none)'}\nWrite only her messages.)`
+    : `(Thread so far:\n${threadText(msgs, c)}\n\nWrite ${c.name}'s next message(s) only.)`;
+  const out = parseTexts(await llmOnce(textSystem(c, dev), ask, 160, 0.9), c, dev).map((m, i) => ({ ...m, t: Date.now() + i, read: PHONE.open && PHONE.file === c.file }));
+  if (!out.length) return [];
+  (PHONE.cache[c.file] ||= []).push(...out); await saveThread(c.file);
+  out.filter(m => m.media).forEach(() => relBump?.(c.file, 'photos'));
   return out;
 }
-async function phoneSelfie(c) {
-  const styleId = preferredStyle('chat'), face = await faceRefFor(c).catch(() => null), tags = await charTags(c);
-  const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, selfie, holding phone, looking at viewer, smile, upper body, casual, natural light`, styleNeg(styleId), 832, 1216, styleId, { face, faceWeight: 0.5, faceEnd: 0.6 });
-  const o = await jobRun(face ? 'imageface' : 'image', wf, () => {});
-  const list = PHONE.cache[c.file] || []; const m = [...list].reverse().find(x => x.img === 'pending'); if (m) m.img = o[0].url;
-  await pApi('/clear', { file: c.file }); await pApi('/t', { file: c.file, msg: list.map(x => ({ ...x, img: x.img === 'pending' ? null : x.img })) });
-  if (PHONE.open && PHONE.file === c.file) renderPhone();
+// ----- tap to open: nothing is drawn until you want to see it -----
+async function unveil(c, i) {
+  const list = PHONE.cache[c.file], m = list?.[i]; if (!m?.media || m.media.state === 'loading' || m.media.state === 'ready') return;
+  m.media.state = 'loading'; renderPhone();
+  try {
+    const styleId = preferredStyle('chat'), face = await faceRefFor(c).catch(() => null), tags = await charTags(c);
+    const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, ${m.media.desc}, selfie, looking at viewer, upper body, phone photo`, styleNeg(styleId), 832, 1216, styleId, { face, faceWeight: 0.5, faceEnd: 0.6 });
+    const o = await jobRun(face ? 'imageface' : 'image', wf, (t) => { m.media.label = t; if (PHONE.file === c.file) renderPhone(); });
+    m.media.url = o[0].url;
+    if (m.media.kind === 'video') {
+      m.media.label = 'Making the clip…'; renderPhone();
+      const vwf = await wanWorkflow(m.media.url, { pos: `${m.media.desc}, natural motion, ${S.vidPos}`, neg: S.vidNeg, frames: 73, res: 480, turbo: true, smooth: true, fastDecode: true });
+      const v = await jobRun('video', vwf, (t) => { m.media.label = t; if (PHONE.file === c.file) renderPhone(); });
+      m.media.poster = m.media.url; m.media.url = v[0].url;
+    }
+    m.media.state = 'ready'; m.media.seen = true; m.media.seenAt = Date.now(); relBump?.(c.file, 'photosSeen');
+    addToGallery?.([{ kind: m.media.kind === 'video' ? 'video' : 'image', url: m.media.url }], c.file);
+  } catch (e) { m.media.state = 'locked'; toast('⚠️ ' + e.message); }
+  await saveThread(c.file); if (PHONE.file === c.file) renderPhone();
 }
 // ----- UI -----
+function mediaBubble(c, m, i) {
+  const md = m.media, what = md.kind === 'video' ? 'a video' : 'a photo';
+  if (md.state === 'ready') return md.kind === 'video' ? `<video src="${md.url}" class="pimg" controls playsinline loop ${md.poster ? `poster="${md.poster}"` : ''}></video>` : `<img src="${md.url}" class="pimg">`;
+  if (md.state === 'loading') return `<div class="plock busy"><span class="spin"></span><b>Opening…</b><small>${esc(md.label || '')}</small></div>`;
+  return `<button class="plock" data-unveil="${i}"><span>${md.kind === 'video' ? '🎬' : '📷'}</span><b>${esc(c.name)} sent you ${what}</b><small>Tap to open</small></button>`;
+}
 function renderPhone() {
   let el = $('#phoneScr'); if (!PHONE.open) { el?.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'phoneScr'; el.innerHTML = '<div class="phone"><div class="pstat"><span id="phClock"></span><b>NIGHTDECK</b><button id="phX" title="Close">✕</button></div><div class="pscreen"></div></div>'; document.body.appendChild(el);
-    el.onclick = (e) => { if (e.target === el) closePhone(); }; $('#phX').onclick = closePhone; }
+  if (!el) { el = document.createElement('div'); el.id = 'phoneScr'; el.innerHTML = '<div class="phone"><div class="pstat"><span id="phClock"></span><b>NIGHTDECK</b><button id="phX" title="Close">✕</button></div><div class="pscreen"></div><div class="phomebar" id="phHome" title="Home"></div></div>'; document.body.appendChild(el);
+    el.onclick = (e) => { if (e.target === el) closePhone(); }; $('#phX').onclick = closePhone; $('#phHome').onclick = () => { PHONE.view = 'home'; renderPhone(); }; }
   $('#phClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const scr = el.querySelector('.pscreen');
-  if (PHONE.view === 'list') {
+  if (PHONE.view === 'home') {
+    const n = unreadTotal();
+    scr.innerHTML = `<div class="phomescr"><div class="pclock">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<small>${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</small></div>
+      <div class="papps"><button data-app="list"><span class="pappi msg">💬${n ? `<em>${n}</em>` : ''}</span>Messages</button><button data-app="social"><span class="pappi soc">✨</span>Glimmer</button></div></div>`;
+    scr.querySelectorAll('[data-app]').forEach(b => b.onclick = () => { PHONE.view = b.dataset.app; b.dataset.app === 'social' ? (typeof openSocial === 'function' ? openSocial() : renderPhone()) : phoneRefresh().then(renderPhone); });
+  } else if (PHONE.view === 'social') { if (typeof renderSocial === 'function') renderSocial(scr); }
+  else if (PHONE.view === 'list') {
     const list = contacts().map(c => ({ c, t: PHONE.threads[c.file] })).sort((a, b) => (b.t?.last?.t || 0) - (a.t?.last?.t || 0));
-    const off = chars.filter(c => cardKind(c) === 'character' && !isGroup(c) && !phoneWorld(c) && (CMETA?.[c.file]?.last || JADE?.unlocked?.has(c.file)));
-    scr.innerHTML = `<div class="phead"><h3>Messages</h3></div><div class="plist">${list.map(({ c, t }) => `<button class="pcontact" data-pc="${esc(c.file)}">${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${t?.last ? esc((t.last.from === 'me' ? 'You: ' : '') + (t.last.img ? '📷 Photo' : t.last.text)).slice(0, 60) : 'Say hi'}</small></div><span>${t?.last ? timeLbl(t.last.t) : ''}${t?.unread ? `<em>${t.unread}</em>` : ''}</span></button>`).join('') || '<p class="hint">No contacts yet. Meet someone first.</p>'}</div>
-      ${off.length ? `<p class="hint poff">Not reachable by phone (their world has no phones): ${off.map(c => esc(c.name)).join(', ')}</p>` : ''}`;
+    scr.innerHTML = `<div class="phead"><button class="pback" id="phBack">‹</button><h3>Messages</h3></div><div class="plist">${list.map(({ c, t }) => `<button class="pcontact" data-pc="${esc(c.file)}">${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${t?.last ? esc((t.last.from === 'me' ? 'You: ' : '') + (t.last.media ? (t.last.media.kind === 'video' ? '🎬 Video' : '📷 Photo') : t.last.img ? '📷 Photo' : t.last.text)).slice(0, 60) : (phoneWorld(c) ? 'Say hi' : 'Write to her')}</small></div><span>${t?.last ? timeLbl(t.last.t) : ''}${t?.unread ? `<em>${t.unread}</em>` : ''}</span></button>`).join('') || '<p class="hint">No contacts yet. Meet someone first.</p>'}</div>`;
+    $('#phBack').onclick = () => { PHONE.view = 'home'; renderPhone(); };
     scr.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => openThread(b.dataset.pc));
   } else {
     const c = chars.find(x => x.file === PHONE.file); if (!c) { PHONE.view = 'list'; return renderPhone(); }
-    const msgs = PHONE.cache[c.file] || [];
-    scr.innerHTML = `<div class="phead thread"><button class="pback" id="phBack">‹</button>${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${PHONE.busy ? 'typing…' : 'text messages'}</small></div><button class="ghost sm" id="phMeet" title="Go see her (in-person chat)">Meet</button></div>
+    const msgs = PHONE.cache[c.file] || [], dev = PHONE.dev[c.file] || { name: 'phone', modern: true };
+    const lastMine = msgs.map((m, i) => m.from === 'me' ? i : -1).filter(i => i >= 0).pop(), seenMine = lastMine != null && msgs.slice(lastMine + 1).some(m => m.from === 'her');
+    scr.innerHTML = `<div class="phead thread"><button class="pback" id="phBack">‹</button>${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${PHONE.busy ? 'typing…' : dev.modern ? 'text messages' : 'via ' + esc(dev.name)}</small></div><button class="ghost sm" id="phMeet" title="Go see her (in-person chat)">Meet</button></div>
       <div class="pmsgs" id="phMsgs">${msgs.map((m, i) => { const day = i === 0 || new Date(m.t).toDateString() !== new Date(msgs[i - 1].t).toDateString();
-        return `${day ? `<div class="pday">${new Date(m.t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</div>` : ''}<div class="pb ${m.from}">${m.img ? (m.img === 'pending' ? '<i class="ppend">📷 sending a photo…</i>' : `<img src="${m.img}" class="pimg">`) : ''}${m.text ? esc(m.text) : ''}<i>${new Date(m.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</i></div>`; }).join('')}
+        return `${day ? `<div class="pday">${new Date(m.t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</div>` : ''}<div class="pb ${m.from} ${m.media ? 'pm' : ''}">${m.media ? mediaBubble(c, m, i) : m.img ? `<img src="${m.img}" class="pimg">` : ''}${m.text ? esc(m.text) : ''}<i>${new Date(m.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${m.media?.seen ? ' · opened' : ''}</i></div>${i === lastMine ? `<div class="pseen">${seenMine ? 'Seen' : 'Delivered'}</div>` : ''}`; }).join('')}
       ${PHONE.busy ? '<div class="pb her typing"><span></span><span></span><span></span></div>' : ''}</div>
-      <div class="pin"><input id="phIn" placeholder="Text ${esc(c.name)}…" autocomplete="off"><button id="phSend">➤</button></div>`;
+      <div class="pin"><input id="phIn" placeholder="${dev.modern ? 'Text' : 'Write to'} ${esc(c.name)}…" autocomplete="off"><button id="phSend">➤</button></div>`;
     const box = $('#phMsgs'); box.scrollTop = box.scrollHeight;
     $('#phBack').onclick = () => { PHONE.view = 'list'; phoneRefresh().then(renderPhone); };
     $('#phMeet').onclick = () => { closePhone(); openChar(c); };
+    box.querySelectorAll('[data-unveil]').forEach(b => b.onclick = () => unveil(c, +b.dataset.unveil));
+    box.querySelectorAll('img.pimg').forEach(i => i.onclick = () => window.open(i.src, '_blank'));
     const go = () => phoneSend(c); $('#phSend').onclick = go; $('#phIn').onkeydown = (e) => { if (e.key === 'Enter') go(); }; $('#phIn').focus();
-    box.querySelectorAll('.pimg').forEach(i => i.onclick = () => window.open(i.src, '_blank'));
   }
 }
 async function openThread(file) {
-  PHONE.view = 'thread'; PHONE.file = file; await threadOf(file); renderPhone();
-  await pApi('/read', { file }); phoneRefresh();
+  PHONE.view = 'thread'; PHONE.file = file; const c = chars.find(x => x.file === file);
+  await Promise.all([threadOf(file), c ? deviceOf(c) : null]); renderPhone();
+  await pApi('/read', { file }); (PHONE.cache[file] || []).forEach(m => m.read = true); phoneRefresh();
 }
 async function phoneSend(c) {
   const inp = $('#phIn'), text = inp.value.trim(); if (!text || PHONE.busy) return; inp.value = '';
-  const m = { from: 'me', text, t: Date.now() }; (PHONE.cache[c.file] ||= []).push(m); await pApi('/t', { file: c.file, msg: m });
+  const m = { from: 'me', text, t: Date.now(), read: true }; (PHONE.cache[c.file] ||= []).push(m); await pApi('/t', { file: c.file, msg: m }); relBump?.(c.file, 'texts');
   PHONE.busy = true; renderPhone();
   await new Promise(r => setTimeout(r, 900 + Math.random() * 1500));   // she is typing…
   try { await herReply(c); } catch (e) { toast('⚠️ ' + e.message); }
   PHONE.busy = false; renderPhone(); await pApi('/read', { file: c.file }); phoneRefresh();
 }
-function openPhone(file) { PHONE.open = true; if (file) { openThread(file); } else { PHONE.view = 'list'; phoneRefresh().then(renderPhone); } }
+function openPhone(file) { PHONE.open = true; if (file) openThread(file); else { PHONE.view = 'home'; phoneRefresh().then(renderPhone); } }
 function closePhone() { PHONE.open = false; renderPhone(); }
 // top-bar phone button with an unread badge
 (function () {
   const add = () => { const bar = $('#workBar'); if (!bar || $('#wbPhone')) return; const b = document.createElement('div'); b.id = 'wbPhone'; b.title = 'Phone'; b.innerHTML = '📱<em></em>'; b.onclick = (e) => { e.stopPropagation(); PHONE.open ? closePhone() : openPhone(); }; bar.insertBefore(b, $('#wbPerf')); phoneRefresh(); };
   setInterval(add, 1500); setTimeout(add, 300);
 })();
-// the old in-chat "Text her" button now opens her phone thread
-setTimeout(() => { const b = $('#btnPhone'); if (b) b.onclick = () => { if (!cur) return; if (!phoneWorld(cur)) return toast(`${cur.name}'s world has no phones.`); if (chatState?.mode === 'text') { chatState.mode = ''; saveChat(); renderMode?.(); } openPhone(cur.file); }; }, 500);
-// in person she knows what you texted
+// the old in-chat "Text her" button opens her thread
+setTimeout(() => { const b = $('#btnPhone'); if (b) b.onclick = () => { if (!cur) return; if (chatState?.mode === 'text') { chatState.mode = ''; saveChat(); renderMode?.(); } openPhone(cur.file); }; }, 500);
+// in person she knows what you messaged
 const _systemPromptP = systemPrompt;
 systemPrompt = function () {
   let p = _systemPromptP();
-  try { if (cur && !isGroup() && !isAdventure()) { const t = PHONE.cache[cur.file]; if (t?.length) p += `\n\n[Your recent text messages with ${S.user} (on the phone, before this; you are together in person now)]\n${threadText(t.slice(-8), cur)}`; } } catch (e) {}
+  try { if (cur && !isGroup() && !isAdventure()) { const t = PHONE.cache[cur.file], dev = PHONE.dev[cur.file]; if (t?.length) p += `\n\n[Your recent messages with ${S.user}${dev && !dev.modern ? ` (through your ${dev.name})` : ' (on the phone)'}, before this; you are together in person now]\n${threadText(t.slice(-8), cur)}`; } } catch (e) {}
   return p;
 };
 const _lifeOpenP = lifeOpen;
-lifeOpen = async function (d) { if (cur && !isGroup() && !isAdventure()) threadOf(cur.file).catch(() => {}); return _lifeOpenP(d); };
-// she texts first (only while the PC is not busy writing stories, so it never slows the writers' room)
+lifeOpen = async function (d) { if (cur && !isGroup() && !isAdventure()) { threadOf(cur.file).catch(() => {}); deviceOf(cur).catch(() => {}); } return _lifeOpenP(d); };
+// she writes first (only while the PC is not busy with stories, so it never slows the writers' room); phone-less worlds write less often
 async function phonePing() {
   if (PHONE.busy || typeof WORK !== 'undefined' && (['writing', 'painting'].includes(WORK.story?.status) || WORK.jobs?.length)) return;
   if (S.textFirst === false) return;
   await phoneRefresh();
-  const cands = contacts().filter(c => (CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n) && !(PHONE.threads[c.file]?.unread)).filter(c => {
-    const last = PHONE.threads[c.file]?.last?.t || 0, gap = Date.now() - last; return gap > 4 * 36e5; });
+  const cands = contacts().filter(c => (CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n) && !(PHONE.threads[c.file]?.unread) && Date.now() - (PHONE.threads[c.file]?.last?.t || 0) > 4 * 36e5);
   if (!cands.length) return;
   const c = cands[Math.floor(Math.random() * cands.length)]; await loadMeta?.(c);
-  if (Math.random() > 0.15 + herAff(c) / 200) return;
-  try { const out = await herReply(c, true); if (out.length) { toast(`📱 ${c.name}: ${out[0].text || '📷 Photo'}`.slice(0, 90)); phoneRefresh(); if (PHONE.open && PHONE.view === 'list') renderPhone(); } } catch (e) {}
+  if (Math.random() > (0.15 + herAff(c) / 200) * (phoneWorld(c) ? 1 : 0.4)) return;
+  try { const out = await herReply(c, true); if (out.length) { toast(`📱 ${c.name}: ${out[0].text || (out[0].media ? 'sent you ' + (out[0].media.kind === 'video' ? 'a video' : 'a photo') : '')}`.slice(0, 90)); phoneRefresh(); if (PHONE.open && PHONE.view === 'list') renderPhone(); } } catch (e) {}
 }
 setTimeout(phonePing, 90e3); setInterval(phonePing, 20 * 60e3);
-setInterval(() => { if (PHONE.open) $('#phClock') && ($('#phClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })); }, 30e3);
+setInterval(() => { const k = $('#phClock'); if (PHONE.open && k) k.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }, 30e3);

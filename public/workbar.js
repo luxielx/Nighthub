@@ -20,7 +20,8 @@ function renderWorkBar() {
   const label = s ? `${s.status === 'painting' ? '🎨' : s.status === 'queued' ? '⏳' : '✍'} ${s.title}: ${s.progress?.label || s.status}${WORK.queued > (s.status === 'queued' ? 1 : 0) ? ` · ${WORK.queued} queued` : ''}`
     : j ? `🖼 ${j.kind === 'video' ? 'Video' : 'Picture'}: ${j.phase || j.state}${WORK.jobs.length > 1 ? ` · ${WORK.jobs.length - 1} more` : ''}` : 'Nothing running';
   w.classList.toggle('idle', !s && !j);
-  w.querySelector('i').style.width = pct + '%'; w.querySelector('span').textContent = (WORK.afterQueue ? '⏻ ' : '') + label; w.querySelector('b').textContent = s || j ? pct + '%' : '';
+  const afk = typeof AFK !== 'undefined' && AFK?.on ? `🌙 AFK ${AFK.made?.length || 0}/${AFK.mode === 'count' ? AFK.count : '∞'} · ` : '';
+  w.querySelector('i').style.width = pct + '%'; w.querySelector('span').textContent = (WORK.afterQueue ? '⏻ ' : '') + afk + label; w.querySelector('b').textContent = s || j ? pct + '%' : '';
   w.title = 'Tap to open the Control hub';
   w.onclick = () => show('hub');
 }

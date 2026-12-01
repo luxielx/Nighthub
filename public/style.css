@@ -941,3 +941,41 @@ body .app{padding-top:26px!important;box-sizing:border-box}
 .kgroup{margin:14px 0}.khead{display:flex;align-items:center;gap:10px;margin-bottom:8px}.khead img,.khead .ini{width:30px;height:30px;border-radius:50%;object-fit:cover;object-position:top}.khead small{color:var(--dim)}
 .ktile.spicy{border-color:rgba(248,113,113,.35)}.ktile .iico{color:#f5a3c7}
 .knote{margin:10px 0;padding:12px 14px;border-left:3px solid var(--acc);background:var(--card);border-radius:0 10px 10px 0;font-style:italic;color:var(--txt)}
+/* nothing floats over the chat box any more: AFK and picture progress live in the top bar */
+#afkBar,#activity{display:none!important}
+/* our story */
+.rstage{padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);margin:8px 0 12px}.rstage small{color:var(--dim)}
+.rgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rstat{padding:10px;border-radius:12px;background:var(--card);border:1px solid var(--line);text-align:center}
+.rstat b{display:block;font-size:20px;color:var(--acc)}.rstat small{color:var(--dim);font-size:11px}
+.rhist div{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}.rhist small{color:var(--dim);min-width:52px}
+@media (max-width:700px){.rgrid{grid-template-columns:repeat(2,1fr)}}
+/* phone home + apps */
+.phomescr{flex:1;display:flex;flex-direction:column;padding:30px 22px;background:radial-gradient(120% 80% at 50% 0%,rgba(185,140,255,.18),transparent 60%)}
+.pclock{font-size:56px;font-weight:300;text-align:center;letter-spacing:-.02em}.pclock small{display:block;font-size:13px;color:var(--dim);letter-spacing:0;margin-top:4px}
+.papps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:40px}
+.papps button{background:none;border:0;color:var(--txt);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;cursor:pointer}
+.pappi{position:relative;width:56px;height:56px;border-radius:16px;display:grid;place-items:center;font-size:24px}.pappi .ic{width:26px;height:26px;margin:0}
+.pappi.msg{background:linear-gradient(135deg,#4ade80,#16a34a);color:#fff}.pappi.soc{background:linear-gradient(135deg,#b98cff,#f472b6);color:#fff}
+.pappi em{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--bad);color:#fff;font:700 10px/18px sans-serif;font-style:normal}
+.phomebar{height:22px;display:flex;justify-content:center;align-items:center;cursor:pointer}.phomebar::after{content:"";width:120px;height:5px;border-radius:3px;background:rgba(255,255,255,.35)}
+/* locked photo / video in a text thread */
+.pb.pm{padding:4px;background:none!important}
+.plock{display:flex;flex-direction:column;align-items:center;gap:4px;width:210px;padding:26px 14px;border-radius:16px;border:1px solid var(--line2);background:linear-gradient(135deg,rgba(185,140,255,.25),rgba(244,114,182,.18));color:var(--txt);cursor:pointer;backdrop-filter:blur(12px)}
+.plock span{font-size:28px}.plock span .ic{width:28px;height:28px}.plock small{color:var(--dim)}.plock.busy{cursor:default}
+.pseen{align-self:flex-end;font-size:10.5px;color:var(--dim);margin:-2px 4px 4px}
+/* Glimmer */
+.gtabs2{margin-left:auto;display:flex;gap:4px}.gtabs2 button{background:none;border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}.gtabs2 button.on{background:var(--acc);color:#140b24;border-color:transparent}
+.gfeed{flex:1;overflow:auto;padding:8px 10px 14px}
+.gbar{display:flex;align-items:center;gap:8px;margin:4px 2px 10px}
+.gpost{padding:12px;border-radius:14px;background:var(--card);border:1px solid var(--line);margin-bottom:10px}
+.gph{display:flex;gap:10px;align-items:center;cursor:pointer}.gph img,.gph .ini{width:36px;height:36px;border-radius:50%;object-fit:cover;object-position:top;flex:none}.gph small{display:block;color:var(--dim);font-size:11px}
+.gpost>p{margin:8px 0;font-size:14px;line-height:1.45}
+.gpimg{width:100%;border-radius:12px;display:block}
+.gplock{width:100%;padding:28px 10px;border-radius:12px;border:1px dashed var(--line2);background:var(--card2);color:var(--txt);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px}.gplock small{color:var(--dim);font-size:11px}.gplock.busy{cursor:default}
+.gpa{display:flex;gap:14px;margin:8px 0 4px;font-size:12.5px;color:var(--dim)}.gpa button{background:none;border:0;color:var(--dim);cursor:pointer;font-size:12.5px}.gpa button.on{color:#f472b6}
+.gcm{font-size:12.5px;padding:3px 0;color:var(--txt)}.gcm b{margin-right:4px}
+.gcin{display:flex;gap:6px;margin-top:6px}.gcin input{flex:1;padding:6px 10px;border-radius:16px!important;font-size:12.5px}.gcin button{border:0;background:none;color:var(--acc);cursor:pointer}
+.gprof{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:14px 10px 18px}.gprof img,.gprof .ini{width:76px;height:76px;border-radius:50%;object-fit:cover;object-position:top}
+.gprof .ini.big{display:grid;place-items:center;font-size:30px}.gprof small{color:var(--dim)}.gprof p{font-size:13px;margin:6px 0}
+.gcompose{padding:10px;border-radius:14px;background:var(--card);border:1px solid var(--line);margin-bottom:12px}.gcompose textarea{width:100%}
+.gset{padding:10px}.gempty{padding:20px;text-align:center}
