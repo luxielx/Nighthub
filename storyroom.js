@@ -425,7 +425,7 @@ module.exports = function storyRoom(ctx) {
   // ---------------- the job runner (one story at a time, others wait in line) ----------------
   const line = [];
   async function run(id) {
-    if (cur) { if (!line.includes(id) && cur.id !== id) line.push(id); return; }
+    if (cur) { if (!line.includes(id) && cur.id !== id) { line.push(id); const q = load(id); if (q && q.status !== 'queued') { q.status = 'queued'; save(q); } } return; }
     cur = { id, stop: false };
     let s = load(id);
     try {
@@ -455,7 +455,10 @@ module.exports = function storyRoom(ctx) {
     }
   }
   // resume whatever was interrupted by a restart/crash
-  setTimeout(() => { for (const f of fs.readdirSync(DIR)) { const s = load(f.replace(/\.json$/, '')); if (s && ['writing', 'painting', 'queued'].includes(s.status)) run(s.id); } }, 20e3);
+  setTimeout(() => {   // the one that was being written goes first, then the queue in the order it was queued
+    const all = fs.readdirSync(DIR).filter(f => f.endsWith('.json')).map(f => load(f.replace(/\.json$/, ''))).filter(s => s && ['writing', 'painting', 'queued'].includes(s.status));
+    all.sort((a, b) => (a.status === 'queued') - (b.status === 'queued') || (a.updated || 0) - (b.updated || 0)).forEach(s => run(s.id));
+  }, 20e3);
 
   const summary = (s) => ({ id: s.id, title: s.title, logline: s.logline, worldId: s.worldId, episodes: s.episodes, status: s.status, playable: !!s.playable, cover: s.assets?.cover || null,
     progress: { ...(s.progress || {}), pct: pct(s) }, updated: s.updated, created: s.created, error: s.error || null });
