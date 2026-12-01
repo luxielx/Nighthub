@@ -16,7 +16,7 @@ async function earnJade(kind, amount, key, reason) {
   const scope = jadeScope(); if (!scope) return;
   try {
     const r = await jApi('/earn', { scope, kind, amount, key: `${cur.file}|${key}`, reason });
-    if (r.got) { JADE.cache[scope] = r.jade; jadeToast(r.got, reason + itemText(r.items)); renderJadeChip(); }
+    if (r.got) { JADE.cache[scope] = r.jade; jadeToast(r.got, reason + itemText(r.items) + (r.drops?.length ? ' · 🎒 ' + r.drops.join(', ') : '')); renderJadeChip(); }
   } catch (e) {}
 }
 const ITEMS = { credits: ['🪙', 'Credits'], books: ['📘', 'EXP Books'], passes: ['🎫', 'Star Rail Passes'] };

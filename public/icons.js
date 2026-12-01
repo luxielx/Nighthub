@@ -5,14 +5,14 @@ const ICON_MAP = {
   '👤': 'user', '👥': 'users', '▶': 'play', '⏵': 'play', '✦': 'gem', '💠': 'gem', '⚔': 'swords', '🗡': 'sword', '✏': 'pencil', '✏️': 'pencil', '🖼': 'image', '🗑': 'trash-2',
   '🔁': 'refresh-cw', '↻': 'rotate-ccw', '⏻': 'power', '📊': 'chart-column', '🎬': 'clapperboard', '😸': 'smile-plus', '🧠': 'brain', '🔊': 'volume-2', '🔇': 'volume-x',
   '🎤': 'mic', '📷': 'camera', '💡': 'lightbulb', '⚡': 'zap', '❤️': 'heart', '💗': 'heart', '🃏': 'layers', '🛡': 'shield', '💚': 'heart-pulse', '⬆': 'arrow-up', '⬇': 'arrow-down',
-  '💥': 'flame', '⏭': 'skip-forward', '✋': 'hand', '✕': 'x', '＋': 'plus', '➕': 'plus', '🔒': 'lock', '📘': 'book', '🪙': 'coins', '⏳': 'hourglass', '✍': 'pen-line',
+  '💥': 'flame', '⏭': 'skip-forward', '✋': 'hand', '✕': 'x', '＋': 'plus', '➕': 'plus', '🔒': 'lock', '📘': 'book', '🪙': 'coins', '⏳': 'hourglass', '🎁': 'gift', '🎫': 'ticket', '💗': 'heart', '💕': 'heart', '😕': 'frown', '✍': 'pen-line',
   '👑': 'crown', '🎲': 'dices', '📍': 'map-pin', '🕒': 'clock', '🎒': 'backpack', '🗺': 'map', '🔍': 'search', '📤': 'upload', '📥': 'download', '⭐': 'star', '🔥': 'flame',
   '💾': 'save', '🧪': 'flask-conical', '📱': 'smartphone', '🖥': 'monitor', '🎭': 'drama', '📝': 'notebook-pen', '🧹': 'eraser', '📦': 'package', '🔗': 'link', '⏸': 'pause',
   '⏹': 'square', '🛑': 'octagon-x', '⚠️': 'triangle-alert', '⚠': 'triangle-alert', '✅': 'circle-check', '❌': 'circle-x', '📚': 'library', '🎵': 'music', '🗣': 'audio-lines',
   '👁': 'eye', '🔔': 'bell', '📅': 'calendar', '🎁': 'gift', '🏆': 'trophy', '🧭': 'compass', '🌟': 'star', '👗': 'shirt', '💤': 'bed', '🔄': 'refresh-cw', '📋': 'clipboard',
   '🎯': 'target', '🧩': 'puzzle', '🏰': 'castle', '🚪': 'door-open', '💽': 'hard-drive', '📈': 'trending-up', '🔙': 'arrow-left', '←': 'arrow-left', '→': 'arrow-right',
 };
-const ICON_NAMES = [...new Set(Object.values(ICON_MAP)), 'chevron-right', 'chevron-left', 'ellipsis', 'send', 'user-plus', 'wand-sparkles', 'film', 'scroll-text', 'menu'];
+const ICON_NAMES = [...new Set(Object.values(ICON_MAP)), 'flower-2', 'candy', 'cake-slice', 'coffee', 'spray-can', 'rabbit', 'flower', 'wine', 'book-heart', 'ticket', 'ribbon', 'feather', 'heart-handshake', 'shirt', 'gift', 'package', 'chevron-right', 'chevron-left', 'ellipsis', 'send', 'user-plus', 'wand-sparkles', 'film', 'scroll-text', 'menu'];
 const ICON_RE = new RegExp(Object.keys(ICON_MAP).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + '\\uFE0F?', 'gu');
 const ico = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="/icons/sprite.svg#${name}"/></svg>`;
 let ICONS_READY = false;
@@ -39,9 +39,9 @@ const _iconObs = new MutationObserver((muts) => {
 });
 async function iconsInit() {
   let ok = await fetch('/icons/sprite.svg', { method: 'HEAD' }).then(r => r.ok).catch(() => false);
-  if (ok) { const t = await fetch('/icons/sprite.svg').then(r => r.text()).catch(() => ''); const have = new Set([...t.matchAll(/<symbol id="([^"]+)"/g)].map(m => m[1])); if (ICON_NAMES.some(n => !have.has(n)) && localStorage.iconsTried !== 'v2') ok = false; }
+  if (ok) { const t = await fetch('/icons/sprite.svg').then(r => r.text()).catch(() => ''); const have = new Set([...t.matchAll(/<symbol id="([^"]+)"/g)].map(m => m[1])); if (ICON_NAMES.some(n => !have.has(n)) && localStorage.iconsTried !== 'v3') ok = false; }
   if (!ok) {   // first run: fetch the icons once (a few KB), then the app is offline again
-    localStorage.iconsTried = 'v2';
+    localStorage.iconsTried = 'v3';
     const r = await fetch('/api/icons/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: ICON_NAMES }) }).then(r => r.json()).catch(() => ({}));
     if (!r.count) return;   // no internet / not on the PC: keep emoji
   }

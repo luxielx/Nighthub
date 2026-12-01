@@ -32,7 +32,9 @@ async function openBattle(scope, n) {
   [...A, ...E].forEach(u => u.skills.forEach((s, k) => u.cds[k] = Math.ceil(s.cd / 2)));   // skills charge up at the start
   // cut-out sprites for card characters (made by the background remover), when they exist
   for (const u of A) if (!u.img && u.file && typeof loadExpressions === 'function') { const set = await loadExpressions(u.file).catch(() => ({})); u.img = set?.cut_neutral || null; }
-  BTL = { scope, d, n: d.stage.n, A, E, els: d.elements || [], auto: !!d.auto, speed: d.speed || 1, round: 1, log: [], over: false, waiting: null, skip: false };
+  if (d.buff?.atk) A.forEach(u => u.fx.push({ stat: 'atk', mult: d.buff.atk, turns: 99 }));   // battle tonic
+  if (d.buff?.shield) A.forEach(u => u.shield = Math.round(u.maxhp * d.buff.shield));        // guard charm
+  BTL = { scope, d, n: d.stage.n, A, E, revive: d.buff?.revive || 0, els: d.elements || [], auto: !!d.auto, speed: d.speed || 1, round: 1, log: [], over: false, waiting: null, skip: false };
   renderBattle(); if (typeof sfx === 'function') sfx('battle');
   await bSleep(700); battleLoop();
 }
@@ -157,6 +159,7 @@ function bHit(u, t, m, opts = {}) {
   t.hp = Math.max(0, t.hp - dmg);
   floatNum(t, `${crit ? '✦' : ''}${dmg + abs}${em > 1 ? '!' : ''}`, crit ? 'crit' : em > 1 ? 'weak' : em < 1 ? 'resist' : '');
   const n = $('#bu_' + t.side + t.i); if (n && !BTL.skip) { n.classList.remove('hurt'); void n.offsetWidth; n.classList.add('hurt'); }
+  if (t.hp <= 0 && t.side === 'a' && BTL.revive > 0) { BTL.revive--; t.hp = Math.round(t.maxhp * 0.5); floatNum(t, 'REVIVE', 'heal'); blog(`Phoenix feather: ${t.name} gets back up!`); }
   if (t.hp <= 0) { blog(`${t.name} is down`); if (typeof sfx === 'function' && !BTL.skip) sfx('ko'); }
   return dmg;
 }
@@ -197,7 +200,7 @@ async function finish(won, why) {
   const mvp = [...BTL.A].sort((a, b) => b.hp - a.hp)[0];
   const box = document.createElement('div'); box.className = 'bresult ' + (won ? 'win' : 'lose');
   box.innerHTML = `<h1>${won ? 'VICTORY' : 'DEFEAT'}</h1><p>${won ? (r?.first ? `First clear of stage ${BTL.n}!` : `Stage ${BTL.n} cleared again`) : esc(why || 'Your team fell')}</p>
-    ${won ? `<div class="brew">${r?.got ? `<b>💠 +${fmtJ(r.got)}</b>` : ''}<span>${items}</span></div>${mvp ? `<p class="hint">Still standing strongest: ${esc(mvp.name)}</p>` : ''}` : `<p class="hint">Level up your team in Roster, swap in a different element, or try Manual mode to time your heals and big skills.</p>`}
+    ${won ? `<div class="brew">${r?.got ? `<b>💠 +${fmtJ(r.got)}</b>` : ''}<span>${items}</span>${r?.drops?.length ? `<span>🎒 ${esc(r.drops.join(', '))}</span>` : ''}</div>${mvp ? `<p class="hint">Still standing strongest: ${esc(mvp.name)}</p>` : ''}` : `<p class="hint">Level up your team in Roster, swap in a different element, or try Manual mode to time your heals and big skills.</p>`}
     <div class="row wrap" style="justify-content:center">${won && BTL.n < 30 ? '<button class="primary" id="bNext">Next stage ▶</button>' : ''}<button class="ghost" id="bRetry">↻ ${won ? 'Replay' : 'Retry'}</button><button class="ghost" id="bBack">Stages</button></div>`;
   $('#battleScr').appendChild(box);
   const sc = BTL.scope, n = BTL.n;

@@ -17,7 +17,7 @@ module.exports = function economy(ctx) {
   let DB = readJSON(F) || { wallets: {} };
   const persist = () => fs.writeFileSync(F, JSON.stringify(DB));
   function W(scope) {
-    if (!/^(story|world):[\w-]+$/.test(scope)) throw new Error('bad wallet');
+    if (!/^(story|world|home):[\w-]+$/.test(scope)) throw new Error('bad wallet');
     if (!DB.wallets[scope]) { DB.wallets[scope] = { inv: { credits: 20000, books: 10, passes: 0 }, jade: START, pity: { since: 0, lost: false }, roster: {}, team: [], log: [{ t: Date.now(), d: START, why: 'Welcome gift' }], earned: {}, daily: '', nextSSR: false }; persist(); }
     const w = DB.wallets[scope]; w.inv ||= { credits: 20000, books: 10, passes: 0 }; const ks = Object.keys(w.earned); if (ks.length > 3000) for (const k of ks.slice(0, 1000)) delete w.earned[k]; w.log = w.log.slice(-120);
     return w;
@@ -110,7 +110,7 @@ module.exports = function economy(ctx) {
     if (n > (w.cleared || 0) + 1) throw new Error('Clear the stage before it first');
     const p = stagePlan(bd, n); if (!p.foes.length) throw new Error('No enemies here yet');
     const bv = battleView(scope); if (!bv.allies.length) throw new Error('Nobody on your team yet: warp first');
-    return { ...bv, stage: p, enemies: p.foes.map((f, i) => foeUnit(f, p.lvl, bd.els, i)), stages: undefined };
+    return { ...bv, stage: p, enemies: p.foes.map((f, i) => foeUnit(f, p.lvl, bd.els, i)), stages: undefined, buff: w.battleBuff || null };
   }
   function battleWin(scope, n) {
     const w = W(scope); n = Math.max(1, Math.min(STAGES, +n || 1)); const first = n > (w.cleared || 0); const boss = n % 5 === 0;
@@ -118,6 +118,7 @@ module.exports = function economy(ctx) {
     let r = { first };
     if (first) { w.cleared = n; r = { ...r, ...earn(scope, { kind: boss ? 'boss' : 'win', amount: boss ? 160 : 30 + n, key: 'stage:' + n, reason: `${boss ? 'Boss' : 'Stage'} ${n} cleared` }) }; }
     else { const items = { credits: 800 + n * 60, books: 1 + Math.floor(n / 10) }; for (const [k, v] of Object.entries(items)) w.inv[k] = (w.inv[k] || 0) + v; persist(); r.items = items; r.jade = w.jade; }
+    r.drops = dropFor(scope, 'battle', { boss }); delete w.battleBuff; persist();
     return r;
   }
 
@@ -141,6 +142,93 @@ module.exports = function economy(ctx) {
       rarity: leaders.has(n.name.toLowerCase()) ? 'SSR' : LEADER.test(n.role || '') ? 'SR' : 'R', portrait: cardAvatar(n.file), kit: n.kit || null, world: w.id, sketch: !n.file }));
     if (!units.some(u => u.rarity === 'SSR')) units.filter(u => u.rarity === 'SR').slice(0, 2).forEach(u => u.rarity = 'SSR');
     return { scope, name: w.name, cover: w.cover || null, units, featured: units.filter(u => u.rarity === 'SSR').map(u => u.id) };
+  }
+
+  // ----- 🎒 items: gifts, consumables, tickets, boxes, mementos (per wallet) -----
+  const ITEMS = {
+    rose:      { name: 'Rose bouquet', kind: 'gift', cat: 'romantic', rar: 'R', price: 1200, icon: 'flower-2', desc: 'A dozen deep red roses.' },
+    choco:     { name: 'Box of chocolates', kind: 'gift', cat: 'sweet', rar: 'R', price: 900, icon: 'candy', desc: 'Hand-made truffles in a velvet box.' },
+    cake:      { name: 'Strawberry cake', kind: 'gift', cat: 'sweet', rar: 'R', price: 1000, icon: 'cake-slice', desc: 'Fresh cream, perfect berries.' },
+    tea:       { name: 'Rare tea set', kind: 'gift', cat: 'elegant', rar: 'SR', price: 3500, icon: 'coffee', desc: 'Porcelain cups and a tin of first-flush leaves.' },
+    perfume:   { name: 'Night bloom perfume', kind: 'gift', cat: 'luxury', rar: 'SR', price: 5000, icon: 'spray-can', desc: 'Jasmine and amber, made to be remembered.' },
+    necklace:  { name: 'Silver moon necklace', kind: 'gift', cat: 'luxury', rar: 'SSR', price: 12000, icon: 'gem', desc: 'A crescent pendant that catches the light.' },
+    plush:     { name: 'Fluffy plushie', kind: 'gift', cat: 'cute', rar: 'R', price: 800, icon: 'rabbit', desc: 'Soft, round and impossible to stay mad at.' },
+    hairpin:   { name: 'Sakura hairpin', kind: 'gift', cat: 'cute', rar: 'SR', price: 2600, icon: 'flower', desc: 'Lacquered petals on a silver pin.' },
+    wine:      { name: 'Vintage wine', kind: 'gift', cat: 'mature', rar: 'SR', price: 4200, icon: 'wine', desc: 'A dusty bottle from a very good year.' },
+    poetry:    { name: 'Book of poetry', kind: 'gift', cat: 'intellectual', rar: 'R', price: 1100, icon: 'book-heart', desc: 'Dog-eared, with your note on the first page.' },
+    tickets:   { name: 'Concert tickets', kind: 'gift', cat: 'fun', rar: 'SR', price: 3000, icon: 'ticket', desc: 'Two seats, front row.' },
+    blade:     { name: 'Polished whetstone', kind: 'gift', cat: 'warrior', rar: 'R', price: 1300, icon: 'sword', desc: 'For someone who keeps her blade sharp.' },
+    scarf:     { name: 'Silk scarf', kind: 'gift', cat: 'elegant', rar: 'R', price: 1500, icon: 'ribbon', desc: 'Light as breath, warm as a promise.' },
+    tonic:     { name: 'Battle tonic', kind: 'use', rar: 'R', price: 2000, icon: 'flask-conical', desc: 'Next battle: your team deals +20% damage.', buff: { atk: 1.2 } },
+    charm:     { name: 'Guard charm', kind: 'use', rar: 'R', price: 2000, icon: 'shield', desc: 'Next battle: everyone starts with a shield.', buff: { shield: 0.25 } },
+    feather:   { name: 'Phoenix feather', kind: 'use', rar: 'SR', price: 6000, icon: 'feather', desc: 'Next battle: the first ally to fall gets back up.', buff: { revive: 1 } },
+    film:      { name: 'Instant film', kind: 'ticket', rar: 'R', price: 1500, icon: 'camera', desc: 'Ask her for a photo in a 1:1 chat.' },
+    date:      { name: 'Date invitation', kind: 'ticket', rar: 'SR', price: 4000, icon: 'heart-handshake', desc: 'Start a date scene with her in a 1:1 chat.' },
+    outfit:    { name: 'Outfit voucher', kind: 'ticket', rar: 'SSR', price: 9000, icon: 'shirt', desc: 'Commission a new outfit picture of her.' },
+    box:       { name: 'Mystery gift box', kind: 'box', rar: 'SR', price: 3000, icon: 'gift', desc: 'Three random gifts or goodies.' },
+    pouch:     { name: 'Lucky pouch', kind: 'box', rar: 'R', price: 1500, icon: 'package', desc: 'Credits, books or a small surprise.' },
+  };
+  const GIFT_CATS = ['romantic', 'sweet', 'elegant', 'luxury', 'cute', 'mature', 'intellectual', 'fun', 'warrior'];
+  const itemsOf = (w) => (w.items ||= {});
+  const addItem = (w, id, n = 1) => { const it = itemsOf(w); it[id] = (it[id] || 0) + n; return id; };
+  const RAR_W = { R: 6, SR: 3, SSR: 1 };
+  function randomItem(kinds = ['gift', 'use', 'ticket'], seed = Math.random()) {
+    const pool = Object.entries(ITEMS).filter(([, x]) => kinds.includes(x.kind)).flatMap(([id, x]) => Array(RAR_W[x.rar] || 1).fill(id));
+    return pool[Math.floor(seed * pool.length) % pool.length];
+  }
+  // what she likes: stable per girl, nudged by words in her personality
+  function tastes(name, text = '') {
+    const t = String(text).toLowerCase(), score = Object.fromEntries(GIFT_CATS.map(c => [c, (hash(name + c) % 100) / 100]));
+    const hint = { romantic: /romant|love|passion|tender/, sweet: /sweet|cheer|bubbl|playful/, elegant: /elegan|refined|noble|graceful|calm/, luxury: /rich|noble|proud|vain|glamour/, cute: /cute|shy|gentle|innocent|soft/,
+      mature: /mature|bartender|wine|sultry|seductive|tired/, intellectual: /scholar|book|curious|smart|clever|librar|study/, fun: /music|idol|singer|energetic|adventur|wild/, warrior: /sword|warrior|fighter|guard|knight|soldier|hunter|blade/ };
+    for (const [c, re] of Object.entries(hint)) if (re.test(t)) score[c] += 0.8;
+    const order = GIFT_CATS.slice().sort((a, b) => score[b] - score[a]);
+    return { loves: order.slice(0, 2), dislikes: [order[order.length - 1]] };
+  }
+  function shopToday(scope) {
+    const day = new Date().toISOString().slice(0, 10), ids = Object.keys(ITEMS);
+    const picks = []; for (let i = 0; picks.length < 6 && i < 40; i++) { const id = ids[hash(day + scope + i) % ids.length]; if (!picks.includes(id)) picks.push(id); }
+    return picks.map((id, i) => ({ id, price: Math.round(ITEMS[id].price * (i === 0 ? 0.6 : 1)), deal: i === 0 }));
+  }
+  function invView(scope) {
+    const w = W(scope), it = itemsOf(w);
+    return { scope, credits: w.inv.credits || 0, books: w.inv.books || 0, passes: w.inv.passes || 0, buff: w.battleBuff || null,
+      items: Object.entries(it).filter(([, n]) => n > 0).map(([id, n]) => ({ id, n, ...(ITEMS[id] || { name: id, kind: id.startsWith('m:') ? 'memento' : 'misc', rar: 'SR', icon: 'star', desc: (w.mementos || {})[id] || '' }) })),
+      shop: shopToday(scope).map(x => ({ ...x, ...ITEMS[x.id], price: x.price })), catalog: ITEMS };
+  }
+  function useItem(scope, id) {
+    const w = W(scope), it = itemsOf(w), def = ITEMS[id]; if (!def || !(it[id] > 0)) throw new Error('You do not have that');
+    if (def.kind === 'gift' || def.kind === 'ticket') throw new Error('Use this in a 1:1 chat with her');
+    it[id]--; let got = [];
+    if (def.kind === 'use') { w.battleBuff = { ...(w.battleBuff || {}), ...def.buff }; got.push(def.desc); }
+    if (id === 'box') for (let i = 0; i < 3; i++) { const x = randomItem(['gift', 'use', 'ticket']); addItem(w, x); got.push(ITEMS[x].name); }
+    if (id === 'pouch') { const r = Math.random(); if (r < 0.45) { w.inv.credits += 6000; got.push('6,000 credits'); } else if (r < 0.8) { w.inv.books += 4; got.push('4 EXP books'); } else { const x = randomItem(['gift']); addItem(w, x); got.push(ITEMS[x].name); } }
+    persist(); return { ok: true, got, inv: invView(scope) };
+  }
+  function giveItem(scope, id, who, text) {
+    const w = W(scope), it = itemsOf(w), def = ITEMS[id]; if (!def || !(it[id] > 0)) throw new Error('You do not have that');
+    it[id]--; let r = { ok: true, item: def.name, kind: def.kind };
+    if (def.kind === 'gift') {
+      const t = tastes(who, text), base = { R: 4, SR: 7, SSR: 12 }[def.rar] || 4;
+      const tier = t.loves.includes(def.cat) ? 'loves' : t.dislikes.includes(def.cat) ? 'dislikes' : 'likes';
+      r = { ...r, tier, gain: tier === 'loves' ? base * 2 : tier === 'dislikes' ? -2 : base, loves: t.loves, dislikes: t.dislikes };
+      (w.giftLog ||= {})[who] = { ...(w.giftLog[who] || {}), [def.cat]: tier };
+    }
+    persist(); return { ...r, inv: invView(scope) };
+  }
+  function buyItem(scope, id, qty = 1) {
+    const w = W(scope), offer = shopToday(scope).find(x => x.id === id); if (!offer) throw new Error('Not in today\'s shop');
+    qty = Math.max(1, Math.min(10, +qty || 1)); const cost = offer.price * qty;
+    if ((w.inv.credits || 0) < cost) throw new Error(`Not enough credits (${w.inv.credits} / ${cost})`);
+    w.inv.credits -= cost; addItem(w, id, qty); persist(); return { ok: true, inv: invView(scope) };
+  }
+  // drops: battles, episodes (+ a memento), daily login
+  function dropFor(scope, kind, extra = {}) {
+    const w = W(scope), got = [];
+    if (kind === 'battle') { if (Math.random() < (extra.boss ? 1 : 0.45)) { const x = randomItem(extra.boss ? ['gift', 'use', 'ticket', 'box'] : ['gift', 'use']); addItem(w, x); got.push(x); } }
+    if (kind === 'episode') { got.push(addItem(w, 'box')); got.push(addItem(w, randomItem(['gift']))); if (extra.memento) { const mid = 'm:' + extra.key; (w.mementos ||= {})[mid] = extra.memento; addItem(w, mid); got.push(mid); } }
+    if (kind === 'daily') got.push(addItem(w, Math.random() < 0.3 ? 'box' : 'pouch'));
+    return got.map(id => ITEMS[id]?.name || (w.mementos || {})[id]?.split(':')[0] || id);
   }
 
   // ----- banners: Standard + one per story chapter (or world faction); the newest unlocked one is Featured -----
@@ -217,8 +305,10 @@ module.exports = function economy(ctx) {
     if (key && w.earned[key]) return { jade: w.jade, dup: true };
     const d = Math.max(1, Math.min(CAP[kind] || CAP.misc, Math.round(+amount || 0)));
     w.jade += d; if (key) w.earned[key] = 1; w.log.push({ t: Date.now(), d, why: String(reason || kind || 'reward').slice(0, 80) });
-    const items = LOOT[kind] || {}; for (const [k, v] of Object.entries(items)) w.inv[k] = (w.inv[k] || 0) + v; persist();
-    return { jade: w.jade, got: d, items };
+    const items = LOOT[kind] || {}; for (const [k, v] of Object.entries(items)) w.inv[k] = (w.inv[k] || 0) + v;
+    const drops = kind === 'episode' ? dropFor(scope, 'episode', { key, memento: reason }) : kind === 'quest' && Math.random() < 0.5 ? dropFor(scope, 'battle', {}) : [];
+    persist();
+    return { jade: w.jade, got: d, items, drops };
   }
   function view(scope) {
     const w = W(scope), b = banner(scope), all = new Map(b.units.map(u => [u.id, u]));
@@ -238,6 +328,10 @@ module.exports = function economy(ctx) {
     const scopeOf = (b) => String(b.scope || '');
     try {
       if (p === '/api/jade' && r.method === 'GET') { const u = new URL(r.url, 'http://x'); json(res, 200, view(u.searchParams.get('scope') || '')); return true; }
+      if (p === '/api/inv' && r.method === 'GET') { const u = new URL(r.url, 'http://x'); json(res, 200, invView(u.searchParams.get('scope') || 'home:main')); return true; }
+      if (p === '/api/inv/use' && r.method === 'POST') { const b = await body(); json(res, 200, useItem(scopeOf(b) || 'home:main', b.id)); return true; }
+      if (p === '/api/inv/give' && r.method === 'POST') { const b = await body(); json(res, 200, giveItem(scopeOf(b) || 'home:main', b.id, String(b.who || ''), String(b.text || '').slice(0, 2000))); return true; }
+      if (p === '/api/inv/buy' && r.method === 'POST') { const b = await body(); json(res, 200, buyItem(scopeOf(b) || 'home:main', b.id, b.qty)); return true; }
       if (p === '/api/battle' && r.method === 'GET') { const u = new URL(r.url, 'http://x'); json(res, 200, battleView(u.searchParams.get('scope') || '')); return true; }
       if (p === '/api/battle/start' && r.method === 'POST') { const b = await body(); json(res, 200, battleStart(scopeOf(b), b.n)); return true; }
       if (p === '/api/battle/win' && r.method === 'POST') { const b = await body(); json(res, 200, battleWin(scopeOf(b), b.n)); return true; }
@@ -246,7 +340,7 @@ module.exports = function economy(ctx) {
       if (p === '/api/jade/earn' && r.method === 'POST') { const b = await body(); json(res, 200, earn(scopeOf(b), b)); return true; }
       if (p === '/api/jade/daily' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)), today = new Date().toISOString().slice(0, 10);
         if (w.daily === today) { json(res, 200, { jade: w.jade, dup: true }); return true; }
-        w.daily = today; w.jade += DAILY; w.inv.books += 3; w.inv.credits += 8000; w.log.push({ t: Date.now(), d: DAILY, why: 'Daily login' }); persist(); json(res, 200, { jade: w.jade, got: DAILY }); return true; }
+        w.daily = today; w.jade += DAILY; w.inv.books += 3; w.inv.credits += 8000; w.log.push({ t: Date.now(), d: DAILY, why: 'Daily login' }); const drops = dropFor(scopeOf(b), 'daily'); persist(); json(res, 200, { jade: w.jade, got: DAILY, drops }); return true; }
       if (p === '/api/jade/warp' && r.method === 'POST') { const b = await body(); json(res, 200, pull(scopeOf(b), +b.n === 10 ? 10 : 1, b.banner)); return true; }
       if (p === '/api/jade/levelup' && r.method === 'POST') {   // times: 1, 10 or 'max' (as many as you can afford)
         const b = await body(), w = W(scopeOf(b)), u = w.roster[b.id]; if (!u) throw new Error('Not in your roster');

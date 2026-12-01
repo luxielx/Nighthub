@@ -1,0 +1,110 @@
+// ---------- 🎒 Bag: gifts, consumables, tickets, boxes, mementos (one bag per story / world / home) ----------
+const RAR_STAR = { R: 3, SR: 4, SSR: 5 };
+const KIND_NAME = { gift: 'Gifts', use: 'Battle items', ticket: 'Tickets', box: 'Boxes', memento: 'Mementos', misc: 'Other' };
+const iApi = (p, b) => fetch('/api/inv' + p, b ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : undefined).then(r => r.json());
+// which bag a character uses: her story, her world, or the home bag for your own characters
+function cardScope(c = cur) {
+  const nd = c?.data?.extensions?.nightdeck || {};
+  if (nd.rpg?.story || nd.story) return 'story:' + (nd.rpg?.story || nd.story);
+  if (nd.rpg?.world || nd.world) return 'world:' + (nd.rpg?.world || nd.world);
+  return 'home:main';
+}
+const itemIcon = (x) => typeof ico === 'function' && ICONS_READY ? ico(x.icon || 'package') : '🎁';
+function itemTile(x, extra = '') {
+  return `<button class="itile r${RAR_STAR[x.rar] || 3}" data-item="${esc(x.id)}" ${extra}><span class="iico">${itemIcon(x)}</span><b>${esc(x.name)}</b><small>${'★'.repeat(RAR_STAR[x.rar] || 3)}</small>${x.n > 1 ? `<em>×${x.n}</em>` : ''}</button>`;
+}
+// ----- the Bag tab in the Warp screen -----
+async function bagTab() {
+  const v = await iApi('?scope=' + encodeURIComponent(WARP.scope)).catch(e => ({ error: e.message })); if (v.error) return `<p class="hint">⚠️ ${esc(v.error)}</p>`;
+  WARP.inv = v; const groups = {}; for (const x of v.items) (groups[x.kind] ||= []).push(x);
+  const order = ['gift', 'ticket', 'use', 'box', 'memento', 'misc'];
+  return `<div class="bagtop"><span>🪙 <b>${fmtJ(v.credits)}</b> credits</span><span>📘 <b>${v.books}</b> EXP books</span><span>🎫 <b>${v.passes}</b> passes</span>${v.buff ? `<span class="bagbuff">Next battle: ${esc(Object.entries(v.buff).map(([k, x]) => k === 'atk' ? `+${Math.round((x - 1) * 100)}% damage` : k === 'shield' ? 'shields' : 'one revive').join(', '))}</span>` : ''}</div>
+    ${v.items.length ? order.filter(k => groups[k]).map(k => `<h3 class="wh">${KIND_NAME[k]}</h3><div class="igrid">${groups[k].map(x => itemTile(x)).join('')}</div>`).join('') : '<p class="hint">Your bag is empty. Battles, episodes and the daily login drop items, or buy some below.</p>'}
+    <h3 class="wh">Shop · today</h3><p class="hint">New items every day. The first one is today's deal.</p>
+    <div class="igrid">${v.shop.map(x => itemTile(x, `data-buy="${esc(x.id)}"`).replace('</button>', `<i class="iprice${x.deal ? ' deal' : ''}">🪙 ${fmtJ(x.price)}</i></button>`)).join('')}</div>`;
+}
+function itemSheet(x, scope, buying) {
+  const v = WARP?.inv, owned = v?.items.find(i => i.id === x.id)?.n || 0;
+  const how = x.kind === 'gift' ? 'Give it to her in a 1:1 chat (the gift button next to Picture). Some girls love it, some do not.' : x.kind === 'ticket' ? 'Use it in a 1:1 chat with her (the gift button).' : x.kind === 'memento' ? 'A keepsake from your story.' : '';
+  sheet(`<div class="ihead"><span class="iico big r${RAR_STAR[x.rar] || 3}">${itemIcon(x)}</span><div><h3>${esc(x.name)}</h3><small>${'★'.repeat(RAR_STAR[x.rar] || 3)} · ${KIND_NAME[x.kind] || ''}${x.cat ? ' · ' + x.cat : ''}${owned ? ` · you have ${owned}` : ''}</small></div></div>
+    <p>${esc(x.desc || '')}</p>${how ? `<p class="hint">${how}</p>` : ''}
+    <div class="row end">${buying ? `<button class="ghost" data-q="1">Buy 1 · 🪙 ${fmtJ(x.price)}</button><button class="primary" data-q="5">Buy 5 · 🪙 ${fmtJ(x.price * 5)}</button>` : ['use', 'box'].includes(x.kind) ? `<button class="primary" id="iUse">${x.kind === 'box' ? 'Open' : 'Use for the next battle'}</button>` : ''}</div>`);
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { const r = await iApi('/buy', { scope, id: x.id, qty: +b.dataset.q }); if (r.error) return toast('⚠️ ' + r.error); toast(`Bought ${b.dataset.q} × ${x.name}`); closeSheet(); renderWarp(); });
+  const u = $('#iUse'); if (u) u.onclick = async () => { const r = await iApi('/use', { scope, id: x.id }); if (r.error) return toast('⚠️ ' + r.error); toast((x.kind === 'box' ? 'You got: ' : '') + r.got.join(', ')); closeSheet(); renderWarp(); };
+}
+const _renderWarpI = renderWarp;
+renderWarp = function () {
+  if (WARP?.tab !== 'bag') { _renderWarpI(); addBagTab(); return; }
+  WARP.tab = 'team'; _renderWarpI(); WARP.tab = 'bag'; addBagTab();
+  const body = $('#warpScr .wbody'); body.innerHTML = '<p class="hint">Opening your bag…</p>';
+  bagTab().then(html => { if (WARP?.tab !== 'bag') return; body.innerHTML = html;
+    body.querySelectorAll('[data-item]').forEach(b => b.onclick = () => { const buy = b.dataset.buy; const x = buy ? WARP.inv.shop.find(s => s.id === buy) : WARP.inv.items.find(i => i.id === b.dataset.item); if (x) itemSheet(x, WARP.scope, !!buy); }); });
+};
+function addBagTab() {
+  const tabs = $('#warpScr .wtabs'); if (!tabs || tabs.querySelector('[data-wtab="bag"]')) return;
+  const b = document.createElement('button'); b.dataset.wtab = 'bag'; b.textContent = '🎒 Bag';
+  if (WARP.tab === 'bag') { tabs.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); }
+  b.onclick = () => { WARP.tab = 'bag'; renderWarp(); };
+  tabs.insertBefore(b, tabs.querySelector('[data-wtab="cheat"]'));
+}
+// ----- gifting and tickets in a 1:1 chat -----
+let GIFT_NOTE = null;   // a one-shot note for her next reply (how she feels about the gift)
+const _systemPrompt0 = systemPrompt;
+systemPrompt = function () { let p = _systemPrompt0(); if (GIFT_NOTE) { p += `\n\n[What just happened] ${GIFT_NOTE}`; GIFT_NOTE = null; } return p; };
+async function openGiftSheet() {
+  if (!cur || isGroup?.() || isAdventure?.()) return toast('Gifts work in 1:1 chats');
+  const c = who(), scope = cardScope(c), v = await iApi('?scope=' + encodeURIComponent(scope)).catch(() => null);
+  const usable = (v?.items || []).filter(x => ['gift', 'ticket'].includes(x.kind));
+  sheet(`<h3>Give ${esc(c.name)} something</h3><p class="hint">From your ${scope.startsWith('story') ? 'story' : scope.startsWith('world') ? 'world' : 'home'} bag. Gifts raise her affection; she has favourites (and one kind she dislikes).</p>
+    ${usable.length ? `<div class="igrid">${usable.map(x => itemTile(x)).join('')}</div>` : '<p class="hint">Nothing to give yet.</p>'}
+    <h3 class="wh" style="margin-top:14px">Shop · today</h3><div class="igrid">${(v?.shop || []).filter(x => ['gift', 'ticket'].includes(x.kind)).map(x => itemTile(x, `data-buy="${esc(x.id)}"`).replace('</button>', `<i class="iprice">🪙 ${fmtJ(x.price)}</i></button>`)).join('')}</div>
+    <p class="hint">🪙 ${fmtJ(v?.credits || 0)} credits</p>`);
+  document.querySelectorAll('#sheet [data-item]').forEach(b => b.onclick = async () => {
+    if (b.dataset.buy) { const r = await iApi('/buy', { scope, id: b.dataset.buy, qty: 1 }); if (r.error) return toast('⚠️ ' + r.error); toast('Bought'); return openGiftSheet(); }
+    const x = usable.find(i => i.id === b.dataset.item); if (!x) return; closeSheet(); useInChat(c, scope, x);
+  });
+}
+async function useInChat(c, scope, x) {
+  if (x.id === 'outfit') return outfitVoucher(c, scope);
+  const r = await iApi('/give', { scope, id: x.id, who: c.name, text: `${c.data?.personality || ''} ${c.data?.description || ''}`.slice(0, 1500) });
+  if (r.error) return toast('⚠️ ' + r.error);
+  if (x.kind === 'gift') {
+    const st = relState(c.file); st.affection = Math.max(0, Math.min(100, st.affection + r.gain)); st.lastChange = { a: r.gain, t: 0, why: 'gift: ' + x.name };
+    GIFT_NOTE = `${S.user} just gave ${c.name} a gift: ${x.name} (${x.desc}). ${r.tier === 'loves' ? `She LOVES this kind of gift (${x.cat}); show real delight, it touches her.` : r.tier === 'dislikes' ? `She does not like this kind of gift (${x.cat}); react honestly in character (polite, awkward or teasing), not cruel.` : 'She likes it; react warmly in character.'} Do not mention numbers or game terms.`;
+    toast(r.tier === 'loves' ? `💗 She loves it! +${r.gain} affection` : r.tier === 'dislikes' ? `😕 Not her thing… ${r.gain} affection` : `💕 +${r.gain} affection`);
+    $('#input').value = `*gives you the ${x.name.toLowerCase()}*`;
+  } else if (x.id === 'film') {
+    GIFT_NOTE = `${S.user} handed ${c.name} an instant camera and asked her for a photo. She agrees in her own way and poses; describe it.`;
+    $('#input').value = '*hands you an instant camera* Take a photo for me?';
+    setTimeout(() => typeof autoSelfie === 'function' && autoSelfie(null, c, true), 4000);
+  } else if (x.id === 'date') {
+    GIFT_NOTE = `${S.user} gave ${c.name} a date invitation and she accepts. Start the date now: pick a fitting place from her world, describe arriving together, and make it feel special. Keep it in character.`;
+    $('#input').value = '*hands you a date invitation* Will you go out with me?';
+  }
+  saveChat(); send();
+}
+// outfit voucher: a new outfit picture of her, drawn from her look profile with the new clothes
+function outfitVoucher(c, scope) {
+  sheet(`<h3>Outfit voucher: ${esc(c.name)}</h3><p class="hint">Describe the outfit, or leave it empty and she picks something that suits her.</p>
+    <label class="glabel">Outfit<input id="ovText" placeholder="e.g. black qipao with gold embroidery, thigh-high stockings"></label>
+    <div class="row end"><button class="primary" id="ovGo">Commission it</button></div>`);
+  $('#ovGo').onclick = async () => {
+    const r = await iApi('/give', { scope, id: 'outfit', who: c.name }); if (r.error) return toast('⚠️ ' + r.error);
+    let outfit = $('#ovText').value.trim(); closeSheet();
+    if (!outfit) outfit = (await llmOnce('You are a fashion designer for anime characters. Reply with one outfit as 8-14 comma-separated danbooru tags, nothing else.', `Character: ${c.name}. ${String(c.data?.description || '').slice(0, 600)}\nDesign a fresh outfit she would love (not her usual clothes).`, 80, 0.9)).replace(/\n/g, ' ');
+    const L = { ...(lookOf(c) || {}), outfit }; const tags = lookTags(L);
+    const styleId = preferredStyle('chat'), face = await faceRefFor(c).catch(() => null);
+    const msg = { role: 'char', text: `*${c.name} shows off a new outfit.*`, media: [{ kind: 'job', label: 'Trying it on…' }] }; msgs.push(msg); renderMsgs();
+    try {
+      const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, (full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), standing, posing, looking at viewer, fashion photo, simple background`, styleNeg(styleId) + ', (head out of frame, cropped head:1.4), bad anatomy, multiple views', 768, 1344, styleId, { face, faceDetailOnly: true });
+      const o = await jobRun(face ? 'imageface' : 'image', wf, (t) => { msg.media[0] = { kind: 'job', label: t }; renderMsgs(); });
+      msg.media = [{ kind: 'image', url: o[0].url, prompt: outfit }]; addToGallery?.(msg.media, c.file); renderMsgs(); saveChat();
+      GIFT_NOTE = `${c.name} just put on a new outfit ${S.user} commissioned for her: ${outfit}. React to wearing it.`; toast('New outfit ready');
+    } catch (e) { msg.media = [{ kind: 'job', label: '⚠️ ' + e.message }]; renderMsgs(); }
+  };
+}
+// the gift button in the chat toolbar
+(function () {
+  const pic = document.getElementById('btnPic'); if (!pic || document.getElementById('btnGift')) return;
+  const b = document.createElement('button'); b.id = 'btnGift'; b.title = 'Give her a gift or use a ticket'; b.textContent = '🎁 Gift'; b.onclick = openGiftSheet; pic.after(b);
+})();
