@@ -2,21 +2,24 @@
 
 function assetGrid(items, cls = '') {
   if (!items.length) return '<p class="hint">Nothing yet.</p>';
-  return `<div class="agrid ${cls}">${items.map(x => `<figure class="aitem" data-full="${esc(x.url)}" data-cap="${esc(x.cap || '')}"><img loading="lazy" src="${x.url}"><figcaption>${esc(x.cap || '')}</figcaption></figure>`).join('')}</div>`;
+  return `<div class="agrid ${cls}">${items.map(x => `<figure class="aitem" data-full="${esc(x.url)}" data-cap="${esc(x.cap || '')}"><img loading="lazy" src="${x.url}">${x.qi != null ? `<button class="aredo" data-qi="${x.qi}" title="Make a new one">🔁</button>` : ''}${x.pending ? '<em class="apend">⏳ redoing</em>' : ''}<figcaption>${esc(x.cap || '')}</figcaption></figure>`).join('')}</div>`;
 }
-async function castAssets(cards) {
+async function castAssets(cards, Q = null) {
   // portraits, sprite cut-outs, expressions and stickers saved on each character card
   const out = [];
   for (const c of cards) {
     const set = c.file ? await loadExpressions(c.file).catch(() => ({})) : {};
     const ex = Object.entries(set || {}).filter(([k, u]) => u && typeof u === 'string');
     out.push(`<div class="acast"><div class="acasth">${c.avatar ? `<img src="${c.avatar}">` : ''}<div><b>${esc(c.name)}</b><small class="hint">${esc(c.sub || '')}</small></div></div>
-      ${assetGrid([...(c.extra || []), ...ex.filter(([k]) => !k.startsWith('stk')).map(([k, u]) => ({ url: u, cap: k.replace(/^cut_/, 'cut-out · ') }))], 'small')}
-      ${ex.some(([k]) => k.startsWith('stk')) ? `<div class="astk">${ex.filter(([k]) => k.startsWith('stk')).map(([k, u]) => `<img class="aitem" data-full="${u}" data-cap="${k.slice(3)}" src="${u}" title="${k.slice(3)}">`).join('')}</div>` : ''}</div>`);
+      ${assetGrid([...(c.extra || []), ...ex.filter(([k]) => !k.startsWith('stk')).map(([k, u]) => ({ url: u, cap: k.replace(/^cut_/, 'cut-out · '), ...qOf(Q, x => x.k === 'expr' && x.who === c.name && x.mood === k) }))], 'small')}
+      ${ex.some(([k]) => k.startsWith('stk')) ? `<div class="astk">${ex.filter(([k]) => k.startsWith('stk')).map(([k, u]) => { const q = qOf(Q, x => x.k === 'sticker' && x.who === c.name && x.mood === k.slice(3)); return `<span class="astkw"><img class="aitem" data-full="${u}" data-cap="${k.slice(3)}" src="${u}" title="${k.slice(3)}">${q.qi != null ? `<button class="aredo" data-qi="${q.qi}" title="Make a new one">🔁</button>` : ''}</span>`; }).join('')}</div>` : ''}</div>`);
   }
   return out.join('') || '<p class="hint">No character cards yet.</p>';
 }
+// which writers'-room job made a picture (so it can be made again)
+function qOf(Q, pred) { if (!Q) return {}; const i = Q.findIndex(pred); return i < 0 ? {} : { qi: i, pending: !!Q[i].redo && !Q[i].done }; }
 function bindAssetViewer(root) {
+  root.querySelectorAll('.aredo').forEach(b => b.onclick = (e) => { e.stopPropagation(); askRedo(+b.dataset.qi); });
   root.querySelectorAll('.aitem').forEach(f => f.onclick = () => {
     const lb = document.createElement('div'); lb.className = 'alight';
     lb.innerHTML = `<img src="${f.dataset.full}"><p>${esc(f.dataset.cap || '')}</p><div class="row"><a class="ghost sm" href="${f.dataset.full}" download>⬇ Save</a><button class="ghost sm">✕ Close</button></div>`;
@@ -32,25 +35,25 @@ async function openStoryAssets(id) {
   const el = assetsScreen('Loading…', '<p class="hint">Gathering pictures…</p>');
   const s = await fetch(`/api/stories/${id}/play`).then(r => r.json()).catch(() => null);
   if (!s?.assets) { el.querySelector('.astbody').innerHTML = '<p class="hint">No pictures yet: the writers\' room paints them after the writing is done.</p>'; el.querySelector('h2').textContent = '🖼 ' + (s?.title || 'Story'); return; }
-  const a = s.assets, q = a.queue || [], failed = q.filter(x => x.failed), done = q.filter(x => x.done && !x.failed).length;
+  ASSET_CUR = { id, s }; const a = s.assets, q = a.queue || [], failed = q.filter(x => x.failed), done = q.filter(x => x.done && !x.failed).length;
   await loadChars();
   const cast = (s.cast || []).filter(c => !c.light && (c.portrait || c.file)).map(c => {
     const card = chars.find(x => x.file === c.file);
-    return { name: c.name, file: c.file, avatar: card?.avatar || c.portrait, sub: c.role || '', extra: [c.portrait && { url: c.portrait, cap: 'portrait' }, c.sprite && { url: c.sprite, cap: 'sprite' }].filter(Boolean) };
+    return { name: c.name, file: c.file, avatar: card?.avatar || c.portrait, sub: c.role || '', extra: [c.portrait && { url: c.portrait, cap: 'portrait', ...qOf(q, x => x.k === 'portrait' && x.who === c.name) }, c.sprite && { url: c.sprite, cap: 'sprite', ...qOf(q, x => x.k === 'sprite' && x.who === c.name) }].filter(Boolean) };
   });
   const men = (s.cast || []).filter(c => c.light).map(c => c.name);
   const html = `<div class="astsum"><b>${done}</b> pictures made${q.length ? ` of ${q.length} planned` : ''}${failed.length ? ` · <span class="bad">${failed.length} failed</span> <button class="primary sm" id="asRedo">🔁 Redo failed pictures</button>` : ''}</div>
     ${failed.length ? `<details class="afail"><summary>What failed</summary><ul>${failed.map(x => `<li>${esc(x.label || x.k)}: <small>${esc(x.failed)}</small></li>`).join('')}</ul></details>` : ''}
-    <h3>Cover</h3>${assetGrid(a.cover ? [{ url: a.cover, cap: s.title }] : [], 'wide')}
-    <h3>Cast</h3>${await castAssets(cast)}${men.length ? `<p class="hint">Side characters without a card: ${esc(men.join(', '))}</p>` : ''}
-    <h3>Episode title cards</h3>${assetGrid(Object.entries(a.cards || {}).map(([n, u]) => ({ url: u, cap: `Episode ${n}: ${s.episodes?.find(e => +e.n === +n)?.title || ''}` })), 'wide')}
-    <h3>Locations</h3>${assetGrid(Object.entries(a.locations || {}).map(([n, u]) => ({ url: u, cap: n })), 'wide')}
-    <h3>Story scenes</h3><p class="hint">These are spoilers: they show up during play.</p>${assetGrid((a.gallery || []).map(g => ({ url: g.url, cap: `Ep ${g.ep}: ${g.scene || ''}` })), 'wide spoil')}
-    <h3>Enemies</h3>${assetGrid(Object.entries(a.foes || {}).map(([n, u]) => ({ url: u, cap: n })))}
+    <h3>Cover</h3>${assetGrid(a.cover ? [{ url: a.cover, cap: s.title, ...qOf(q, x => x.k === 'cover') }] : [], 'wide')}
+    <h3>Cast</h3>${await castAssets(cast, q)}${men.length ? `<p class="hint">Side characters without a card: ${esc(men.join(', '))}</p>` : ''}
+    <h3>Episode title cards</h3>${assetGrid(Object.entries(a.cards || {}).map(([n, u]) => ({ url: u, cap: `Episode ${n}: ${s.episodes?.find(e => +e.n === +n)?.title || ''}`, ...qOf(q, x => x.k === 'card' && +x.ep === +n) })), 'wide')}
+    <h3>Locations</h3>${assetGrid(Object.entries(a.locations || {}).map(([n, u]) => ({ url: u, cap: n, ...qOf(q, x => x.k === 'location' && x.loc === n) })), 'wide')}
+    <h3>Story scenes</h3><p class="hint">These are spoilers: they show up during play.</p>${assetGrid((a.gallery || []).map((g, k) => ({ url: g.url, cap: `Ep ${g.ep}: ${g.scene || ''}`, ...qOf(q, x => x.k === 'cg' && +x.ep === +g.ep && (g.i != null ? x.i === g.i : x.i === (a.gallery || []).filter((h, j) => j < k && +h.ep === +g.ep).length)) })), 'wide spoil')}
+    <h3>Enemies</h3>${assetGrid(Object.entries(a.foes || {}).map(([n, u]) => ({ url: u, cap: n, ...qOf(q, x => x.k === 'foe' && x.who === n) })))}
     ${s.art ? `<h3>Art direction</h3><div class="aart">${Object.entries(s.art).filter(([k, v]) => typeof v === 'string' && v).map(([k, v]) => `<p><b>${esc(k)}</b> ${esc(v)}</p>`).join('')}</div>` : ''}`;
   assetsScreen(s.title, html);
   const r = $('#asRedo'); if (r) r.onclick = async () => {
-    r.disabled = true; const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST' }).then(r => r.json()).catch(() => ({}));
+    r.disabled = true; const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST' }).then(r => r.json()).catch(() => ({})); REDO_WATCH[id] = s.title;
     toast(j.repaint ? `🔁 Repainting ${j.repaint} pictures (the story stays playable)` : 'Nothing to redo'); r.textContent = '⏳ Queued';
   };
   document.querySelectorAll('#assetScr .spoil .aitem').forEach(f => { f.classList.add('blur'); f.addEventListener('click', () => f.classList.remove('blur'), { capture: true, once: true }); });
@@ -80,3 +83,37 @@ function addHubAssets(fn) {
   const g = document.querySelector('.hubgrid'); if (!g) return;
   const b = document.createElement('button'); b.className = 'hubb'; b.innerHTML = '<i>🖼</i><b>Assets</b><small>Every picture made</small>'; b.onclick = fn; g.appendChild(b);
 }
+
+// ----- 🔁 redo one picture, and say what else it touches -----
+let ASSET_CUR = null;
+const REDO_NOTE = { cover: 'It is also the story\'s card picture on Home.', sprite: 'Used in the VN view and in battles.', location: 'Used as a background in the VN view and battles.',
+  foe: 'Used as this enemy\'s picture in battles.', card: 'Shown when this episode starts.', cg: 'Shown during this scene in play.', sticker: 'Shown as her sticker in chats.', expr: 'Shown as her face in chats for this mood.' };
+function askRedo(qi) {
+  const { id, s } = ASSET_CUR || {}; if (!s) return; const Q = s.assets.queue, a = Q[qi]; if (!a) return;
+  const rel = [];   // pictures made FROM this one
+  if (a.k === 'portrait') {
+    Q.forEach((x, i) => { if (['sprite', 'sticker', 'expr'].includes(x.k) && x.who === a.who) rel.push(i); });
+    (s.assets.gallery || []).forEach(g => { if ((g.who || []).includes(a.who) || (!g.who && String(g.scene || '').includes(a.who.split(' ')[0]))) { const i = Q.findIndex(x => x.k === 'cg' && +x.ep === +g.ep && (g.i == null || x.i === g.i)); if (i >= 0 && !rel.includes(i)) rel.push(i); } });
+  }
+  const what = a.k === 'portrait' ? `${a.who}'s portrait` : (a.label || a.k);
+  const notes = a.k === 'portrait' ? [`It is ${a.who}'s card picture (Home, chats, gacha), and her face reference.`, rel.length ? `${rel.length} other pictures were drawn from her current face (sprite, stickers, expressions, scenes). After a new portrait they may not match her any more.` : ''] : [REDO_NOTE[a.k] || ''];
+  sheet(`<h3>🔁 Make a new ${esc(what)}?</h3>${notes.filter(Boolean).map(n => `<p class="hint">• ${esc(n)}</p>`).join('')}
+    <p class="hint">• The old picture is replaced. The story stays playable; the new one is painted in the background (it waits while you chat).</p>
+    ${rel.length ? `<label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="redoRel" checked> Also redo the ${rel.length} related pictures so they match her new face</label>` : ''}
+    <div class="row end"><button class="ghost" onclick="closeSheet()">Keep it</button><button class="primary" id="redoGo">🔁 Make a new one</button></div>`);
+  $('#redoGo').onclick = async () => {
+    const items = [qi, ...($('#redoRel')?.checked ? rel : [])];
+    const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) }).then(r => r.json()).catch(() => ({}));
+    closeSheet(); toast(j.repaint ? `🔁 ${j.repaint} picture${j.repaint > 1 ? 's' : ''} queued. I'll tell you when they are done.` : 'Could not queue it');
+    REDO_WATCH[id] = s.title; openStoryAssets(id);
+  };
+}
+// tell me when a redo has finished
+const REDO_WATCH = {};
+setInterval(async () => {
+  for (const id of Object.keys(REDO_WATCH)) {
+    const x = await fetch('/api/stories/' + id).then(r => r.json()).catch(() => null);
+    if (x?.status === 'ready') { toast(`🖼 New pictures for "${REDO_WATCH[id]}" are ready`); delete REDO_WATCH[id]; if ($('#assetScr') && ASSET_CUR?.id === id) openStoryAssets(id); }
+    else if (x?.status === 'error') { toast(`⚠️ Redo for "${REDO_WATCH[id]}" stopped: ${x.error}`); delete REDO_WATCH[id]; }
+  }
+}, 15000);

@@ -425,12 +425,12 @@ module.exports = function storyRoom(ctx) {
           s.assets.foes[a.who] = await paint(s, 'image', sdxl(s, `solo, ${f?.image_tags || f?.look || a.who}, full body, battle stance, dynamic pose, dark background${f?.type === 'boss' ? ', imposing, glowing aura' : ''}`, 832, 1216)); }
         else if (a.k === 'cg') { const e = s.bible.episodes[a.ep - 1], ks = e.key_scenes[a.i]; const lead = (ks.who || []).map(castBy).find(Boolean);
           const url = await paint(s, lead && s.assets.faces[lead.name] ? 'imageface' : 'image', sdxl(s, `${ks.art || ks.scene}, ${lead ? lead.image_tags + ', ' + sig(s, lead.name) : ''}cinematic, dramatic lighting`, 1216, 832, lead && s.assets.faces[lead.name]));
-          s.assets.gallery.push({ ep: a.ep, scene: ks.scene, url }); }
+          s.assets.gallery = s.assets.gallery.filter(g => !(g.ep === a.ep && (g.i === a.i || g.scene === ks.scene))); s.assets.gallery.push({ ep: a.ep, i: a.i, scene: ks.scene, url, who: (ks.who || []).filter(Boolean) }); a.url = url; }
         else if (a.k === 'expr') { const c = castBy(a.who); if (!c?.file) { a.done = true; continue; }
           const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', sdxl(s, `solo, (${EXPR[a.mood]}:1.35), ${c.image_tags}, ${sig(s, c.name)}upper body, portrait, facing viewer, simple background`, 832, 1216, s.assets.faces[c.name]));
           const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, a.mood + '.png'), await ctx.fetchLocal(url));
           if (!fs.existsSync(path.join(dir, 'neutral.png')) && c.portrait) fs.writeFileSync(path.join(dir, 'neutral.png'), await ctx.fetchLocal(c.portrait)); }
-        a.done = true;
+        a.done = true; delete a.redo;
       } catch (e) { if (e.pause) throw e; a.done = true; a.failed = String(e.message).slice(0, 120); log(`Story room: ${a.label} failed: ${e.message}`); }
       save(s);
     }
@@ -504,8 +504,10 @@ module.exports = function storyRoom(ctx) {
       save(s); json(res, 200, summary(s)); return true;
     }
     if (act === 'repaint' && r.method === 'POST') {   // redo the pictures that failed (a finished story stays playable meanwhile)
-      const failed = (s.assets?.queue || []).filter(a => a.failed);
+      const b = await body().catch(() => ({})), Q = s.assets?.queue || [];
+      const failed = Array.isArray(b.items) ? b.items.map(i => Q[+i]).filter(Boolean) : Q.filter(a => a.failed);   // chosen pictures, or every failed one
       if (!failed.length) { json(res, 200, { ...summary(s), repaint: 0 }); return true; }
+      failed.forEach(a => { a.redo = true; });
       failed.forEach(a => { a.done = false; delete a.failed; });
       s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); run(s.id);
       json(res, 200, { ...summary(s), repaint: failed.length }); return true;

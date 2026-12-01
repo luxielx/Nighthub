@@ -1132,11 +1132,20 @@ const server = http.createServer(async (r, res) => {
       if (!isLocal(r)) return json(res, 403, { error: 'only on the PC' });
       const H = process.env.USERPROFILE || 'C:\\Users\\Default', L = process.env.LOCALAPPDATA || H + '\\AppData\\Local', R = process.env.APPDATA || H + '\\AppData\\Roaming';
       const cands = [H + '\\.cache\\huggingface', H + '\\.cache\\torch', H + '\\.cache\\pip', H + '\\.cache\\uv', H + '\\.cache', H + '\\.ollama', H + '\\.miopen', H + '\\.qwen', H + '\\.local',
-        L + '\\uv\\cache', L + '\\pip\\cache', L + '\\Temp', L + '\\Programs\\@comfyorgcomfyui-electron', L + '\\Programs\\ComfyUI', R + '\\ComfyUI', H + '\\Documents\\ComfyUI', H + '\\Downloads', L + '\\npm-cache', L + '\\lm-studio', H + '\\.lmstudio'];
+        L + '\\uv\\cache', L + '\\pip\\cache', L + '\\Temp', L + '\\Programs\\@comfyorgcomfyui-electron', L + '\\Programs\\ComfyUI', R + '\\ComfyUI', H + '\\Documents\\ComfyUI', H + '\\Downloads', L + '\\npm-cache', L + '\\lm-studio', H + '\\.lmstudio', L + '\\comfyui-electron-updater', L + '\\@comfyorgcomfyui-electron-updater', R + '\\Comfy-Desktop', L + '\\Comfy-Desktop', L + '\\koboldcpp', R + '\\koboldcpp', H + '\\.cache\\huggingface', L + '\\Programs\\Ollama', L + '\\Ollama', H + '\\.local\\share', H + '\\.local\\bin', L + '\\CrashDumps', L + '\\AMD', H + '\\.nv', R + '\\Claude', L + '\\AnthropicClaude'];
       const ps = `$ErrorActionPreference='SilentlyContinue'; $o=@(); foreach($p in @(${cands.map(c => `'${c.replace(/'/g, "''")}'`).join(',')})){ if(Test-Path $p){ $i=Get-Item $p -Force; $j=[bool]($i.Attributes -band [IO.FileAttributes]::ReparsePoint); $sz= if($j){0}else{(Get-ChildItem $p -Recurse -Force -File | Measure-Object Length -Sum).Sum}; $o+=[pscustomobject]@{path=$p;bytes=[int64]$sz;link=$j;target=$(if($j){$i.Target}else{''})} } }; $d=Get-PSDrive C,E | % {[pscustomobject]@{name=$_.Name;free=$_.Free;used=$_.Used}}; [pscustomobject]@{items=$o;drives=$d} | ConvertTo-Json -Depth 4 -Compress`;
       execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 300e3, maxBuffer: 8e6 }, (e, out) => {
         if (e && !out) return json(res, 500, { error: e.message });
         try { json(res, 200, JSON.parse(out)); } catch (x) { json(res, 500, { error: 'bad output', out: String(out).slice(0, 500) }); }
+      });
+      return;
+    }
+    if (p === '/api/disk/kobold-temp') {   // KoboldCpp's leftover unpacked copies (_MEI*) in C: Temp: measure (GET) or clear (POST)
+      if (!isLocal(r)) return json(res, 403, { error: 'only on the PC' });
+      const del = r.method === 'POST';
+      const ps = `$ErrorActionPreference='SilentlyContinue'; $T=$env:TEMP; $n=0; $b=0; $f=0; Get-ChildItem $T -Directory -Force -Filter '_MEI*' | % { $s=(Get-ChildItem $_.FullName -Recurse -Force -File | Measure-Object Length -Sum).Sum; $n++; $b+=$s; if(${del ? '$true' : '$false'}){ Remove-Item $_.FullName -Recurse -Force; if(Test-Path $_.FullName){$f++} } }; $all=(Get-ChildItem $T -Recurse -Force -File | Measure-Object Length -Sum).Sum; [pscustomobject]@{folders=$n;bytes=[int64]$b;inUse=$f;tempTotal=[int64]$all} | ConvertTo-Json -Compress`;
+      execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 900e3, maxBuffer: 4e6 }, (e, out) => {
+        try { const j = JSON.parse(out); if (del) log(`Disk: cleared ${j.folders - j.inUse} old KoboldCpp copies from C: Temp`); json(res, 200, j); } catch (x) { json(res, 500, { error: String(e?.message || out).slice(0, 300) }); }
       });
       return;
     }

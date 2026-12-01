@@ -724,3 +724,6 @@ body:has(#workBar) .app{padding-top:22px;box-sizing:border-box}
 .aart p{font-size:12px;margin:4px 0;color:var(--dim)}.aart b{color:var(--txt);text-transform:capitalize;margin-right:6px}
 .alight{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.9);display:grid;place-content:center;justify-items:center;gap:10px;padding:20px;cursor:zoom-out}
 .alight img{max-width:94vw;max-height:80vh;border-radius:10px}.alight p{max-width:700px;text-align:center;font-size:13px;color:#ddd}
+.aitem{position:relative}.aredo{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(10,8,20,.75);color:#fff;cursor:pointer;font-size:14px;opacity:.85}
+.aredo:hover{opacity:1;border-color:var(--cyan)}.apend{position:absolute;top:8px;left:8px;font-size:11px;font-style:normal;background:rgba(0,0,0,.7);padding:2px 8px;border-radius:999px;color:var(--say)}
+.astkw{position:relative;display:inline-block}.astkw .aredo{width:24px;height:24px;font-size:11px;top:2px;right:2px}
