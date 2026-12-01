@@ -39,9 +39,9 @@ const _iconObs = new MutationObserver((muts) => {
 });
 async function iconsInit() {
   let ok = await fetch('/icons/sprite.svg', { method: 'HEAD' }).then(r => r.ok).catch(() => false);
-  if (ok) { const t = await fetch('/icons/sprite.svg').then(r => r.text()).catch(() => ''); const have = new Set([...t.matchAll(/<symbol id="([^"]+)"/g)].map(m => m[1])); if (ICON_NAMES.some(n => !have.has(n)) && !localStorage.iconsTried) ok = false; }
+  if (ok) { const t = await fetch('/icons/sprite.svg').then(r => r.text()).catch(() => ''); const have = new Set([...t.matchAll(/<symbol id="([^"]+)"/g)].map(m => m[1])); if (ICON_NAMES.some(n => !have.has(n)) && localStorage.iconsTried !== 'v2') ok = false; }
   if (!ok) {   // first run: fetch the icons once (a few KB), then the app is offline again
-    localStorage.iconsTried = '1';
+    localStorage.iconsTried = 'v2';
     const r = await fetch('/api/icons/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: ICON_NAMES }) }).then(r => r.json()).catch(() => ({}));
     if (!r.count) return;   // no internet / not on the PC: keep emoji
   }

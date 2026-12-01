@@ -143,7 +143,36 @@ module.exports = function economy(ctx) {
     return { scope, name: w.name, cover: w.cover || null, units, featured: units.filter(u => u.rarity === 'SSR').map(u => u.id) };
   }
 
-  function rollOne(b, w, forceSR) {
+  // ----- banners: Standard + one per story chapter (or world faction); the newest unlocked one is Featured -----
+  function bannersFor(scope) {
+    const b = banner(scope), w = W(scope), [kind, id] = scope.split(':'), out = [];
+    const ids = (arr) => arr.map(u => u.id);
+    if (kind === 'story') {
+      const s = readJSON(path.join(SDIR, safe(id) + '.json')) || {}, eps = s.bible?.episodes || [], cast = s.bible?.cast || [];
+      const intro = (u) => { const c = cast.find(x => 'n:' + x.name === u.id); const e = (c?.episodes || []).map(Number).filter(n => n > 0); return e.length ? Math.min(...e) : (u.rarity === 'SSR' ? 1 : 2); };
+      let reached = 1; for (let n = 2; n <= eps.length; n++) if (w.earned['ep:' + (n - 1)] || Object.keys(w.earned).some(k => k.startsWith(`b:${n}:`))) reached = n;
+      if (w.allBanners) reached = eps.length || 1;
+      const met = b.units.filter(u => intro(u) <= reached);
+      out.push({ id: 'std', kind: 'standard', name: 'Standard warp', desc: 'Everyone you have met in the story so far. No rate-up.', unlocked: true, pool: ids(met), featured: [], cover: s.assets?.cover || null });
+      for (let n = 1; n <= Math.max(1, eps.length); n++) {
+        const fresh = b.units.filter(u => intro(u) === n); if (!fresh.length) continue;
+        const pool = b.units.filter(u => intro(u) <= n);
+        out.push({ id: 'ch' + n, kind: 'chapter', ep: n, name: `Chapter ${n}${eps[n - 1]?.title ? ': ' + eps[n - 1].title : ''}`, desc: `Rate-up for who you meet in episode ${n}.`,
+          unlocked: n <= reached, lock: n > reached ? `Finish episode ${n - 1} to unlock` : '', pool: ids(pool), featured: n <= reached ? ids(fresh) : [], cover: s.assets?.cards?.[n] || s.assets?.cover || null });
+      }
+    } else {
+      const wd = readJSON(path.join(WDIR, safe(id) + '.json')) || {};
+      out.push({ id: 'std', kind: 'standard', name: 'Standard warp', desc: 'Everyone in this world. No rate-up.', unlocked: true, pool: ids(b.units), featured: [], cover: wd.cover || null });
+      for (const f of wd.factions || []) {
+        const mem = b.units.filter(u => { const n = (wd.npcs || []).find(x => 'n:' + x.name === u.id); return n && (n.faction === f.name || String(f.leader || '').toLowerCase() === u.name.toLowerCase()); });
+        if (mem.length) out.push({ id: 'f:' + f.name, kind: 'faction', name: f.name, desc: (f.desc || '').slice(0, 120), unlocked: true, pool: ids(b.units), featured: ids(mem), cover: null });
+      }
+    }
+    const live = out.filter(x => x.unlocked && x.kind !== 'standard'), feat = live[live.length - 1];
+    out.forEach(x => { x.isFeatured = x === feat; x.past = x.unlocked && x.kind !== 'standard' && x !== feat; x.guaranteed = !!w.guar?.[x.id]; });
+    return out;
+  }
+  function rollOne(b, w, forceSR, bn = null) {
     const p = w.pity; p.since = (p.since || 0) + 1;
     const ssr = w.nextSSR || p.since >= HARD ? 1 : p.since > SOFT ? RATES.SSR + (p.since - SOFT) * 0.05 : RATES.SSR;
     const r = Math.random();
@@ -152,17 +181,27 @@ module.exports = function economy(ctx) {
     if (!has(rar)) rar = rar === 'R' ? (['SR', 'SSR'].find(has)) : (['SSR', 'SR', 'R'].find(has));
     if (rar === 'SSR') { p.since = 0; w.nextSSR = false; }
     let list = b.units.filter(u => u.rarity === rar);
+    const feat = bn ? list.filter(u => bn.featured.includes(u.id)) : [];
+    if (feat.length) {   // rate-up: featured wins 50%; losing a 5★ 50/50 guarantees the next 5★ on this banner
+      w.guar ||= {};
+      if (rar === 'SSR') { if (w.guar[bn.id] || Math.random() < 0.5) { list = feat; w.guar[bn.id] = false; } else { const off = list.filter(u => !bn.featured.includes(u.id)); if (off.length) { list = off; w.guar[bn.id] = true; } else list = feat; } }
+      else if (Math.random() < 0.5) list = feat;
+      return list[Math.floor(Math.random() * list.length)];
+    }
     if (rar === 'SSR' && b.featured.length > 1) {   // 50/50 between featured SSRs is pointless when all SSRs are featured; prefer ones you don't own yet
       const fresh = list.filter(u => !w.roster[u.id]); if (fresh.length && Math.random() < 0.6) list = fresh;
     }
     return list[Math.floor(Math.random() * list.length)];
   }
-  function pull(scope, n) {
-    const w = W(scope), b = banner(scope); if (!b.units.length) throw new Error('Nobody to summon here yet');
+  function pull(scope, n, bannerId) {
+    const w = W(scope), b0 = banner(scope), bl = bannersFor(scope), bn = bl.find(x => x.id === bannerId) || bl.find(x => x.isFeatured) || bl[0];
+    if (bn && !bn.unlocked) throw new Error(bn.lock || 'This banner is locked');
+    const b = { ...b0, units: bn ? b0.units.filter(u => bn.pool.includes(u.id)) : b0.units };
+    if (!b.units.length) throw new Error('Nobody to summon here yet');
     const usePass = Math.min(w.inv.passes || 0, n), cost = COST * (n - usePass); if (w.jade < cost) throw new Error(`Not enough Stellar Jade (${w.jade} / ${cost})`);
     w.jade -= cost; w.inv.passes -= usePass; const res = [];
     for (let i = 0; i < n; i++) {
-      const u = rollOne(b, w, n === 10 && i === n - 1 && !res.some(x => x.rarity !== 'R')); if (!u) continue;
+      const u = rollOne(b, w, n === 10 && i === n - 1 && !res.some(x => x.rarity !== 'R'), bn); if (!u) continue;
       const own = w.roster[u.id], isNew = !own;
       if (own) { if ((own.eidolon || 0) < 6) own.eidolon = (own.eidolon || 0) + 1; else { const back = { SSR: 480, SR: 120, R: 30 }[u.rarity]; w.jade += back; } }
       else w.roster[u.id] = { id: u.id, name: u.name, file: u.file, rarity: u.rarity, eidolon: 0, lvl: 1, got: Date.now() };
@@ -170,7 +209,7 @@ module.exports = function economy(ctx) {
     }
     w.log.push({ t: Date.now(), d: -cost, why: `${n}× warp` });
     if (w.team.length < 4) for (const x of res) if (x.isNew && !w.team.includes(x.id) && w.team.length < 4) w.team.push(x.id);
-    persist(); log(`Warp ${n}× on ${b.name}: ${res.map(x => x.rarity + ' ' + x.name).join(', ')}`);
+    persist(); log(`Warp ${n}× on ${b.name}${bn ? ' / ' + bn.name : ''}: ${res.map(x => x.rarity + ' ' + x.name).join(', ')}`);
     return { results: res, jade: w.jade, pity: w.pity.since };
   }
   function earn(scope, { key, amount, reason, kind }) {
@@ -187,7 +226,7 @@ module.exports = function economy(ctx) {
     return { scope, name: b.name, cover: b.cover, jade: w.jade, cost: COST, rates: { ...RATES, soft: SOFT, hard: HARD }, pity: w.pity.since, daily: w.daily !== today, team: w.team, elements: b.elements || [],
       featured: b.units.filter(u => b.featured.includes(u.id)).map(u => ({ id: u.id, name: u.name, portrait: u.portrait, role: u.role, element: u.element })),
       pool: b.units.map(u => ({ id: u.id, name: u.name, rarity: u.rarity, portrait: w.roster[u.id] ? u.portrait : null, owned: !!w.roster[u.id] })),
-      inv: w.inv, maxLv: MAXLV,
+      inv: w.inv, maxLv: MAXLV, banners: (() => { try { return bannersFor(scope).map(x => ({ ...x, featuredUnits: x.featured.map(id => b.units.find(u => u.id === id)).filter(Boolean).map(u => ({ id: u.id, name: u.name, rarity: u.rarity, portrait: u.portrait, body: u.body || null, element: u.element })) })); } catch (e) { return []; } })(),
       roster: Object.values(w.roster).map(r => { const u = all.get(r.id) || {}, lvl = r.lvl || 1; return { ...u, ...r, lvl, file: u.file || r.file, portrait: u.portrait || cardAvatar(r.file), stats: unitStats({ ...r, lvl }, u.kit), next: lvl < MAXLV ? lvCost(lvl) : null }; }),
       log: w.log.slice(-25).reverse() };
   }
@@ -208,7 +247,7 @@ module.exports = function economy(ctx) {
       if (p === '/api/jade/daily' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)), today = new Date().toISOString().slice(0, 10);
         if (w.daily === today) { json(res, 200, { jade: w.jade, dup: true }); return true; }
         w.daily = today; w.jade += DAILY; w.inv.books += 3; w.inv.credits += 8000; w.log.push({ t: Date.now(), d: DAILY, why: 'Daily login' }); persist(); json(res, 200, { jade: w.jade, got: DAILY }); return true; }
-      if (p === '/api/jade/warp' && r.method === 'POST') { const b = await body(); json(res, 200, pull(scopeOf(b), +b.n === 10 ? 10 : 1)); return true; }
+      if (p === '/api/jade/warp' && r.method === 'POST') { const b = await body(); json(res, 200, pull(scopeOf(b), +b.n === 10 ? 10 : 1, b.banner)); return true; }
       if (p === '/api/jade/levelup' && r.method === 'POST') {   // times: 1, 10 or 'max' (as many as you can afford)
         const b = await body(), w = W(scopeOf(b)), u = w.roster[b.id]; if (!u) throw new Error('Not in your roster');
         const want = b.times === 'max' ? MAXLV : Math.max(1, Math.min(MAXLV, +b.times || 1)); let n = 0; u.lvl ||= 1;
@@ -227,6 +266,7 @@ module.exports = function economy(ctx) {
         if (b.maxEidolon) for (const r of Object.values(w.roster)) r.eidolon = 6;
         for (const k of ['credits', 'books', 'passes']) if (+b[k]) { w.inv[k] = (w.inv[k] || 0) + Math.round(+b[k]); did.push(`${b[k]} ${k}`); }
         if (b.maxLevel) for (const r of Object.values(w.roster)) r.lvl = MAXLV;
+        if (b.allBanners != null) { w.allBanners = !!b.allBanners; did.push(b.allBanners ? 'all banners unlocked' : 'banners follow story progress'); }
         if (b.stage != null) { w.cleared = Math.max(0, Math.min(STAGES, +b.stage || 0)); did.push(`battle stages cleared up to ${w.cleared}`); }
         if (+b.setLevel) for (const r of Object.values(w.roster)) r.lvl = Math.max(1, Math.min(MAXLV, +b.setLevel));
         persist(); log(`🛠 Cheat on ${bn.name}: ${did.join(', ') || 'nothing'}`); json(res, 200, { ok: true, did, jade: w.jade }); return true; }

@@ -1153,7 +1153,7 @@ const server = http.createServer(async (r, res) => {
     }
     if (p === '/api/icons/install' && r.method === 'POST') {   // Lucide icons (ISC license): fetch just the ones the UI uses, once, into public/icons/sprite.svg
       if (!isLocal(r)) return json(res, 403, { error: 'only on the PC' });
-      const b = JSON.parse(await readBody(r) || '{}'), names = [...new Set((b.names || []).filter(n => /^[a-z0-9-]{2,40}$/.test(n)))].slice(0, 120);
+      const b = JSON.parse(await readBody(r) || '{}'), names = [...new Set((b.names || []).filter(n => /^[a-z0-9-]{1,40}$/.test(n)))].slice(0, 120);
       const dir = path.join(ROOT, 'public', 'icons'); fs.mkdirSync(dir, { recursive: true });
       const got = {}, miss = [];
       for (const n of names) {

@@ -69,7 +69,7 @@ function ctlRender(d) {
       <small>${esc(j.phase || j.state)}${j.position > 1 ? ` · #${j.position} in line` : ''} · ${j.elapsed}s</small>${j.steps ? `<div class="cbar"><i style="width:${100 * j.step / j.steps}%"></i></div>` : ''}</div>
       <div class="ca">${j.story ? `<button class="ghost sm" data-assets="${j.story}">Open</button>` : ''}<button class="ghost sm" data-cancel="${j.id}">✕ Cancel</button></div></div>`).join('') : '<p class="hint">No pictures being made.</p>'}
     <h3>⚙ AI services</h3>
-    ${Object.entries(SVC_NAME).map(([k, n]) => { const s = svc[k] || 'stopped', on = ['running', 'external', 'starting'].includes(s);
+    ${Object.entries(SVC_NAME).map(([k, n]) => { const s = svc[k]?.state || (typeof svc[k] === 'string' ? svc[k] : 'stopped'), on = ['running', 'external', 'starting'].includes(s);
       return `<div class="ctlitem"><div class="ci"><b><span class="cdot ${on ? 'on' : s === 'paused' ? 'mid' : ''}"></span>${n}</b><small>${esc(s)}${k === 'kobold' && st.chatModel ? ' · ' + esc(st.chatModel) : ''}${s === 'paused' ? ' (lent the GPU to pictures; comes back by itself)' : ''}</small></div>
       <div class="ca">${on ? `<button class="ghost sm" data-svc="${k}" data-act="restart">↻ Restart</button><button class="ghost sm" data-svc="${k}" data-act="stop">⏹ Stop</button>` : `<button class="ghost sm" data-svc="${k}" data-act="start">▶ Start</button>`}</div></div>`; }).join('')}
     <h3>🌙 Automation</h3>
