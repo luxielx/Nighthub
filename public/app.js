@@ -564,6 +564,8 @@ function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
     wf['33'] = { class_type: 'VAEDecode', inputs: { samples: ['32', 0], vae: ['4', 2] } };
     wf['34'] = { class_type: 'NDFacePaste', inputs: { image: ['8', 0], face: ['33', 0], box: ['30', 1], feather: 0.14 } };
     wf['9'].inputs.images = ['34', 0];
+    // full-body shots: lock her face ONLY in the close-up face pass (a small face + face lock on the whole canvas makes extra heads and odd poses)
+    if (extra.faceDetailOnly && wf['23']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }
   }
   return wf;
 }

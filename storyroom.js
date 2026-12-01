@@ -329,7 +329,7 @@ function cleanTags(t, gender) {
   const STYLE_FALLBACK = { pos: 'masterpiece, best quality, anime screencap, anime coloring', neg: 'lowres, bad anatomy, bad hands, text, watermark, worst quality' };
   const EXPR = { neutral: 'calm, slight smile', happy: 'happy, smile, open mouth, sparkling eyes', flirty: 'seductive smile, half-closed eyes, blush, looking at viewer', shy: 'shy, blush, looking away, embarrassed',
     annoyed: 'annoyed, frown, pout, crossed arms', angry: 'angry, glaring, furrowed brow, clenched teeth', sad: 'sad, teary eyes, frown, looking down', surprised: 'surprised, wide eyes, open mouth' };
-  function sdxl(s, pos, w, h, face) {
+  function sdxl(s, pos, w, h, face, opt = {}) {
     const st = (ctx.STYLES || []).find(x => x.id === s.art?.style) || (ctx.STYLES || [])[0] || {};
     const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : 'person';
     const rules = [A.style, A.palette, A.lighting, A.finish, kind === 'place' ? A.places : A.characters].filter(Boolean).join(', ');
@@ -358,6 +358,7 @@ function cleanTags(t, gender) {
       wf['3'].inputs.model = ['23', 0];
     }
     if (wf.__fix) { wf['32'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: 20, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 0.38, model: wf.__fix(), positive: ['6', 0], negative: ['7', 0], latent_image: ['31', 0] } }; delete wf.__fix; }
+    if (opt.faceDetailOnly && wf['23'] && wf['32']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }   // full body: face lock only in the face pass
     return wf;
   }
   async function paint(s, kind, wf) {
@@ -438,8 +439,7 @@ function cleanTags(t, gender) {
         }
         else if (a.k === 'body') {   // 2) full body drawn from her face close-up (face-locked strongly, same tags and outfit)
           const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!c) { a.done = true; continue; }
-          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), facing viewer, looking at viewer, mature female, plain studio background`, 768, 1344, ref);
-          if (wf['23']) { wf['23'].inputs.weight = 0.55; wf['23'].inputs.end_at = 0.65; }   // strong enough for her face, loose enough not to bend the pose
+          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), facing viewer, looking at viewer, mature female, plain studio background`, 768, 1344, ref, { faceDetailOnly: true });
           wf['7'].inputs.text += ', (head out of frame, cropped head:1.4), (leg up, raised leg, foot on object, sitting, kneeling, crouching:1.3), (bad anatomy, deformed legs, extra legs, twisted body:1.3), props, furniture, statue, child, loli, close-up, portrait, cropped legs, out of frame, multiple views';
           c.body = await paint(s, ref ? 'imageface' : 'image', wf); s.assets.bodies ||= {};
           s.assets.bodies[c.name] = await asFaceRef(c.body, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}_body.png`); a.url = c.body; }
