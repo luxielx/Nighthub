@@ -38,6 +38,89 @@ module.exports = function economy(ctx) {
   const LOOT = { beat: { credits: 600 }, choice: { credits: 800, books: 1 }, episode: { credits: 6000, books: 6, passes: 1 }, finale: { credits: 20000, books: 20, passes: 5 }, quest: { credits: 2500, books: 2 },
     level: { books: 2 }, meet: { credits: 300 }, region: { credits: 1500, books: 1 }, win: { credits: 1200, books: 1 }, boss: { credits: 8000, books: 5, passes: 1 } };
 
+  // ----- ⚔ battles: Memento Mori-style PvE stages for each wallet -----
+  const ELEMENTS_DEFAULT = [{ name: 'Flame', icon: '🔥' }, { name: 'Tide', icon: '🌊' }, { name: 'Gale', icon: '🍃' }, { name: 'Stone', icon: '⛰' }, { name: 'Radiance', icon: '✨' }, { name: 'Umbra', icon: '🌑' }];
+  const STAGES = 30;
+  const hash = (t) => { let h = 2166136261; for (const ch of String(t)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+  // world people have no combat kit yet: give them a simple one from their role (stable: same person, same kit)
+  function autoKit(u, els) {
+    const role = `${u.role || ''}`.toLowerCase(), h = hash(u.name);
+    const cls = /heal|doctor|nurse|priest|cleric|medic|herbal|saint|maid|support|singer|idol|dancer/.test(role) ? 'support'
+      : /guard|knight|soldier|captain|paladin|shield|warden|bouncer|enforcer/.test(role) ? 'guardian'
+      : /mage|witch|sorcer|wizard|scholar|sage|shaman|alchem|mystic|oracle|spirit/.test(role) ? 'mage'
+      : /archer|hunter|sniper|ranger|gunner|scout|assassin|spy|thief/.test(role) ? 'sniper' : ['striker', 'striker', 'mage', 'support', 'guardian', 'sniper'][h % 6];
+    const el = els[h % els.length]?.name || 'Flame';
+    const SK = { striker: [{ name: 'Rending Rush', kind: 'damage', cd: 3, power: 4 }, { name: 'Whirlwind', kind: 'aoe', cd: 4, power: 2 }],
+      guardian: [{ name: 'Bulwark', kind: 'shield', cd: 3, power: 3 }, { name: 'Shield Bash', kind: 'debuff', cd: 3, power: 2 }],
+      support: [{ name: 'Mending Light', kind: 'heal', cd: 3, power: 3 }, { name: 'Battle Hymn', kind: 'buff', cd: 4, power: 2 }],
+      mage: [{ name: 'Arcane Storm', kind: 'aoe', cd: 3, power: 3 }, { name: 'Hex', kind: 'debuff', cd: 4, power: 2 }],
+      sniper: [{ name: 'Piercing Shot', kind: 'damage', cd: 3, power: 5 }, { name: 'Mark Target', kind: 'debuff', cd: 4, power: 2 }] };
+    return { element: el, class: cls, row: cls === 'guardian' || cls === 'striker' ? 'front' : 'back', spd: 3 + (h % 6), hp: 5, atk: 5, def: 5, skills: SK[cls], auto: true };
+  }
+  function battleData(scope) {
+    const [kind, id] = scope.split(':');
+    if (kind === 'story') {
+      const st = readJSON(path.join(SDIR, safe(id) + '.json')) || {};
+      const els = st.bible?.elements?.length ? st.bible.elements : ELEMENTS_DEFAULT;
+      const foes = (st.bible?.foes || []).map(f => ({ name: f.name, boss: f.type === 'boss', kit: f.kit || null, art: st.assets?.foes?.[f.name] || null, tactic: f.tactic || '' }));
+      return { els, foes, cover: st.assets?.cover || null, place: st.assets?.locations ? Object.values(st.assets.locations)[0] : null };
+    }
+    const w = readJSON(path.join(WDIR, safe(id) + '.json')) || {};
+    const els = w.elements?.length ? w.elements : ELEMENTS_DEFAULT;
+    let foes = (w.foes || []).map(f => ({ name: f.name, boss: !!f.boss, kit: f.kit || null, art: f.art || null }));
+    if (!foes.length) {   // no bestiary yet: name foes after the world's regions and factions
+      const places = [...(w.regions || []).map(r => r.name), ...(w.factions || []).map(f => f.name)].filter(Boolean);
+      const KINDS = ['Stalker', 'Wraith', 'Raider', 'Sentinel', 'Hound', 'Cultist', 'Golem', 'Shade', 'Marauder', 'Wyrm'];
+      const BOSS = ['Warlord', 'Tyrant', 'Matriarch', 'Colossus', 'Archon', 'Dread Queen'];
+      const base = places.length ? places : ['Wild', 'Ruin', 'Border', 'Abyss'];
+      foes = base.slice(0, 6).flatMap((pl, i) => [{ name: `${pl.split(/\s+/).slice(-1)[0]} ${KINDS[(hash(pl) + i) % KINDS.length]}` }, { name: `${pl.split(/\s+/).slice(-1)[0]} ${KINDS[(hash(pl) + i + 3) % KINDS.length]}` }])
+        .concat(base.slice(0, 3).map(pl => ({ name: `${pl.split(/\s+/).slice(-1)[0]} ${BOSS[hash(pl) % BOSS.length]}`, boss: true })));
+    }
+    return { els, foes, cover: w.cover || null, place: null };
+  }
+  const stageLv = (n) => Math.max(1, Math.round(1 + (n - 1) * 2.75));
+  function stagePlan(bd, n) {
+    const regs = bd.foes.filter(f => !f.boss), bosses = bd.foes.filter(f => f.boss), boss = n % 5 === 0;
+    const pick = (arr, k) => arr.length ? arr[k % arr.length] : null;
+    const team = [];
+    if (boss) { const b = pick(bosses, n / 5 - 1) || pick(regs, n); if (b) team.push({ ...b, boss: true }); }
+    const count = boss ? 2 : Math.min(5, 2 + Math.floor((n + 1) / 4));
+    for (let i = 0; i < count; i++) { const f = pick(regs, n * 3 + i) || pick(bosses, i); if (f) team.push({ ...f, boss: false }); }
+    return { n, lvl: stageLv(n), boss, foes: team };
+  }
+  function foeUnit(f, lvl, els, i) {
+    const kit = f.kit && f.kit.skills ? f.kit : autoKit({ name: f.name, role: f.tactic || '' }, els);
+    const st = unitStats({ rarity: f.boss ? 'SSR' : 'R', lvl }, kit);
+    if (f.boss) { st.hp *= 3; st.atk = Math.round(st.atk * 0.88); st.def = Math.round(st.def * 1.1); }
+    else { st.hp = Math.round(st.hp * 0.9); st.atk = Math.round(st.atk * 0.82); }
+    return { id: 'f' + i, name: f.name, boss: !!f.boss, art: f.art || null, kit, stats: st, lvl };
+  }
+  function battleView(scope) {
+    const w = W(scope), bd = battleData(scope), v = view(scope);
+    w.cleared ||= 0;
+    const team = (v.team.length ? v.team : [...v.roster].sort((a, b) => (b.stats?.power || 0) - (a.stats?.power || 0)).slice(0, 4).map(u => u.id))
+      .map(id => v.roster.find(u => u.id === id)).filter(Boolean);
+    const allies = team.map(u => { const kit = u.kit?.skills ? u.kit : autoKit(u, bd.els); return { id: u.id, name: u.name, file: u.file || null, portrait: u.portrait, sprite: u.sprite || null, rarity: u.rarity, lvl: u.lvl, kit, stats: unitStats(u, kit) }; });
+    const stages = Array.from({ length: STAGES }, (_, i) => { const p = stagePlan(bd, i + 1); return { n: p.n, lvl: p.lvl, boss: p.boss, names: p.foes.map(f => f.name),
+      power: p.foes.reduce((a, f, k) => a + foeUnit(f, p.lvl, bd.els, k).stats.power, 0), cleared: i + 1 <= w.cleared }; });
+    return { scope, name: v.name, elements: bd.els, cover: bd.cover, place: bd.place, cleared: w.cleared, allies, power: allies.reduce((a, u) => a + u.stats.power, 0), stages, auto: w.auto !== false, speed: w.speed || 1 };
+  }
+  function battleStart(scope, n) {
+    const w = W(scope), bd = battleData(scope); n = Math.max(1, Math.min(STAGES, +n || 1));
+    if (n > (w.cleared || 0) + 1) throw new Error('Clear the stage before it first');
+    const p = stagePlan(bd, n); if (!p.foes.length) throw new Error('No enemies here yet');
+    const bv = battleView(scope); if (!bv.allies.length) throw new Error('Nobody on your team yet: warp first');
+    return { ...bv, stage: p, enemies: p.foes.map((f, i) => foeUnit(f, p.lvl, bd.els, i)), stages: undefined };
+  }
+  function battleWin(scope, n) {
+    const w = W(scope); n = Math.max(1, Math.min(STAGES, +n || 1)); const first = n > (w.cleared || 0); const boss = n % 5 === 0;
+    if (n > (w.cleared || 0) + 1) throw new Error('Stage locked');
+    let r = { first };
+    if (first) { w.cleared = n; r = { ...r, ...earn(scope, { kind: boss ? 'boss' : 'win', amount: boss ? 160 : 30 + n, key: 'stage:' + n, reason: `${boss ? 'Boss' : 'Stage'} ${n} cleared` }) }; }
+    else { const items = { credits: 800 + n * 60, books: 1 + Math.floor(n / 10) }; for (const [k, v] of Object.entries(items)) w.inv[k] = (w.inv[k] || 0) + v; persist(); r.items = items; r.jade = w.jade; }
+    return r;
+  }
+
   // ----- who can be pulled in this wallet's banner -----
   // the gacha only offers women: story cast has a gender; world people are judged from what we know about them
   const MALE = /\b(male|man|men|boy|guy|gentleman|he|him|his|husband|father|brother|son|king|lord|prince|monk|priest|sir|mister|mr)\b/i, FEMALE = /\b(female|woman|women|girl|lady|she|her|wife|mother|sister|daughter|queen|princess|priestess|madam|mrs|ms|miss|maiden|witch|nun|empress|matriarch)\b/i;
@@ -49,7 +132,7 @@ module.exports = function economy(ctx) {
     if (kind === 'story') {
       const s = readJSON(path.join(SDIR, safe(id) + '.json')); if (!s) throw new Error('story not found');
       const units = (s.bible?.cast || []).filter(isWoman).map(c => ({ id: 'n:' + c.name, name: c.name, file: c.file || null, role: c.role || '', rarity: c.importance === 'main' ? 'SSR' : c.importance === 'supporting' ? 'SR' : 'R',
-        portrait: c.portrait || cardAvatar(c.file), kit: c.kit || null, element: c.kit?.element || '', story: s.id, world: s.worldId }));
+        portrait: c.portrait || cardAvatar(c.file), sprite: c.sprite || null, kit: c.kit || null, element: c.kit?.element || '', story: s.id, world: s.worldId }));
       return { scope, name: s.title, cover: s.assets?.cover || null, units, featured: units.filter(u => u.rarity === 'SSR').map(u => u.id), elements: s.bible?.elements || [] };
     }
     const w = readJSON(path.join(WDIR, safe(id) + '.json')); if (!w) throw new Error('world not found');
@@ -116,6 +199,10 @@ module.exports = function economy(ctx) {
     const scopeOf = (b) => String(b.scope || '');
     try {
       if (p === '/api/jade' && r.method === 'GET') { const u = new URL(r.url, 'http://x'); json(res, 200, view(u.searchParams.get('scope') || '')); return true; }
+      if (p === '/api/battle' && r.method === 'GET') { const u = new URL(r.url, 'http://x'); json(res, 200, battleView(u.searchParams.get('scope') || '')); return true; }
+      if (p === '/api/battle/start' && r.method === 'POST') { const b = await body(); json(res, 200, battleStart(scopeOf(b), b.n)); return true; }
+      if (p === '/api/battle/win' && r.method === 'POST') { const b = await body(); json(res, 200, battleWin(scopeOf(b), b.n)); return true; }
+      if (p === '/api/battle/prefs' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)); if ('auto' in b) w.auto = !!b.auto; if (b.speed) w.speed = Math.max(1, Math.min(4, +b.speed)); persist(); json(res, 200, { ok: true }); return true; }
       if (p === '/api/jade/unlocked' && r.method === 'GET') { json(res, 200, unlockedFiles()); return true; }
       if (p === '/api/jade/earn' && r.method === 'POST') { const b = await body(); json(res, 200, earn(scopeOf(b), b)); return true; }
       if (p === '/api/jade/daily' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)), today = new Date().toISOString().slice(0, 10);
@@ -140,6 +227,8 @@ module.exports = function economy(ctx) {
         if (b.maxEidolon) for (const r of Object.values(w.roster)) r.eidolon = 6;
         for (const k of ['credits', 'books', 'passes']) if (+b[k]) { w.inv[k] = (w.inv[k] || 0) + Math.round(+b[k]); did.push(`${b[k]} ${k}`); }
         if (b.maxLevel) for (const r of Object.values(w.roster)) r.lvl = MAXLV;
+        if (b.stage != null) { w.cleared = Math.max(0, Math.min(STAGES, +b.stage || 0)); did.push(`battle stages cleared up to ${w.cleared}`); }
+        if (+b.setLevel) for (const r of Object.values(w.roster)) r.lvl = Math.max(1, Math.min(MAXLV, +b.setLevel));
         persist(); log(`🛠 Cheat on ${bn.name}: ${did.join(', ') || 'nothing'}`); json(res, 200, { ok: true, did, jade: w.jade }); return true; }
       // what happened in a story playthrough, so pulled characters remember it in 1:1 chats
       if (p.startsWith('/api/storymem/')) {

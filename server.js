@@ -946,7 +946,7 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); const b = JSON.parse(await readBody(r)); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} fs.writeFileSync(f, JSON.stringify({ ...d, ...b })); return json(res, 200, { ok: true }); }
     }
     if (STORY && p.startsWith('/api/stories') && await STORY.handle(p, r, res, { json, readBody, serveFile })) return;
-    if (ECON && (p.startsWith('/api/jade') || p.startsWith('/api/storymem/')) && await ECON.handle(p, r, res, { json, readBody })) return;
+    if (ECON && (p.startsWith('/api/jade') || p.startsWith('/api/battle') || p.startsWith('/api/storymem/')) && await ECON.handle(p, r, res, { json, readBody })) return;
     if (p === '/api/worlds' || p.startsWith('/api/worlds/')) {   // RPG worlds (lore, regions, factions, people)
       const dir = path.join(ROOT, 'data', 'worlds'); fs.mkdirSync(dir, { recursive: true });
       const id = safe(p.slice(12)).replace(/\.json$/, '');

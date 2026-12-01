@@ -21,6 +21,7 @@ module.exports = function storyRoom(ctx) {
   // ---------------- the model ----------------
   let lastUserLLM = 0;                       // set by the /kobold proxy: the player is chatting
   const userBusy = () => Date.now() - lastUserLLM < 50e3;
+  const chatWait = () => `Waiting for your chat to go quiet (resumes in ~${Math.max(5, Math.ceil((50e3 - (Date.now() - lastUserLLM)) / 1000))} s)`;
   let lastEnd = 0;
   async function llm(system, user, max = 800, temp = 0.8) {
     const role = system === CRITIC ? 'critic' : 'writer';
@@ -30,7 +31,7 @@ module.exports = function storyRoom(ctx) {
         if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true });
         const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
         if (!userBusy() && !imagesBusy) break;
-        setLabel(cur, userBusy() ? 'Waiting: you are chatting' : 'Waiting: a picture is being made'); await sleep(5000);
+        setLabel(cur, userBusy() ? chatWait() : 'Waiting: a picture is being made'); await sleep(5000);
       }
       if (ctx.storyBrain) await ctx.storyBrain(role);   // writer and critic are different models when you picked them (only while you are not chatting)
       if (!(await ensure('kobold', 'story room'))) throw new Error('The chat AI could not start');
@@ -343,7 +344,7 @@ module.exports = function storyRoom(ctx) {
     return wf;
   }
   async function paint(s, kind, wf) {
-    while (userBusy()) { setLabel(cur, 'Waiting: you are chatting'); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
+    while (userBusy()) { setLabel(cur, chatWait()); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
     if (svc.kobold.state === 'running') await ctx.stop('kobold', 'story-art').catch(() => {});   // hand the GPU to the painter (comes back the moment you chat)
     const job = addJob(kind, wf); job.storyRoom = true;
     while (!job.finishedAt && job.state !== 'done' && job.state !== 'error') { await sleep(1500); if (cur?.stop) { job.cancel = true; throw Object.assign(new Error('paused'), { pause: true }); } }
