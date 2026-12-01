@@ -3,7 +3,7 @@ const STICKERS = {
   happy: 'happy, big smile, sparkle, closed eyes, ^ ^', laugh: 'laughing, open mouth, tears of joy, closed eyes', angry: 'angry, puffed cheeks, anger vein, clenched fists',
   pout: 'pout, crossed arms, looking away, annoyed', cry: 'crying, streaming tears, wavy mouth', blush: 'blush, embarrassed, covering face with hands, peeking',
   shock: 'surprised, wide eyes, open mouth, exclamation mark', smug: 'smug, smirk, half-closed eyes, hand on chin', love: 'heart-shaped pupils, hearts, blush, hands on own cheeks',
-  sleepy: 'sleepy, yawning, drooping eyes',
+  sleepy: 'standing, yawning, rubbing eye with one hand, half-closed eyes, drowsy',
 };
 const MOOD_STK = { happy: 'happy', playful: 'smug', flirty: 'love', shy: 'blush', annoyed: 'pout', angry: 'angry', sad: 'cry', jealous: 'pout', bored: 'sleepy', curious: 'shock', aroused: 'love', hurt: 'cry', excited: 'laugh' };
 const TEXT_STK = [[/\b(laugh|laughs|laughing|giggl|chuckl|snicker)/i, 'laugh'], [/\b(blush|flustered|cheeks (turn|go) (red|pink))/i, 'blush'], [/\b(glare|glares|snaps|furious|seeth|growl)/i, 'angry'],
