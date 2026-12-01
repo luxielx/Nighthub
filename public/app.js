@@ -519,6 +519,15 @@ const styleNeg = (id) => id === 'anime' ? S.imgNeg : (S.styleP?.[id]?.neg ?? STY
 function setStyleP(id, key, v) { if (id === 'anime') S[key === 'pos' ? 'imgPos' : 'imgNeg'] = v; else { S.styleP = S.styleP || {}; S.styleP[id] = { pos: stylePos(id), neg: styleNeg(id), ...(S.styleP[id] || {}), [key]: v }; } saveSettings(); }
 function preferredStyle(ctx) { const id = (ctx === 'chat' && cur && S.charStyle?.[cur.file]) || S.style || 'anime'; return styleById(id).id; }
 async function checkpoints() { return STY.filter(x => x.installed).map(x => x.file); }
+// the art rules for what is open right now: the story's art bible, else the world's, else none
+function currentArt() {
+  try {
+    const nd = cur?.data?.extensions?.nightdeck || {}, sid = nd.story || nd.rpg?.story, wid = nd.world || nd.rpg?.world;
+    if (sid && typeof STORYP !== 'undefined' && STORYP[sid]?.art) return STORYP[sid].art;
+    if (wid && typeof WCACHE !== 'undefined' && WCACHE[wid]?.art) return WCACHE[wid].art;
+  } catch (e) {}
+  return null;
+}
 function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
   const st = styleById(styleId);
   const art = extra.art === false ? null : (extra.art || currentArt());
