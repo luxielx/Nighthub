@@ -10,6 +10,7 @@ const TEXT_STK = [[/\b(laugh|laughs|laughing|giggl|chuckl|snicker)/i, 'laugh'], 
   [/\b(tears|sobs|sobbing|cries|crying|sniffl)/i, 'cry'], [/\b(gasp|startled|wide-eyed|jaw drops|shocked)/i, 'shock'], [/\b(smirk|smug)/i, 'smug'], [/\b(pout|pouts|huffs|scoffs)/i, 'pout'],
   [/\b(yawn|sleepy|dozes)/i, 'sleepy'], [/\b(beams|grins|bright smile|lights up)/i, 'happy'], [/\b(heart (races|skips)|swoon|melts)/i, 'love']];
 const stkKey = (k) => 'stk' + k;
+const STICKER_NEG = ', sticker sheet, character sheet, multiple views, 2girls, multiple girls, multiple persons, detailed background, scenery, indoors, furniture, realistic proportions, tall, cropped, out of frame, cut off, peeking, door, window, mirror, frame, border, text, watermark';
 
 // --- make a character's sticker set ---
 async function makeStickers(c, onProgress) {
@@ -17,8 +18,8 @@ async function makeStickers(c, onProgress) {
   const styleId = styleById(S.charStyle?.[c.file] || S.style).id, face = await faceRefFor(c).catch(() => null);
   const keys = Object.keys(STICKERS); let done = 0;
   for (const k of keys) {
-    const wf = sdxlWF(`${stylePos(styleId)}, chibi, sticker, 1girl, solo, ${tags}, (${STICKERS[k]}:1.3), upper body, thick white outline, simple background, white background`,
-      styleNeg(styleId) + ', realistic, detailed background, multiple girls', 1024, 1024, styleId, { face, faceWeight: 0.35, faceEnd: 0.5, noFix: true, art: false });
+    const wf = sdxlWF(`${stylePos(styleId)}, (chibi:1.4), (super deformed:1.3), big head, small body, 1girl, solo, ${tags}, (${STICKERS[k]}:1.3), full body, centered, entire body in frame, (simple background, white background:1.4), thick outline`,
+      styleNeg(styleId) + STICKER_NEG, 1024, 1024, styleId, { face, faceWeight: 0.22, faceEnd: 0.35, noFix: true, art: false });
     if (addonOk('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0] } }; wf['9'].inputs.images = ['40', 0]; }
     try { const out = await jobRun(face ? 'imageface' : 'image', wf, () => {});
       await fetch('/api/expressions/' + encodeURIComponent(c.file), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood: stkKey(k), url: out[0].url }) }); }

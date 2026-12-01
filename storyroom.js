@@ -388,7 +388,9 @@ module.exports = function storyRoom(ctx) {
         else if (a.k === 'sprite') { const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!ref) { a.done = true; continue; }
           c.sprite = await paint(s, 'image', { '1': { class_type: 'LoadImage', inputs: { image: ref } }, '2': { class_type: 'NDRemoveBG', inputs: { image: ['1', 0] } }, '3': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/sprite', images: ['2', 0] } } }); }
         else if (a.k === 'sticker') { const c = castBy(a.who); if (!c?.file) { a.done = true; continue; }
-          const wf = sdxl(s, `chibi, sticker, solo, ${c.image_tags}, (${a.desc}:1.3), upper body, thick white outline, simple background, white background`, 1024, 1024, s.assets.faces[c.name]);
+          const wf = sdxl(s, `(chibi:1.4), (super deformed:1.3), big head, small body, solo, ${c.image_tags}, (${a.desc}:1.3), full body, centered, entire body in frame, (simple background, white background:1.4), thick outline`, 1024, 1024, s.assets.faces[c.name]);
+          wf['7'].inputs.text += ', sticker sheet, character sheet, multiple views, multiple girls, multiple persons, detailed background, scenery, indoors, realistic proportions, cropped, out of frame, peeking, door, window, mirror, frame, border, text, watermark';
+          if (wf['23']) { wf['23'].inputs.weight = 0.22; wf['23'].inputs.end_at = 0.35; }
           delete wf['30']; delete wf['31']; delete wf['32']; delete wf['33']; delete wf['34']; wf['9'].inputs.images = ['8', 0];   // no face pass on chibi
           if (ctx.addonReady?.('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0] } }; wf['9'].inputs.images = ['40', 0]; }
           const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', wf);
