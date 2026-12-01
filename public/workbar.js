@@ -11,16 +11,18 @@ async function pollWork() {
   renderWorkBar();
 }
 function renderWorkBar() {
+  // always there: what is running (left, tap = Control hub) and GPU/VRAM (right, tap = details)
   let el = $('#workBar');
-  const s = WORK.story, j = WORK.jobs[0];
-  if (!s && !j) { el?.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'workBar'; document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'workBar'; el.innerHTML = '<div id="wbWork"><i></i><span></span><b></b></div><div id="wbPerf" title="Performance: tap for details"></div>'; document.body.appendChild(el);
+    $('#wbPerf').onclick = (e) => { e.stopPropagation(); togglePerf?.(); }; }
+  const s = WORK.story, j = WORK.jobs[0], w = $('#wbWork');
   const pct = s ? (s.progress?.pct ?? 0) : j?.steps ? Math.round(100 * j.step / j.steps) : 0;
   const label = s ? `${s.status === 'painting' ? '🎨' : s.status === 'queued' ? '⏳' : '✍'} ${s.title}: ${s.progress?.label || s.status}${WORK.queued > (s.status === 'queued' ? 1 : 0) ? ` · ${WORK.queued} queued` : ''}`
-    : `🖼 ${j.kind === 'video' ? 'Video' : 'Picture'}: ${j.phase || j.state}${WORK.jobs.length > 1 ? ` · ${WORK.jobs.length - 1} more` : ''}`;
-  el.innerHTML = `<i style="width:${pct}%"></i><span>${WORK.afterQueue ? '⏻ ' : ''}${esc(label)}</span><b>${pct}%</b>`;
-  el.title = 'Tap to open';
-  el.onclick = () => { if (s) openStudio(s.id); else show('system'); };
+    : j ? `🖼 ${j.kind === 'video' ? 'Video' : 'Picture'}: ${j.phase || j.state}${WORK.jobs.length > 1 ? ` · ${WORK.jobs.length - 1} more` : ''}` : 'Nothing running';
+  w.classList.toggle('idle', !s && !j);
+  w.querySelector('i').style.width = pct + '%'; w.querySelector('span').textContent = (WORK.afterQueue ? '⏻ ' : '') + label; w.querySelector('b').textContent = s || j ? pct + '%' : '';
+  w.title = 'Tap to open the Control hub';
+  w.onclick = () => show('hub');
 }
 setInterval(pollWork, 5000); setTimeout(pollWork, 1500);
 // the AFK bar jumps to the story it is waiting on

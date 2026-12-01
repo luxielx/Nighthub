@@ -854,3 +854,35 @@ html{scrollbar-color:var(--line2) transparent}
 .wbtn span{opacity:.85}
 .wtabs button.on{background:var(--acc)!important;color:#140b24!important;border-color:transparent!important}
 .wh{color:var(--dim)!important;letter-spacing:.14em!important;font-size:12px!important;text-transform:uppercase}
+/* ---- top bar: work status (left) + GPU/VRAM (right), always visible ---- */
+#workBar{display:flex!important;align-items:stretch!important;gap:0!important;padding:0!important;height:26px!important;background:rgba(9,9,11,.97)!important;border:0!important;border-bottom:1px solid var(--line)!important;color:var(--txt)!important}
+#wbWork{position:relative;flex:1;display:flex;align-items:center;gap:8px;padding:0 12px;min-width:0;cursor:pointer;font-size:12px}
+#wbWork i{position:absolute;left:0;top:0;bottom:0;background:var(--accbg);transition:width .5s;pointer-events:none}
+#wbWork span{position:relative;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#wbWork b{position:relative;color:var(--acc);font-size:11px}
+#wbWork.idle span{color:var(--dim)}#wbWork:hover{background:rgba(255,255,255,.03)}
+#wbPerf{display:flex;align-items:center;gap:6px;padding:0 12px;border-left:1px solid var(--line);font-size:11.5px;color:var(--dim);cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
+#wbPerf b{color:var(--txt);font-weight:600}#wbPerf em{font-style:normal;opacity:.5}
+#wbPerf .pdot{width:7px;height:7px;border-radius:50%;background:var(--ok)}#wbPerf.hot .pdot{background:var(--bad)}#wbPerf.open,#wbPerf:hover{background:var(--accbg);color:var(--txt)}
+#perfPill{display:none!important}
+#perfBox{top:32px!important;bottom:auto!important;right:8px!important}
+body .app{padding-top:26px!important;box-sizing:border-box}
+.view,.deck,.create{max-height:calc(100vh - 26px)}
+.view{height:calc(100vh - 26px)!important}
+/* tab views */
+.tabview{overflow-y:auto;padding:24px 28px 60px}
+.tabhead h1{font-size:24px;margin-bottom:4px}.tabhead{margin-bottom:8px}
+#view-hub .ctlbody{max-width:900px}
+#view-hub h3,#view-gacha h3{margin:22px 0 8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.gcard{display:flex;gap:0;text-align:left;border-radius:14px;overflow:hidden;background:var(--card);border:1px solid var(--line);color:var(--txt);cursor:pointer;min-height:150px;padding:0}
+.gcard:hover{border-color:var(--acc)}
+.gart{width:120px;flex:none;background:var(--card2) center 15%/cover}
+.ginfo{padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.ginfo em{font-style:normal;font-size:11px;color:var(--dim)}.ginfo b{font-size:16px}.ginfo span{font-size:12.5px;color:var(--acc)}.ginfo small{color:var(--dim);font-size:11.5px;margin-top:auto}
+@media (max-width:700px){
+  .view{height:calc(100dvh - 26px - 58px - env(safe-area-inset-bottom))!important}
+  .tabview{padding:14px 14px 40px}
+  #wbPerf em,#wbPerf .vr{display:none}
+  #tabbar button span{font-size:9.5px}
+}
+@media (max-width:700px){.deck{max-height:calc(100dvh - 26px - 58px - env(safe-area-inset-bottom))}}

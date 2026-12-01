@@ -16,7 +16,7 @@ async function perfTick() {
   const push = (k, v) => { if (v == null) return; const a = PERFV.hist[k]; a.push(v); if (a.length > 60) a.shift(); };
   push('cpu', d.cpu); push('ram', ramP); push('gpu', d.gpu); push('vram', vramP);
   // the small pill (always there)
-  const pill = $('#perfPill');
+  const pill = $('#wbPerf');
   if (pill) { const hot = Math.max(d.gpu || 0, vramP || 0) > 90;
     pill.classList.toggle('hot', hot);
     pill.innerHTML = `<span class="pdot"></span>GPU <b>${d.gpu == null ? '–' : d.gpu.toFixed(0) + '%'}</b><em>·</em>VRAM <b>${pgb(d.vram)}G</b>`; }
@@ -33,7 +33,7 @@ async function perfTick() {
 }
 function togglePerf(force) {
   PERFV.open = force ?? !PERFV.open; localStorage.perfOpen = PERFV.open ? '1' : '';
-  $('#perfBox')?.remove(); $('#perfPill')?.classList.toggle('open', PERFV.open);
+  $('#perfBox')?.remove(); $('#wbPerf')?.classList.toggle('open', PERFV.open);
   clearInterval(PERFV.timer); PERFV.timer = setInterval(perfTick, PERFV.open ? 2000 : 5000);
   if (PERFV.open) {
     const el = document.createElement('div'); el.id = 'perfBox';
@@ -42,12 +42,7 @@ function togglePerf(force) {
   }
   perfTick();
 }
-// the minimized pill: tap for details
-(function () {
-  const b = document.createElement('button'); b.id = 'perfPill'; b.title = 'Performance: tap for details';
-  b.innerHTML = '<span class="pdot"></span>GPU <b>…</b>'; b.onclick = () => togglePerf(); document.body.appendChild(b);
-  setTimeout(() => togglePerf(!!localStorage.perfOpen), 600);
-})();
+setTimeout(() => togglePerf(!!localStorage.perfOpen), 600);   // the GPU/VRAM readout lives in the top bar
 
 // ----- review / edit an image prompt before it is generated (Settings: "Ask me before generating") -----
 function reviewPrompt(wf) {

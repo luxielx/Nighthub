@@ -48,7 +48,7 @@ function warnFirst(title, items, okLabel = 'Stop anyway') {
 }
 const ctlPost = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json()).catch(() => ({}));
 function ctlRender(d) {
-  const el = $('#ctlScr'); if (!el) return;
+  const el = $('#view-hub'); if (!el) return;
   const st = d.status || {}, svc = st.services || {}, jobs = (st.jobs || []).filter(j => j.state !== 'done');
   const cur = d.list.find(s => s.id === d.room?.current?.id), line = (d.room?.line || []).map(id => d.list.find(s => s.id === id)).filter(Boolean);
   const idle = d.list.filter(s => ['paused', 'error'].includes(s.status));
@@ -100,7 +100,7 @@ function openCtl() {
 }
 function closeCtl() { CTL.open = false; clearInterval(CTL.timer); $('#ctlScr')?.remove(); }
 // the work bar opens the hub
-document.addEventListener('click', (e) => { if (e.target.closest?.('#workBar')) { e.stopImmediatePropagation(); e.preventDefault(); openCtl(); } }, true);
+
 // warn before switching the chat model while things are running
 document.addEventListener('click', async (e) => {
   const b = e.target.closest?.('[data-buse]'); if (!b || b.dataset.ok) return;
