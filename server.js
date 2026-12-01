@@ -191,6 +191,13 @@ async function storyBrain(on) {   // on: false | true / 'writer' | 'critic'
   if (['running', 'starting', 'external'].includes(svc.kobold.state)) { await stop('kobold'); await ensure('kobold', want ? 'story writer brain' : 'chat brain'); }
 }
 const chatDl = {};
+// KoboldCpp unpacks itself into TEMP on every start and leaves the copy behind when it is stopped (~0.5-1 GB each time).
+// Give it its own temp folder on E: and clear old unpacked copies before each start.
+function koboldTemp(n = 'kobold') {   // one folder per service, so cleaning never touches a running one
+  const dir = path.join(ROOT, 'tmp', n); fs.mkdirSync(dir, { recursive: true });
+  for (const f of fs.readdirSync(dir)) if (/^_MEI/.test(f)) { try { fs.rmSync(path.join(dir, f), { recursive: true, force: true }); } catch (e) {} }   // in use = still running: skipped
+  return { TEMP: dir, TMP: dir };
+}
 function commandFor(n) {
   if (n === 'kobold') {
     const c = CFG.kobold, m = runningModel();
@@ -200,12 +207,12 @@ function commandFor(n) {
       const fi = args.indexOf('--flashattention'); if (fi >= 0) args.splice(fi, 1);
       const bi = args.indexOf('--blasbatchsize'); if (bi >= 0) args.splice(bi, 2); args.push('--blasbatchsize', '256');
     }
-    return { cmd: c.exe, args: ['--model', path.join(chatModelDir(), m.file), '--port', String(c.port), ...args], cwd: path.dirname(c.exe) };
+    return { cmd: c.exe, args: ['--model', path.join(chatModelDir(), m.file), '--port', String(c.port), ...args], cwd: path.dirname(c.exe), env: koboldTemp() };
   }
   if (n === 'vision') {
     const vm = path.join(chatModelDir(), 'vision', 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf'), mp = path.join(chatModelDir(), 'vision', 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf');
     if (!fs.existsSync(vm) || !fs.existsSync(mp)) throw new Error('Vision model not installed (Settings → Add-ons)');
-    return { cmd: CFG.kobold.exe, args: ['--model', vm, '--mmproj', mp, '--port', String(CFG.vision.port), '--usevulkan', '--gpulayers', '999', '--contextsize', '4096', '--skiplauncher', '--quiet'], cwd: path.dirname(CFG.kobold.exe) };
+    return { cmd: CFG.kobold.exe, args: ['--model', vm, '--mmproj', mp, '--port', String(CFG.vision.port), '--usevulkan', '--gpulayers', '999', '--contextsize', '4096', '--skiplauncher', '--quiet'], cwd: path.dirname(CFG.kobold.exe), env: koboldTemp('vision') };
   }
   if (n === 'tts') {
     const t = CFG.tts, k = CFG.kobold;
@@ -1141,13 +1148,19 @@ const server = http.createServer(async (r, res) => {
       const dst = 'E:\\OII\\moved_from_C\\' + src.slice(3).replace(/[\\:]/g, '_');
       log(`Disk: moving ${src} → ${dst}`);
       // robocopy /MOVE copies then deletes; only if everything moved do we put a junction at the old place
-      const ps = `$ErrorActionPreference='Stop'; $s='${src.replace(/'/g, "''")}'; $d='${dst.replace(/'/g, "''")}';
-        if((Get-Item $s -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){ throw 'already a link' }
-        New-Item -ItemType Directory -Force -Path $d | Out-Null
-        robocopy $s $d /E /MOVE /COPY:DAT /DCOPY:T /R:1 /W:1 /NFL /NDL /NP /NJH | Out-Null
-        if($LASTEXITCODE -ge 8){ throw "robocopy failed ($LASTEXITCODE): some files are in use" }
-        if(Test-Path $s){ $left=(Get-ChildItem $s -Recurse -Force -File | Measure-Object).Count; if($left -gt 0){ throw "$left files are still in use at the old place; close the app using them and try again" }; Remove-Item $s -Recurse -Force }
+      const ps = `$ErrorActionPreference='Stop'; $s='${src.replace(/'/g, "''")}'; $d='${dst.replace(/'/g, "''")}'; $t=$s+'.nd_moving';
+        if((Get-Item $s -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){ throw 'already moved (it is a link)' }
+        try { Rename-Item $s $t } catch { throw 'a program is using this folder right now; close it (e.g. Ollama in the tray) and try again' }
+        try {
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          robocopy $t $d /E /COPY:DAT /DCOPY:T /R:1 /W:1 /NFL /NDL /NP /NJH | Out-Null
+          if($LASTEXITCODE -ge 8){ throw "copy failed (robocopy $LASTEXITCODE)" }
+          $a=(Get-ChildItem $t -Recurse -Force -File | Measure-Object Length -Sum); $b=(Get-ChildItem $d -Recurse -Force -File | Measure-Object Length -Sum)
+          if($a.Count -ne $b.Count -or $a.Sum -ne $b.Sum){ throw 'the copy does not match the original' }
+        } catch { Rename-Item $t $s; throw }
         cmd /c mklink /J "$s" "$d" | Out-Null
+        if(-not (Test-Path $s)){ Rename-Item $t $s; throw 'could not create the link' }
+        Remove-Item $t -Recurse -Force
         'ok'`;
       execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 3600e3, maxBuffer: 4e6 }, (e, out, err) => {
         if (e) { log(`Disk: move of ${src} stopped: ${String(err || e.message).trim().split('\n')[0]}`); return json(res, 500, { error: String(err || e.message).trim().split('\n')[0] }); }
