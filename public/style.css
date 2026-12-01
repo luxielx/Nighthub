@@ -693,3 +693,14 @@ body:has(#workBar) .app{padding-top:22px;box-sizing:border-box}
 .bresult.lose h1{background:linear-gradient(90deg,#ff4d5e,#999);-webkit-background-clip:text}
 .brew{display:flex;gap:14px;align-items:center;font-size:18px}
 @media (max-width:700px){.bfield{grid-template-columns:1fr 40px 1fr;inset:56px 0 150px}.bside{gap:6px}.bu{width:21vw}.bu.boss{width:28vw}.border{display:none}.bskbtn{min-width:44%}}
+
+/* ---------- v23 simpler nav: worlds+stories row, hubs ---------- */
+#deckWorlds .wgroup{display:flex;gap:10px;padding:6px;border-radius:18px;background:rgba(255,255,255,.03);border:1px solid var(--line);flex:none}
+#deckWorlds .dchar.sub{transform:scale(.92);transform-origin:bottom left}
+.crtype .afkbtn{margin-left:auto}
+.backmake{margin:8px 0 0 8px}
+.hubh{display:flex;gap:12px;align-items:center;margin-bottom:12px}.hubh img,.hubh .ini{width:72px;height:72px;border-radius:14px;object-fit:cover;flex:none;display:grid;place-items:center;font-size:32px;background:rgba(255,255,255,.06)}
+.hubgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.hubb{display:grid;justify-items:start;gap:2px;padding:12px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(135deg,rgba(139,92,255,.14),rgba(41,231,255,.06));color:var(--txt);cursor:pointer;text-align:left}
+.hubb i{font-style:normal;font-size:22px}.hubb small{color:var(--dim);font-size:11px}.hubb:hover{border-color:var(--cyan)}
+.hubsub{margin:14px 0 6px;font-size:12px;letter-spacing:.1em;color:var(--dim);text-transform:uppercase}

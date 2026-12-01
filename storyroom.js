@@ -77,7 +77,7 @@ module.exports = function storyRoom(ctx) {
     let last;
     for (let i = 0; i < tries; i++) {
       try { const j = looseJSON(await llm(system, user, max, i ? Math.max(0.5, temp - 0.15 * i) : temp)); if (check(j)) return j; last = new Error('incomplete answer'); }
-      catch (e) { if (e.pause) throw e; last = e; }
+      catch (e) { if (e.pause) throw e; last = e; if (/JSON/.test(e.message)) max = Math.min(4000, Math.round(max * 1.6)); }   // cut off: give the next try more room
     }
     throw last;
   }
@@ -168,7 +168,7 @@ module.exports = function storyRoom(ctx) {
         const j = await askJSON(WRITER, `${ctxt}\n\n${eps.length ? 'EPISODES SO FAR:\n' + eps.map(e => `Ep${e.n} "${e.title}": ${e.summary}`).join('\n') + '\n\n' : ''}` +
           `Outline episodes ${a} to ${b} of ${N} (exactly ${b - a + 1} episodes). Act 1 sets up and ends on a turn, act 2 escalates and ends on a dark low point, act 3 resolves toward the endings. Vary the locations. ` +
           `Every episode puts a real dilemma in front of the protagonist (two or more options; do not pick for him). Return ${shape}`,
-          Math.min(1800, 300 * (b - a + 1)), 0.9, j => Array.isArray(j.episodes) && j.episodes.length >= 1);
+          Math.min(2800, Math.max(900, 520 * (b - a + 1))), 0.9, j => Array.isArray(j.episodes) && j.episodes.length >= 1);
         j.episodes.filter(e => e?.title || e?.summary).slice(0, b - a + 1).forEach(e => eps.push({ ...e, n: eps.length + 1 }));
       }
       return eps;
