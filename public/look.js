@@ -7,14 +7,15 @@ const LOOK_FIELDS = [
 ];
 const LOOK_NEG = 'child, loli, young girl, childish body, childish proportions, short stature child, (bad hands, deformed hands, extra fingers, fused fingers:1.2)';
 const lookOf = (c) => c?.data?.extensions?.nightdeck?.look || null;
+const noun = (v, n, re) => { v = String(v || '').trim(); return !v ? '' : re.test(v) ? v : v + ' ' + n; };
 function lookTags(L) {
   if (!L) return '';
   const age = +L.age || 0, h = String(L.height || '').toLowerCase(), bust = String(L.bust || '').toLowerCase().replace(/\s*(breasts?|bust)\s*$/, '');
   return [
     'adult woman', 'mature female', age >= 30 ? 'mature woman' : '', age ? `${Math.max(20, age)} years old` : '',
     /tall/.test(h) ? 'tall female' : /petite|short/.test(h) ? 'petite adult woman' : '',
-    L.build, bust ? `${bust} breasts` : '', L.hair, L.eyes, L.skin, L.face, L.outfit, L.accessories, L.extra,
-  ].map(x => String(x || '').trim()).filter(Boolean).join(', ').replace(/_/g, ' ');
+    L.build, bust ? `${bust} breasts` : '', L.hair, noun(L.eyes, 'eyes', /eye/), noun(L.skin, 'skin', /skin/), L.face, L.outfit, L.accessories, String(L.extra || '').length < 70 ? L.extra : '',
+  ].flatMap(x => String(x || '').split(',')).map(x => x.trim()).filter((x, i, a) => x && a.indexOf(x) === i).join(', ').replace(/_/g, ' ');   // one phrase each, no repeats
 }
 // the tags to draw her with: the look profile first (it carries age and body), then her older free tags
 async function charTags(c, { ensure = true } = {}) {
@@ -28,7 +29,7 @@ async function aiLook(c, save = true) {
   const d = c.data || {}, nd = d.extensions?.nightdeck || {};
   const t = await llmOnce('You read a character card and write her permanent visual profile for an anime image model. Reply with one JSON object only.',
     `Character: ${c.name}${nd.age ? ` (age ${nd.age})` : ''}\nDescription: ${String(d.description || '').slice(0, 1400)}\nKnown tags: ${nd.image_tags || '-'}\n\n` +
-    `Return {"age":25,"height":"tall|average|petite","build":"","bust":"small|medium|large|huge","hair":"color, length, style","eyes":"","skin":"","face":"face shape, distinctive marks","outfit":"her usual clothes, concrete pieces","accessories":"","extra":""}. ` +
+    `Return {"age":25,"height":"tall|average|petite","build":"","bust":"small|medium|large|huge","hair":"color, length, style","eyes":"","skin":"","face":"face shape, distinctive marks","outfit":"her usual clothes, concrete pieces","accessories":"","extra":"only other VISIBLE features (tattoo, glasses, scar), else empty"}. ` +
     `She is an adult woman (20+). Use what the card says; where it is silent pick what fits her and keep it consistent. Short concrete phrases, no poses or moods.`, 420, 0.4);
   const m = t.match(/\{[\s\S]*\}/); if (!m) throw new Error('no look');
   const L = JSON.parse(m[0].replace(/,\s*}/g, '}'));

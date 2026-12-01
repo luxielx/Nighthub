@@ -292,11 +292,13 @@ module.exports = function storyRoom(ctx) {
   const ABSTRACT = /\b(power|purity|aura of|energy|destiny|fate|soul|spirit_?ual|ambition|ambitious|experienced|mature|mysterious|corporate|admin|look|style|vibe|feel|presence|wisdom|sacred|ritual|ancient|symbol|contract|equipment|papers?|building|signs?|circle)\b/i;
   const HAIR = /\b(black|white|silver|blonde|blond|red|pink|blue|green|purple|brown|grey|gray|orange)[ _]hair\b/i;
   // her look profile -> prompt (same rules as public/look.js): always an adult woman, height/build/bust spelled out
+const noun = (v, n, re) => { v = String(v || '').trim(); return !v ? '' : re.test(v) ? v : v + ' ' + n; };
 function lookTags(L) {
   if (!L || typeof L !== 'object') return '';
   const age = +L.age || 0, h = String(L.height || '').toLowerCase(), bust = String(L.bust || '').toLowerCase().replace(/\s*(breasts?|bust)\s*$/, '');
   return ['adult woman', 'mature female', age >= 30 ? 'mature woman' : '', /tall/.test(h) ? 'tall female' : /petite|short/.test(h) ? 'petite adult woman' : '',
-    L.build, bust ? `${bust} breasts` : '', L.hair, L.eyes, L.skin, L.face, L.outfit, L.accessories, L.extra].map(x => String(x || '').trim()).filter(Boolean).join(', ').replace(/_/g, ' ');
+    L.build, bust ? `${bust} breasts` : '', L.hair, noun(L.eyes, 'eyes', /eye/), noun(L.skin, 'skin', /skin/), L.face, L.outfit, L.accessories, String(L.extra || '').length < 70 ? L.extra : '']
+    .flatMap(x => String(x || '').split(',')).map(x => x.trim()).filter((x, i, a) => x && a.indexOf(x) === i).join(', ').replace(/_/g, ' ');
 }
 function cleanTags(t, gender) {
     let a = (Array.isArray(t) ? t : String(t || '').replace(/[\[\]{}"]/g, '').split(/[,\n]+|\s{2,}/)).map(x => String(x).trim()).filter(Boolean);
