@@ -372,6 +372,7 @@ module.exports = function storyRoom(ctx) {
     add({ k: 'cover', label: 'Cover art' });
     const drawn = s.bible.cast.filter(c => !c.light);
     drawn.forEach((c, i) => add({ k: 'portrait', who: c.name, label: `Portrait ${i + 1} of ${drawn.length}` }));
+    drawn.forEach((c, i) => add({ k: 'body', who: c.name, label: `Full body ${i + 1} of ${drawn.length}` }));   // drawn FROM her face close-up
     if (ctx.addonReady?.('cutout')) drawn.forEach((c, i) => add({ k: 'sprite', who: c.name, label: `Sprite ${i + 1} of ${drawn.length}` }));
     s.bible.episodes.forEach(e => add({ k: 'card', ep: e.n, label: `Episode ${e.n} title card` }));
     const locs = [...new Set(s.bible.episodes.map(e => e.location).filter(Boolean))].slice(0, 10);
@@ -387,6 +388,11 @@ module.exports = function storyRoom(ctx) {
     for (const c of s.bible.cast || []) c.image_tags = cleanTags(c.image_tags, c.gender);
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
+    if (!s.assets.queue.some(x => x.k === 'body')) {   // stories made before full-body art: add it after the portraits and cut sprites from it
+      const Q = s.assets.queue, last = Q.map(x => x.k).lastIndexOf('portrait'), drawn = s.bible.cast.filter(c => !c.light);
+      Q.splice(last + 1, 0, ...drawn.map((c, i) => ({ k: 'body', who: c.name, label: `Full body ${i + 1} of ${drawn.length}`, done: false })));
+      Q.forEach(x => { if (x.k === 'sprite') { x.done = false; delete x.failed; } });
+    }
     // face references from an earlier run may sit where ComfyUI can't see them: upload them again (resumes after a restart too)
     for (const c of s.bible.cast || []) if (c.portrait && s.assets.faces[c.name]) s.assets.faces[c.name] = await asFaceRef(c.portrait, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`) || s.assets.faces[c.name];
     save(s);
@@ -399,7 +405,8 @@ module.exports = function storyRoom(ctx) {
         if (a.k === 'cover') { s.assets.cover = await paint(s, 'image', sdxl(s, `key visual, dramatic, cinematic lighting, ${s.bible.cast.filter(c => c.importance === 'main').slice(0, 2).map(c => c.image_tags).join(', ')}, ${tone}`, 832, 1216)); }
         else if (a.k === 'portrait') {
           const c = castBy(a.who); if (!c) { a.done = true; continue; }
-          const url = await paint(s, 'image', sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}upper body, portrait, looking at viewer, detailed background`, 832, 1216));
+          // 1) her face close-up: card picture, chat avatar and the master face every later picture copies
+          const url = await paint(s, 'image', sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(close-up, portrait, head and shoulders, face focus:1.25), looking at viewer, detailed eyes, simple background, soft lighting`, 832, 1216));
           c.portrait = url; s.assets.faces[c.name] = await asFaceRef(url, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`);
           // a real character card, so every chat feature (speech rows, voice, expressions) works in play
           const data = { name: c.name, description: `${c.appearance || ''}\n\n${c.role || ''}`.trim(), personality: `${c.personality || ''}\nSpeech: ${c.speech || ''}\nWants: ${c.want || ''}\nFears: ${c.fear || ''}`.trim(),
@@ -407,7 +414,14 @@ module.exports = function storyRoom(ctx) {
             creator_notes: `Cast of the story "${s.title}"`, extensions: { nightdeck: { world: s.worldId, story: s.id, role: c.role || '', age: c.age, image_tags: c.image_tags || '', voice_desc: c.voice || '', kit: c.kit || null } } };
           c.file = await saveCard({ data, avatar: url, file: c.file || null, overwrite: !!c.file });
         }
-        else if (a.k === 'sprite') { const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!ref) { a.done = true; continue; }
+        else if (a.k === 'body') {   // 2) full body drawn from her face close-up (face-locked strongly, same tags and outfit)
+          const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!c) { a.done = true; continue; }
+          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.3), standing, head to toe, entire body in frame, shoes, looking at viewer, simple background`, 832, 1216, ref);
+          if (wf['23']) { wf['23'].inputs.weight = 0.62; wf['23'].inputs.end_at = 0.75; }
+          wf['7'].inputs.text += ', close-up, portrait, cropped legs, cropped feet, out of frame, multiple views';
+          c.body = await paint(s, ref ? 'imageface' : 'image', wf); s.assets.bodies ||= {};
+          s.assets.bodies[c.name] = await asFaceRef(c.body, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}_body.png`); a.url = c.body; }
+        else if (a.k === 'sprite') { const c = castBy(a.who), ref = c && (s.assets.bodies?.[c.name] || s.assets.faces[c.name]); if (!ref) { a.done = true; continue; }   // 3) cut out of the full body
           c.sprite = await paint(s, 'image', { '1': { class_type: 'LoadImage', inputs: { image: ref } }, '2': { class_type: 'NDRemoveBG', inputs: { image: ['1', 0] } }, '3': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/sprite', images: ['2', 0] } } }); }
         else if (a.k === 'sticker') { const c = castBy(a.who); if (!c?.file) { a.done = true; continue; }
           const wf = sdxl(s, `(chibi:1.4), (super deformed:1.3), big head, small body, solo, ${c.image_tags}, (${a.desc}:1.3), full body, centered, entire body in frame, (simple background, white background:1.4), thick outline`, 1024, 1024, s.assets.faces[c.name]);

@@ -39,7 +39,7 @@ async function openStoryAssets(id) {
   await loadChars();
   const cast = (s.cast || []).filter(c => !c.light && (c.portrait || c.file)).map(c => {
     const card = chars.find(x => x.file === c.file);
-    return { name: c.name, file: c.file, avatar: card?.avatar || c.portrait, sub: c.role || '', extra: [c.portrait && { url: c.portrait, cap: 'portrait', ...qOf(q, x => x.k === 'portrait' && x.who === c.name) }, c.sprite && { url: c.sprite, cap: 'sprite', ...qOf(q, x => x.k === 'sprite' && x.who === c.name) }].filter(Boolean) };
+    return { name: c.name, file: c.file, avatar: card?.avatar || c.portrait, sub: c.role || '', extra: [c.portrait && { url: c.portrait, cap: 'face close-up (master)', ...qOf(q, x => x.k === 'portrait' && x.who === c.name) }, c.body && { url: c.body, cap: 'full body (from her face)', ...qOf(q, x => x.k === 'body' && x.who === c.name) }, c.sprite && { url: c.sprite, cap: 'sprite', ...qOf(q, x => x.k === 'sprite' && x.who === c.name) }].filter(Boolean) };
   });
   const men = (s.cast || []).filter(c => c.light).map(c => c.name);
   const html = `<div class="astsum"><b>${done}</b> pictures made${q.length ? ` of ${q.length} planned` : ''}${failed.length ? ` · <span class="bad">${failed.length} failed</span> <button class="primary sm" id="asRedo">🔁 Redo failed pictures</button>` : ''}</div>
@@ -92,14 +92,15 @@ function askRedo(qi) {
   const { id, s } = ASSET_CUR || {}; if (!s) return; const Q = s.assets.queue, a = Q[qi]; if (!a) return;
   const rel = [];   // pictures made FROM this one
   if (a.k === 'portrait') {
-    Q.forEach((x, i) => { if (['sprite', 'sticker', 'expr'].includes(x.k) && x.who === a.who) rel.push(i); });
+    Q.forEach((x, i) => { if (['body', 'sprite', 'sticker', 'expr'].includes(x.k) && x.who === a.who) rel.push(i); });
     (s.assets.gallery || []).forEach(g => { if ((g.who || []).includes(a.who) || (!g.who && String(g.scene || '').includes(a.who.split(' ')[0]))) { const i = Q.findIndex(x => x.k === 'cg' && +x.ep === +g.ep && (g.i == null || x.i === g.i)); if (i >= 0 && !rel.includes(i)) rel.push(i); } });
   }
+  if (a.k === 'body') Q.forEach((x, i) => { if (x.k === 'sprite' && x.who === a.who) rel.push(i); });
   const what = a.k === 'portrait' ? `${a.who}'s portrait` : (a.label || a.k);
-  const notes = a.k === 'portrait' ? [`It is ${a.who}'s card picture (Home, chats, gacha), and her face reference.`, rel.length ? `${rel.length} other pictures were drawn from her current face (sprite, stickers, expressions, scenes). After a new portrait they may not match her any more.` : ''] : [REDO_NOTE[a.k] || ''];
+  const notes = a.k === 'body' ? [`Her full-body art is drawn from her face close-up, so her face stays the same. It is her big gacha card, and her sprite (VN view, battles) is cut out of it.`, rel.length ? 'Her sprite is cut from this picture: redo it too so it matches.' : ''] : a.k === 'portrait' ? [`It is ${a.who}'s card picture (Home, chats, gacha), and her face reference.`, rel.length ? `${rel.length} other pictures were drawn from her current face (full body, sprite, stickers, expressions, scenes). After a new face they will not match her any more.` : ''] : [REDO_NOTE[a.k] || ''];
   sheet(`<h3>🔁 Make a new ${esc(what)}?</h3>${notes.filter(Boolean).map(n => `<p class="hint">• ${esc(n)}</p>`).join('')}
     <p class="hint">• The old picture is replaced. The story stays playable; the new one is painted in the background (it waits while you chat).</p>
-    ${rel.length ? `<label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="redoRel" checked> Also redo the ${rel.length} related pictures so they match her new face</label>` : ''}
+    ${rel.length ? `<label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="redoRel" checked> Also redo the ${rel.length} related picture${rel.length > 1 ? 's' : ''} so ${a.k === 'body' ? 'it matches' : 'they match her new face'}</label>` : ''}
     <div class="row end"><button class="ghost" onclick="closeSheet()">Keep it</button><button class="primary" id="redoGo">🔁 Make a new one</button></div>`);
   $('#redoGo').onclick = async () => {
     const items = [qi, ...($('#redoRel')?.checked ? rel : [])];

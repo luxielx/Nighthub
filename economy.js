@@ -132,7 +132,7 @@ module.exports = function economy(ctx) {
     if (kind === 'story') {
       const s = readJSON(path.join(SDIR, safe(id) + '.json')); if (!s) throw new Error('story not found');
       const units = (s.bible?.cast || []).filter(isWoman).map(c => ({ id: 'n:' + c.name, name: c.name, file: c.file || null, role: c.role || '', rarity: c.importance === 'main' ? 'SSR' : c.importance === 'supporting' ? 'SR' : 'R',
-        portrait: c.portrait || cardAvatar(c.file), sprite: c.sprite || null, kit: c.kit || null, element: c.kit?.element || '', story: s.id, world: s.worldId }));
+        portrait: c.portrait || cardAvatar(c.file), sprite: c.sprite || null, body: c.body || null, kit: c.kit || null, element: c.kit?.element || '', story: s.id, world: s.worldId }));
       return { scope, name: s.title, cover: s.assets?.cover || null, units, featured: units.filter(u => u.rarity === 'SSR').map(u => u.id), elements: s.bible?.elements || [] };
     }
     const w = readJSON(path.join(WDIR, safe(id) + '.json')); if (!w) throw new Error('world not found');
