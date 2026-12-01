@@ -6,6 +6,7 @@ async function pollWork() {
     WORK.story = stories.find(s => ['writing', 'painting'].includes(s.status)) || stories.find(s => s.status === 'queued') || null;
     WORK.queued = stories.filter(s => s.status === 'queued').length;
     WORK.jobs = (status.jobs || []).filter(j => j.state !== 'done'); WORK.afterQueue = !!status.afterQueue;
+    if (status.cFree != null && status.cFree < 10e9 && !WORK.cWarned) { WORK.cWarned = true; toast(`⚠️ Disk C is almost full: ${(status.cFree / 1e9).toFixed(1)} GB free`); }
   } catch (e) {}
   renderWorkBar();
 }

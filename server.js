@@ -253,7 +253,10 @@ async function ensure(n, why = '') {
     log(`Starting ${s.name}${why ? ' (' + why + ')' : ''}`);
     setState(n, 'starting'); s.pausedBy = null;
     const out = fs.openSync(path.join(LOGS, n + '.log'), 'a');
-    const p = spawn(cmd, args, { cwd, windowsHide: true, stdio: ['ignore', out, out], env: { ...process.env, PYTHONUNBUFFERED: '1', ...(env || {}) } });
+    // every service keeps its temp files and model downloads on E: (next to NIGHTDECK), never on C:
+    const tdir = path.join(ROOT, 'tmp', n), cdir = path.join(ROOT, 'cache'); fs.mkdirSync(tdir, { recursive: true }); fs.mkdirSync(cdir, { recursive: true });
+    const keepOffC = { TEMP: tdir, TMP: tdir, HF_HOME: path.join(cdir, 'huggingface'), TORCH_HOME: path.join(cdir, 'torch'), XDG_CACHE_HOME: cdir, PIP_CACHE_DIR: path.join(cdir, 'pip'), UV_CACHE_DIR: path.join(cdir, 'uv') };
+    const p = spawn(cmd, args, { cwd, windowsHide: true, stdio: ['ignore', out, out], env: { ...process.env, PYTHONUNBUFFERED: '1', ...keepOffC, ...(env || {}) } });
     s.proc = p; s.pid = p.pid; s.intentionalStop = false;
     p.on('exit', (code) => {
       if (s.proc !== p) return;            // an older process we already replaced
@@ -977,7 +980,8 @@ const server = http.createServer(async (r, res) => {
       let gpu = null;
       if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
       const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
-      return json(res, 200, { afterQueue: afterQueueOn(),
+      let cFree = null; try { const st = fs.statfsSync('C:\\'); cFree = st.bavail * st.bsize; } catch (e) {}
+      return json(res, 200, { afterQueue: afterQueueOn(), cFree,
         services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
         jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
       });
