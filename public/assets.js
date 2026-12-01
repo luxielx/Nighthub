@@ -100,11 +100,16 @@ function askRedo(qi) {
   const notes = a.k === 'body' ? [`Her full-body art is drawn from her face close-up, so her face stays the same. It is her big gacha card, and her sprite (VN view, battles) is cut out of it.`, rel.length ? 'Her sprite is cut from this picture: redo it too so it matches.' : ''] : a.k === 'portrait' ? [`It is ${a.who}'s card picture (Home, chats, gacha), and her face reference.`, rel.length ? `${rel.length} other pictures were drawn from her current face (full body, sprite, stickers, expressions, scenes). After a new face they will not match her any more.` : ''] : [REDO_NOTE[a.k] || ''];
   sheet(`<h3>🔁 Make a new ${esc(what)}?</h3>${notes.filter(Boolean).map(n => `<p class="hint">• ${esc(n)}</p>`).join('')}
     <p class="hint">• The old picture is replaced. The story stays playable; the new one is painted in the background (it waits while you chat).</p>
+    <details class="redoprompt"${a.lastPos ? '' : ''}><summary>Edit the prompt first</summary>
+      <p class="hint">${a.lastPos ? 'This is exactly what was sent last time. Change anything; empty = build it again automatically.' : 'Not painted yet, so there is no saved prompt. Leave empty to build it automatically, or write your own.'}</p>
+      <label class="glabel">Positive<textarea id="redoPos" rows="5">${esc(a.lastPos || '')}</textarea></label>
+      <label class="glabel">Negative<textarea id="redoNeg" rows="3">${esc(a.lastNeg || '')}</textarea></label></details>
     ${rel.length ? `<label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="redoRel" checked> Also redo the ${rel.length} related picture${rel.length > 1 ? 's' : ''} so ${a.k === 'body' ? 'it matches' : 'they match her new face'}</label>` : ''}
     <div class="row end"><button class="ghost" onclick="closeSheet()">Keep it</button><button class="primary" id="redoGo">🔁 Make a new one</button></div>`);
   $('#redoGo').onclick = async () => {
     const items = [qi, ...($('#redoRel')?.checked ? rel : [])];
-    const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) }).then(r => r.json()).catch(() => ({}));
+    const pos = $('#redoPos')?.value || '', neg = $('#redoNeg')?.value || '', changed = pos.trim() && pos !== (a.lastPos || '') || neg.trim() && neg !== (a.lastNeg || '');
+    const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, prompts: changed ? { [qi]: { pos, neg } } : undefined }) }).then(r => r.json()).catch(() => ({}));
     closeSheet(); toast(j.repaint ? `🔁 ${j.repaint} picture${j.repaint > 1 ? 's' : ''} queued. I'll tell you when they are done.` : 'Could not queue it');
     REDO_WATCH[id] = s.title; openStoryAssets(id);
   };

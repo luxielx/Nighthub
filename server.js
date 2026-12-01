@@ -1144,6 +1144,13 @@ const server = http.createServer(async (r, res) => {
       });
       return;
     }
+    if (p === '/api/perf') {   // 📈 live CPU / RAM / GPU / VRAM (GPU sampler runs only while someone is looking)
+      PERF.seen = Date.now(); perfStart();
+      const c = os.cpus(), tot = c.reduce((a, x) => a + Object.values(x.times).reduce((p, q) => p + q, 0), 0), idle = c.reduce((a, x) => a + x.times.idle, 0);
+      const cpu = PERF.lastCpu ? Math.max(0, Math.min(100, 100 * (1 - (idle - PERF.lastCpu.idle) / Math.max(1, tot - PERF.lastCpu.tot)))) : null; PERF.lastCpu = { tot, idle };
+      return json(res, 200, { cpu: cpu == null ? null : +cpu.toFixed(1), cpuName: c[0]?.model?.trim(), cores: c.length, ramUsed: os.totalmem() - os.freemem(), ramTotal: os.totalmem(),
+        gpu: PERF.gpu, vram: PERF.vram, vramTotal: PERF.vramTotal || 17.16e9, at: PERF.at, services: Object.fromEntries(Object.entries(svc).map(([k, v]) => [k, v.state])) });
+    }
     if (p === '/api/icons/install' && r.method === 'POST') {   // Lucide icons (ISC license): fetch just the ones the UI uses, once, into public/icons/sprite.svg
       if (!isLocal(r)) return json(res, 403, { error: 'only on the PC' });
       const b = JSON.parse(await readBody(r) || '{}'), names = [...new Set((b.names || []).filter(n => /^[a-z0-9-]{2,40}$/.test(n)))].slice(0, 120);
@@ -1286,6 +1293,20 @@ const server = http.createServer(async (r, res) => {
 
 // ---------------- lifecycle ----------------
 let shuttingDown = false;
+// 📈 GPU sampler for the performance panel: one PowerShell loop reading Windows GPU counters every 2 s, stopped after a minute nobody looks
+const PERF = { proc: null, seen: 0, gpu: null, vram: null, vramTotal: null, at: 0, lastCpu: null };
+function perfStart() {
+  if (PERF.proc) return;
+  const ps = `$ErrorActionPreference='SilentlyContinue'; while($true){ $g=Get-Counter '\\GPU Engine(*)\\Utilization Percentage','\\GPU Adapter Memory(*)\\Dedicated Usage';` +
+    `$u=($g.CounterSamples|?{$_.Path -match 'engtype_(3d|compute)'}|Group-Object {($_.Path -split 'luid_')[1].Substring(0,21)}|%{($_.Group|Measure-Object CookedValue -Sum).Sum}|Measure-Object -Maximum).Maximum;` +
+    `$m=($g.CounterSamples|?{$_.Path -like '*dedicated usage*'}|Measure-Object CookedValue -Maximum).Maximum; Write-Output ('{"gpu":'+[math]::Round([double]$u,1)+',"vram":'+[int64]$m+'}'); Start-Sleep 2 }`;
+  const p = PERF.proc = spawn('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true });
+  let buf = ''; p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); try { const j = JSON.parse(line); PERF.gpu = Math.min(100, j.gpu); PERF.vram = j.vram; PERF.at = Date.now(); } catch (e) {} } });
+  p.on('exit', () => { if (PERF.proc === p) PERF.proc = null; });
+  const t = setInterval(() => { if (Date.now() - PERF.seen > 60e3) { clearInterval(t); try { killTree(p.pid); } catch (e) {} PERF.proc = null; } }, 15e3);
+  if (!PERF.vramTotal && ['running', 'external'].includes(svc.comfy.state)) req(CFG.comfy.port, '/system_stats', { timeout: 3000 }).then(r => { const d = r.json?.devices?.[0]; if (d?.vram_total) PERF.vramTotal = d.vram_total; }).catch(() => {});
+}
+
 // ⏻ shut down after the writers' room queue: checks every minute, keeps the PC awake meanwhile
 let afterQueueTimer = null;
 function afterQueueOn() { return fs.existsSync(path.join(ROOT, 'data', '.shutdown_after_queue')); }

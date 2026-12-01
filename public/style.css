@@ -797,3 +797,17 @@ html{scrollbar-color:var(--line2) transparent}
 .sbox{background:var(--bg2)!important;border:1px solid var(--line)!important}
 #toast{background:var(--card2)!important;border:1px solid var(--line2)!important}
 .chip,.chips button{background:var(--card)!important;border:1px solid var(--line)!important;color:var(--txt)!important}
+.ini .ic{width:38%;height:38%;color:var(--dim);stroke-width:1.4}
+.dchar small .ic{width:1em;height:1em}
+/* performance panel */
+#perfBtn{position:fixed;bottom:16px;right:16px;z-index:60;width:34px;height:34px;padding:0;display:grid;place-items:center;background:var(--bg2);border-radius:10px}
+#perfBox{position:fixed;bottom:58px;right:16px;z-index:60;width:250px;padding:12px;border-radius:14px;background:rgba(15,15,18,.96);border:1px solid var(--line2);box-shadow:0 14px 40px rgba(0,0,0,.6);font-size:12px}
+#perfBox .phead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.prow{margin:8px 0}.prow .ph{display:flex;justify-content:space-between}.prow .ph span{color:var(--dim);font-variant-numeric:tabular-nums}
+.pbar{height:5px;border-radius:4px;background:rgba(255,255,255,.06);margin-top:4px;overflow:hidden}.pbar i{display:block;height:100%;background:var(--acc);transition:width .4s}
+.prow.warm .pbar i{background:#f5d08a}.prow.hot .pbar i{background:var(--bad)}
+.pspark{width:100%;height:22px;color:var(--acc);opacity:.6;margin-top:3px}.pfoot{margin-top:6px}
+.redoprompt{margin:10px 0}.redoprompt summary{cursor:pointer;color:var(--acc)}.redoprompt textarea{width:100%;font-family:Consolas,monospace;font-size:12px}
+#rpPos,#rpNeg{width:100%;font-family:Consolas,monospace;font-size:12px}
+.setpick{margin:12px;padding:14px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+@media (max-width:700px){#perfBox{bottom:120px;right:8px;left:8px;width:auto}#perfBtn{bottom:76px;right:10px}}

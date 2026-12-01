@@ -361,7 +361,13 @@ function cleanTags(t, gender) {
     if (opt.faceDetailOnly && wf['23'] && wf['32']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }   // full body: face lock only in the face pass
     return wf;
   }
+  let curAsset = null;   // the picture job being painted (its last prompt is kept so you can edit it before a redo)
   async function paint(s, kind, wf) {
+    if (curAsset) {
+      if (curAsset.editPos != null && wf['6']) wf['6'].inputs.text = curAsset.editPos;
+      if (curAsset.editNeg != null && wf['7']) wf['7'].inputs.text = curAsset.editNeg;
+      curAsset.lastPos = wf['6']?.inputs?.text || ''; curAsset.lastNeg = wf['7']?.inputs?.text || '';
+    }
     while (userBusy()) { setLabel(cur, chatWait()); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
     if (svc.kobold.state === 'running') await ctx.stop('kobold', 'story-art').catch(() => {});   // hand the GPU to the painter (comes back the moment you chat)
     const job = addJob(kind, wf); job.storyRoom = true;
@@ -421,7 +427,7 @@ function cleanTags(t, gender) {
     save(s);
     const castBy = (n) => s.bible.cast.find(c => c.name === n), region = (l) => (w?.regions || []).find(r => r.name.toLowerCase() === String(l).toLowerCase() || String(l).toLowerCase().includes(r.name.toLowerCase()));
     const tone = `${s.tone || ''}`.slice(0, 40);
-    for (const a of s.assets.queue) {
+    for (const a of s.assets.queue) { curAsset = a;
       if (a.done) continue;
       note(s, a.label);
       try {
@@ -466,7 +472,7 @@ function cleanTags(t, gender) {
           const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', sdxl(s, `solo, (${EXPR[a.mood]}:1.35), ${c.image_tags}, ${sig(s, c.name)}upper body, portrait, facing viewer, simple background`, 832, 1216, s.assets.faces[c.name]));
           const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, a.mood + '.png'), await ctx.fetchLocal(url));
           if (!fs.existsSync(path.join(dir, 'neutral.png')) && c.portrait) fs.writeFileSync(path.join(dir, 'neutral.png'), await ctx.fetchLocal(c.portrait)); }
-        a.done = true; delete a.redo;
+        a.done = true; delete a.redo; delete a.editPos; delete a.editNeg;
       } catch (e) { if (e.pause) throw e; a.done = true; a.failed = String(e.message).slice(0, 120); log(`Story room: ${a.label} failed: ${e.message}`); }
       save(s);
     }
@@ -544,6 +550,7 @@ function cleanTags(t, gender) {
       const failed = Array.isArray(b.items) ? b.items.map(i => Q[+i]).filter(Boolean) : Q.filter(a => a.failed);   // chosen pictures, or every failed one
       if (!failed.length) { json(res, 200, { ...summary(s), repaint: 0 }); return true; }
       failed.forEach(a => { a.redo = true; });
+      for (const [i, pr] of Object.entries(b.prompts || {})) { const a = Q[+i]; if (a && pr) { if (typeof pr.pos === 'string' && pr.pos.trim()) a.editPos = pr.pos.slice(0, 4000); if (typeof pr.neg === 'string' && pr.neg.trim()) a.editNeg = pr.neg.slice(0, 4000); } }
       failed.forEach(a => { a.done = false; delete a.failed; });
       s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); run(s.id);
       json(res, 200, { ...summary(s), repaint: failed.length }); return true;

@@ -489,6 +489,7 @@ async function llmOnce0(system, user, max, temp) {
 
 // ---------- ComfyUI ----------
 async function jobRun(kind, workflow, onUpdate) {
+  if (S.askPrompt && workflow?.['6']?.inputs?.text != null && typeof reviewPrompt === 'function') await reviewPrompt(workflow);   // let me edit it first
   const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, workflow }) });
   let j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not queue job');
   while (true) {

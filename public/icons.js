@@ -17,11 +17,11 @@ const ICON_RE = new RegExp(Object.keys(ICON_MAP).sort((a, b) => b.length - a.len
 const ico = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="/icons/sprite.svg#${name}"/></svg>`;
 let ICONS_READY = false;
 // the places that are "app chrome" (never chat or story text)
-const CHROME = 'nav, #tabbar, button, .deckh, .side-h, h2, h3, h4, .hubb, .pwr, .crtype, .wtabs, .bctl, #workBar, .astsum, .chip, .tabs, label.glabel, .hubsub, .bhead, summary';
+const CHROME = 'nav, #tabbar, button, .ini, .dchar small, .pill, .wcard, .scard, .deckh, .side-h, h2, h3, h4, .hubb, .pwr, .crtype, .wtabs, .bctl, #workBar, .astsum, .chip, .tabs, label.glabel, .hubsub, .bhead, summary';
 const NOT_CHROME = '.msg, .mtext, .bubble, #msgs, .vnbox, .vntext, .say, .story-text, [data-noicon], textarea, input, .bnum, .bskill';
 function iconize(root = document.body) {
   if (!ICONS_READY || !root) return;
-  const els = root.matches?.(CHROME) ? [root, ...root.querySelectorAll(CHROME)] : [...root.querySelectorAll(CHROME)];
+  const els = root.closest?.(CHROME) ? [root, ...root.querySelectorAll(CHROME)] : [...root.querySelectorAll(CHROME)];
   for (const el of els) {
     if (el.closest(NOT_CHROME)) continue;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
