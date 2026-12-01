@@ -223,6 +223,7 @@ async function rpgAfter(target) {
   target.text = clean; if (notes.length) target.rpg = notes;
   saveChat(); renderMsgs(); renderHud();
   if (typeof fxNotes === 'function') fxNotes(notes);
+  if (typeof jadeNotes === 'function') jadeNotes(notes);
   if (check) setTimeout(() => rollCheck(check.stat, check.dc), 400);
 }
 
@@ -271,7 +272,7 @@ async function combat(action) {
   else if (action === 'flee') { const roll = d(20) + mod(h.st.DEX); if (roll >= 12) { out.push(`Flee: ${roll} vs 12 → you escape`); h.enemy = null; } else out.push(`Flee: ${roll} vs 12 → blocked`); }
   if (h.enemy && e.hp <= 0) {
     const xp = e.max * 2, gold = e.charmed ? 0 : d(4 + h.lvl * 3); const notes = [];
-    out.push(`${e.n} is defeated${e.charmed ? ' (gives up)' : ''}.`); h.gold += gold; if (gold) out.push(`+${gold} gold`); gainXp(xp, notes); out.push(...notes); h.enemy = null;
+    out.push(`${e.n} is defeated${e.charmed ? ' (gives up)' : ''}.`); if (typeof earnJade === 'function') earnJade('win', 20 + Math.min(10, (e.max || 10) / 4), 'win:' + e.n + ':' + T().day + ':' + T().min, 'Victory'); h.gold += gold; if (gold) out.push(`+${gold} gold`); gainXp(xp, notes); out.push(...notes); h.enemy = null;
   } else if (h.enemy) {   // enemy turn
     const roll = d(20), hit = roll + e.atk, ac = AC();
     if (roll !== 1 && (roll === 20 || hit >= ac)) { const dmg = Math.max(1, d(e.atk + 3) + (roll === 20 ? e.atk : 0)); h.hp = Math.max(0, h.hp - dmg); out.push(`${e.n}: ${roll}+${e.atk}=${hit} vs AC ${ac} → hits you for ${dmg} (HP ${h.hp}/${h.maxHp})`); }
@@ -297,6 +298,7 @@ function renderHud() {
       <button class="ghost sm" data-cb="potion">🧪 Potion</button><button class="ghost sm" data-cb="defend">🛡 Defend</button><button class="ghost sm" data-cb="flee">🏃 Flee</button></div>` : ''}`;
   el.querySelectorAll('[data-cb]').forEach(b => b.onclick = () => combat(b.dataset.cb));
   el.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => b.dataset.rs === 'time' ? restSheet() : b.dataset.rs === 'map' ? openTravel() : b.dataset.rs === 'shop' ? openShop() : b.dataset.rs === 'people' ? openRoster() : b.dataset.rs === 'world' ? openWorldBuilder(curWorldId(), () => openRoster()) : rpgSheet(b.dataset.rs));
+  if (typeof renderJadeChip === 'function') renderJadeChip();
 }
 function rpgSheet(kind) {
   const h = R();

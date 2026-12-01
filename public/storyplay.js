@@ -49,9 +49,10 @@ async function storyDirector(j, target) {
   if (!storyActive()) return;
   const st = SS(), e = curEp(); if (!e) return;
   if (st.endAsked) { await polishReply(target); return episodeEnd(); }
-  if (st.choiceOpen && Number.isInteger(+j?.choice) && +j.choice >= 0) { const o = e.choice.options?.[+j.choice]; if (o) { st.choices = [...(st.choices || []), { ep: st.ep, label: o.label, consequence: o.consequence }]; st.recaps.push(`(Chose: ${o.label}.)`); } st.choiceOpen = false; }
+  if (st.choiceOpen && Number.isInteger(+j?.choice) && +j.choice >= 0) { const o = e.choice.options?.[+j.choice]; if (o) { st.choices = [...(st.choices || []), { ep: st.ep, label: o.label, consequence: o.consequence }]; st.recaps.push(`(Chose: ${o.label}.)`); if (typeof earnJade === 'function') earnJade('choice', 45, `c:${st.ep}`, 'A choice that matters'); if (typeof recordStoryMemory === 'function') recordStoryMemory(st.ep, '', [], o.label); } st.choiceOpen = false; }
   if (j?.beat_done === true || j?.beat_done === 'true') {
     st.beat++; st.drift = 0; st.pressure = 0;
+    if (typeof earnJade === 'function') earnJade('beat', 25, `b:${st.ep}:${st.beat}`, 'Story progress');
     const n = (e.beats || []).length;
     if (e.choice?.question && !st.choices?.some(c => c.ep === st.ep) && st.beat === Math.max(1, n - 1)) st.choiceOpen = true;
     if (st.beat >= n) st.endAsked = true;   // next reply delivers the cliffhanger
@@ -63,9 +64,11 @@ async function storyDirector(j, target) {
 function episodeEnd() {
   const P = storyP(), st = SS(), e = curEp();
   st.recaps.push(`Ep${st.ep}: ${e.recap || e.title}`);
+  if (typeof earnJade === 'function') earnJade('episode', 240, `ep:${st.ep}`, `Episode ${st.ep} complete`);
+  if (typeof recordStoryMemory === 'function') { const here = (P.cast || []).filter(x => x.episodes?.includes(st.ep) || (e.beats || []).some(b => String(b.who || '').includes(x.name))).map(x => x.name); recordStoryMemory(st.ep, e.recap || e.title, here); }
   msgs.push({ role: 'user', sys: true, card: { kind: 'end', n: st.ep, title: e.title, img: P.assets?.cards?.[st.ep] || null }, text: `(End of episode ${st.ep}: "${e.title}")` });
     st.endAsked = false; st.choiceOpen = false; st.beat = 0; st.drift = 0; st.pressure = 0;
-  if (st.ep >= P.episodes.length) { st.finished = true; msgs.push({ role: 'user', sys: true, card: { kind: 'finale', title: P.title, img: P.assets?.cover || null }, text: '(The season is over.)' }); saveChat(); renderMsgs(); return; }
+  if (st.ep >= P.episodes.length) { st.finished = true; if (typeof earnJade === 'function') earnJade('finale', 900, 'finale', 'Season complete!'); msgs.push({ role: 'user', sys: true, card: { kind: 'finale', title: P.title, img: P.assets?.cover || null }, text: '(The season is over.)' }); saveChat(); renderMsgs(); return; }
   st.ep++; saveChat(); renderMsgs();
   setTimeout(() => nextEpisode(), 600);
 }

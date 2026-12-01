@@ -70,6 +70,17 @@ const CLICHE = 'Avoid generic AI fantasy names (Eldoria, Aetheria, Shadowfall, I
 const MINOR_RE = /\b(child|children|kid|kids|toddler|infant|baby|teen|teenage|teenager|minor|schoolgirl|schoolboy|little (girl|boy)|young (girl|boy)|loli|shota|orphan (girl|boy)|daughter of \d|aged? ?(1[0-7]|[1-9])\b)|\b(girl|boy|lad|lass|child) of (1[0-7]|[1-9])\b|\((1[0-7]|[1-9])\)|\b(1[0-7]|[1-9])[- ]?(years?|yo|y\.o\.)[- ]?old\b/i;
 const isMinor = (n) => MINOR_RE.test([n.role, n.look, n.personality, n.name, n.age && +n.age < 18 ? 'minor' : ''].filter(Boolean).join(' '));
 const LORE_KINDS = ['history', 'custom', 'belief', 'law', 'creature', 'artifact', 'mystery', 'food', 'festival', 'slang', 'place', 'other'];
+// ---------- art direction: one set of rules every picture of a world (and its stories) follows ----------
+const ART_FIELDS = [['style', 'Style', 'e.g. modern anime, cel shading, clean lineart'], ['palette', 'Palette', 'e.g. neon magenta and cyan against deep navy'], ['lighting', 'Lighting', 'e.g. night city glow, rim light, wet reflections'],
+  ['finish', 'Finish', 'e.g. sharp detailed, film grain, soft bloom'], ['characters', 'Character design', 'e.g. agency exorcists wear black suits with red talisman cords'], ['places', 'Places', 'e.g. dense signage, shrine gates between skyscrapers'], ['avoid', 'Avoid', 'e.g. pastel, chibi, medieval armor, daylight']];
+async function aiArt(w, base = null) {
+  const j = await strictJSON('You are the art director of an anime production. You write short, concrete Danbooru-style tag phrases for an SDXL anime model. One JSON object only. Never use double quotes inside strings.',
+    `World: ${w.name}. ${w.tagline || ''}\nTone: ${w.tone || ''}\nGenre: ${w.genre || ''}\n${w.premise ? 'Idea: ' + w.premise + '\n' : ''}Lore: ${(w.lore || '').slice(0, 600)}\n${base ? 'Keep consistent with: ' + JSON.stringify(base) + '\n' : ''}\n` +
+    `Write the art bible every picture of this world must follow so the whole thing looks like one great anime. Return {"style":"5-10 tags","palette":"3-6 color tags","lighting":"3-6 tags","finish":"3-6 quality/finish tags","characters":"design rules for people: clothing, factions, accessories (tags)","places":"architecture and environment rules (tags)","avoid":"6-12 negative tags that would break the look"}`,
+    500, 0.7, j => j.style && j.palette);
+  const out = {}; for (const [k] of ART_FIELDS) out[k] = String(j[k] || '').replace(/_/g, ' ').slice(0, 300); return out;
+}
+const artPos = (a, kind = 'any') => a ? [a.style, a.palette, a.lighting, a.finish, kind === 'person' ? a.characters : kind === 'place' ? a.places : ''].filter(Boolean).join(', ') : '';
 async function aiWorld(premise, genre, onStep, keep = null) {
   const sys = 'You are an award-winning worldbuilder for a mature text RPG. All characters are adults. Output ONE valid JSON object only, no other text. Never use double quotes inside strings. ' + CLICHE + ' All place names are invented, never real towns, provinces or countries.';
   const ins = { flavour: pick(INSPIRE.flavour)[0], twist: pick(INSPIRE.twist)[0], conflict: pick(INSPIRE.conflict)[0], feature: pick(INSPIRE.feature)[0] };
@@ -85,6 +96,7 @@ async function aiWorld(premise, genre, onStep, keep = null) {
   const a = keep ? { ...keep, ...(await strictJSON(sys, `World: ${keep.name}. ${keep.tagline || ''}\nLore: ${keep.lore}\n${seed}\n\nReturn {"tone":"3-5 words",${tail}}`, 700, 0.8, j => j.conflict && (j.tech || j.magic)).catch(() => ({}))), tone: keep.tone || undefined }
     : await strictJSON(sys, `${g0}\n\nReturn {"name":"world name","tagline":"one punchy line","tone":"3-5 words","lore":"130-180 words: how the world came to be, what makes daily life here unlike anywhere else, what is going wrong right now",${tail}}`, 1000, 0.95, j => j.name && j.lore && j.conflict);
   const ctx = `World: ${a.name}. ${a.tagline || ''}\nTone: ${a.tone || ''}\nNaming: ${a.naming || ins.flavour}\nLore: ${a.lore}\nMagic: ${a.magic || '-'} Tech: ${a.tech || '-'}\nConflict: ${a.conflict || ''}`;
+  const art = await aiArt({ name: a.name, tagline: a.tagline, tone: a.tone, lore: a.lore, genre, premise }).catch(() => null);
   S5(2, 'Regions');
   const b = await strictJSON(sys, `${ctx}\n\nReturn {"regions":[{"name":"","kind":"city|town|village|castle|forest|mountains|wilderness|ruins|dungeon|coast|sea|swamp|desert|tundra|underground|sky","danger":0,` +
     `"desc":"two vivid sentences: what you see, hear and smell, who lives there","landmark":"one notable place inside it","rumor":"a rumor locals whisper (a quest hook)","secret":"the hidden truth about this place"}]}\n` +
@@ -114,7 +126,7 @@ async function aiWorld(premise, genre, onStep, keep = null) {
   const lb = (d.lorebook || []).filter(x => x?.title && x?.text).map(x => ({ title: String(x.title), kind: LORE_KINDS.includes(x.kind) ? x.kind : 'other',
     keys: (Array.isArray(x.keys) ? x.keys : String(x.keys || '').split(',')).map(k => String(k).trim().toLowerCase()).filter(k => k.length > 2).slice(0, 5), text: String(x.text) }));
   const clock = Array.isArray(a.clock) ? a.clock.map(String).filter(Boolean).slice(0, 4) : [];
-  return { name: a.name, tagline: a.tagline, tone: a.tone, lore: a.lore, naming: a.naming || '', conflict: a.conflict || '', clock, inspired: ins,
+  return { art, name: a.name, tagline: a.tagline, tone: a.tone, lore: a.lore, naming: a.naming || '', conflict: a.conflict || '', clock, inspired: ins,
     rules: { magic: a.magic || '', tech: a.tech || '', currency: a.currency || 'gold' },
     regions: regs.map(r => ({ name: r.name, kind: REGION_KINDS_OK(r.kind), danger: Math.max(0, Math.min(4, +r.danger || 0)), desc: r.desc || '', landmark: r.landmark || '', rumor: r.rumor || '', secret: r.secret || '',
       faction: (facs.find(f => f.base === r.name) || {}).name || '' })),
@@ -123,7 +135,7 @@ async function aiWorld(premise, genre, onStep, keep = null) {
     npcs: e.npcs.filter(n => n?.name && !isMinor(n)), start: { ...(e.start || {}), region: (regs.find(r => r.name === e.start?.region) || regs.find(r => e.start?.region && (r.name.includes(e.start.region) || e.start.region.includes(r.name))) || regs.find(r => (+r.danger || 0) <= 1) || regs[0] || {}).name || '' } };
 }
 // fields a generated world adds on top of the basics (used by every place that saves one)
-const worldExtras = (g) => ({ naming: g.naming || '', conflict: g.conflict || '', clock: g.clock || [], lorebook: g.lorebook || [], rules: g.rules || {} });
+const worldExtras = (g) => ({ art: g.art || null, naming: g.naming || '', conflict: g.conflict || '', clock: g.clock || [], lorebook: g.lorebook || [], rules: g.rules || {} });
 const REGION_KINDS_OK = (k) => ['city', 'town', 'village', 'castle', 'forest', 'mountains', 'wilderness', 'ruins', 'dungeon', 'coast', 'sea', 'swamp', 'desert', 'tundra', 'underground', 'sky'].includes(String(k).toLowerCase()) ? String(k).toLowerCase() : undefined;
 async function aiPerson(w, sketch) {
   return jsonLLM('You create detailed RPG characters. All characters are adults (18+). Output one JSON object only.',
@@ -341,7 +353,7 @@ async function openAdventureSheet(worldId = null) {
   await listWorlds();
   const w = worldId ? await getWorld(worldId) : null;
   const solo = chars.filter(c => !isGroup(c) && !isAdventureCard(c));
-  const people = w ? (w.npcs || []) : [];
+  const people = w ? (w.npcs || []).filter(n => n.file && typeof JADE !== 'undefined' && JADE.unlocked.has(n.file)) : [];   // only characters you have warped can join
   const sel = new Set();
   const RP = rolePicker('adv', () => w);
   sheet(`<h3>⚔ New adventure</h3>

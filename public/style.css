@@ -547,3 +547,50 @@ button.danger{color:#ff7a8a;border-color:rgba(255,90,110,.4)}
 .drow em{font-style:normal;font-weight:900;letter-spacing:.15em;margin-left:8px;font-size:22px}
 .fxdice.ok em{color:#7effc4}.fxdice.no em{color:#ff6b81}.fxdice.crit em{color:#ffd166}.fxdice.fumble em{color:#ff2d55}
 .fxmeet>div{display:flex;flex-direction:column;gap:2px}
+/* v19 stellar jade + warp */
+.jchip{color:#9fd8ff!important;border-color:rgba(120,190,255,.4)!important;font-weight:700}
+.jtoast{position:fixed;right:16px;top:70px;z-index:9500;display:flex;flex-direction:column;padding:8px 14px;border-radius:12px;background:linear-gradient(135deg,#123a66,#2a1a5e);border:1px solid rgba(140,200,255,.5);box-shadow:0 8px 30px rgba(60,140,255,.35);animation:jin .35s cubic-bezier(.2,1.5,.4,1)}
+.jtoast b{color:#bfe6ff;font-size:16px}.jtoast span{color:#d8ccff;font-size:12px}.jtoast.out{opacity:0;transform:translateX(30px);transition:all .4s}
+@keyframes jin{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
+#warpScr{position:fixed;inset:0;z-index:8000;background:radial-gradient(ellipse at top,#1c1240,#07050f 70%);overflow:auto;color:#eee}
+.wtop{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;padding:10px 14px;background:rgba(7,5,15,.85);backdrop-filter:blur(8px);border-bottom:1px solid rgba(255,255,255,.08)}
+.wtabs{display:flex;gap:6px;flex:1;overflow:auto}.wtabs button{background:none;border:1px solid rgba(255,255,255,.14);color:#cbb8ff;border-radius:999px;padding:6px 14px;cursor:pointer;white-space:nowrap}.wtabs button.on{background:linear-gradient(135deg,#6b3cff,#c03cff);color:#fff;border-color:transparent}
+.wjade{font-weight:800;color:#bfe6ff;white-space:nowrap}.wx{background:none;border:0;color:#fff;font-size:20px;cursor:pointer}
+.wbody{padding:14px;max-width:980px;margin:0 auto}
+.wbanner{border-radius:18px;padding:18px;background:linear-gradient(135deg,#24124d,#0c0820);background-size:cover;background-position:center;border:1px solid rgba(255,255,255,.1);min-height:220px}
+.wbanner small{letter-spacing:.3em;color:#ffd166;font-weight:800;font-size:11px}.wbanner h2{margin:4px 0 12px;font-size:28px}
+.wfeat{display:flex;gap:10px;overflow:auto;padding-bottom:6px}
+.wbtns{margin:14px 0;gap:10px}
+.wbtn{display:flex;flex-direction:column;align-items:center;min-width:150px;padding:10px 18px;border-radius:14px;border:1px solid rgba(160,200,255,.4);background:linear-gradient(135deg,#1d3d78,#3b2a8a);color:#fff;font-weight:800;cursor:pointer;font-size:16px}
+.wbtn.ten{background:linear-gradient(135deg,#8a5a10,#c03cff);border-color:rgba(255,210,120,.6)}.wbtn span{font-size:12px;font-weight:600;color:#d8ecff}
+.wh{margin:16px 0 8px;font-size:14px;letter-spacing:.15em;color:#cbb8ff}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.ucard{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:3/4;background:#1a1230;border:2px solid #5a6b8a;cursor:pointer;min-width:100px}
+.ucard.big{min-width:130px;width:130px}
+.ucard img{width:100%;height:100%;object-fit:cover;display:block}
+.ucard .usil{display:flex;align-items:center;justify-content:center;height:100%;font-size:34px;color:rgba(255,255,255,.25);background:repeating-linear-gradient(45deg,#1a1230,#1a1230 8px,#21173d 8px,#21173d 16px)}
+.ucard .uinfo{position:absolute;left:0;right:0;bottom:0;padding:16px 6px 5px;background:linear-gradient(transparent,rgba(0,0,0,.9));display:flex;flex-direction:column}
+.ucard i{font-style:normal;font-size:10px;letter-spacing:1px}.ucard b{font-size:12.5px;line-height:1.15}.ucard small{position:absolute;top:-14px;right:6px;font-weight:800;color:#ffd166}
+.ucard.r{border-color:#5b8bd6}.ucard.r i{color:#8fb8ff}
+.ucard.sr{border-color:#a66bff;box-shadow:0 0 14px rgba(166,107,255,.45)}.ucard.sr i{color:#d0a8ff}
+.ucard.ssr{border-color:#ffc94d;box-shadow:0 0 22px rgba(255,201,77,.55)}.ucard.ssr i{color:#ffd166}
+.ucard.ssr::after{content:'';position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.35) 45%,transparent 60%);background-size:250% 100%;animation:shine 2.6s infinite;pointer-events:none}
+@keyframes shine{from{background-position:150% 0}to{background-position:-100% 0}}
+.ucard.locked img{filter:brightness(.15)}.ucard.empty{border-style:dashed;border-color:rgba(255,255,255,.2)}
+.teamrow{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:560px}
+.unew{position:absolute;top:6px;left:6px;font-style:normal;font-weight:900;font-size:11px;background:#ff3d8a;color:#fff;border-radius:6px;padding:1px 6px}
+.warpfx{position:fixed;inset:0;z-index:9800;background:#03020a;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.wstars i{position:absolute;top:-10px;width:2px;height:60px;background:linear-gradient(transparent,#bfe6ff);animation:fall linear infinite;opacity:.7}
+@keyframes fall{to{transform:translateY(115vh)}}
+.worb{position:absolute;width:40px;height:40px;border-radius:50%;background:#bfe6ff;box-shadow:0 0 60px 20px #5b8bd6;animation:orb 1.7s cubic-bezier(.5,0,.2,1) forwards}
+.warpfx.sr .worb{background:#e3cfff;box-shadow:0 0 70px 26px #a66bff}.warpfx.ssr .worb{background:#fff4cc;box-shadow:0 0 90px 36px #ffc94d,0 0 160px 60px #ff6bd6}
+@keyframes orb{0%{transform:translateY(-60vh) scale(.3)}70%{transform:translateY(0) scale(1)}100%{transform:scale(14);opacity:0}}
+.wflash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}.warpfx.reveal .wflash{animation:flash .6s ease}
+@keyframes flash{0%{opacity:.9}100%{opacity:0}}
+.warpfx.reveal .worb,.warpfx.reveal .wstars{display:none}
+.wcards{display:grid;grid-template-columns:repeat(5,minmax(0,130px));gap:12px;padding:20px;max-width:760px}
+.wcards.one{grid-template-columns:minmax(0,240px)}.wcards.one .ucard{width:240px}
+@media (max-width:620px){.wcards{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:8px}.ucard b{font-size:10px}}
+.ucard.flip{animation:flipin .5s cubic-bezier(.2,1.3,.4,1) both}
+@keyframes flipin{from{transform:rotateY(90deg) scale(.7);opacity:0}to{transform:none;opacity:1}}
+.wskip{position:absolute;bottom:18px;color:rgba(255,255,255,.4)}

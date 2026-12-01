@@ -2,7 +2,7 @@
 // Stories live apart from worlds: a world can hold many stories.
 const ST = { list: [], cur: null, rp: null, poll: null };
 const LENGTHS = [[4, 'Short · 4 episodes (~30 min to build)'], [6, '6 episodes'], [8, '8 episodes'], [10, 'Season · 10 episodes (~1.5 h)'], [12, '12 episodes'], [16, '16 episodes'], [20, 'Epic · 20 episodes (3 h+)']];
-const STAGE_ORDER = [['concept', 'Concept'], ['outline', 'Season outline'], ['cast', 'Cast'], ['foes', 'Enemies & bosses'], ['episodes', 'Episodes'], ['tableread', 'Table read'], ['assets', 'Art'], ['done', 'Ready']];
+const STAGE_ORDER = [['concept', 'Concept'], ['outline', 'Season outline'], ['cast', 'Cast'], ['foes', 'Enemies & bosses'], ['episodes', 'Episodes'], ['tableread', 'Table read'], ['artdir', 'Art direction'], ['assets', 'Art'], ['done', 'Ready']];
 const stApi = (p = '', o) => fetch('/api/stories' + p, o).then(r => r.json());
 const stPut = (id, b) => stApi('/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
 async function listStories() { try { ST.list = await stApi(); } catch (e) { ST.list = []; } return ST.list; }
@@ -58,6 +58,7 @@ async function renderBrief() {
       <div id="stBase">${base ? baselineForm(s) : '<p class="hint">The AI proposes a title, premise, the three acts and the main cast. You can edit everything or ask for changes.</p>'}</div></div>
     <div class="panel"><h2>// 4 · ART</h2>
       <div class="row wrap"><label class="glabel" style="flex:1;min-width:180px">Style<select id="stStyle">${styleOptions(s.art?.style || S.style)}</select></label>
+        <label class="glabel" style="flex:1;min-width:180px">💠 Stellar Jade<select id="stEco"><option value="on" ${s.economy === false ? '' : 'selected'}>On: earn jade by playing, warp for the cast</option><option value="off" ${s.economy === false ? 'selected' : ''}>Off</option></select></label>
         <label class="glabel" style="flex:1;min-width:180px">Amount<select id="stArt"><option value="full" ${s.art?.skip ? '' : 'selected'}>Full: portraits, expressions, places, enemies, scene art, title cards</option><option value="none" ${s.art?.skip ? 'selected' : ''}>No art (text only)</option></select></label></div>
       <p class="hint">${addonOk('face') ? '✓ Same face in every picture (face reference add-on installed).' : 'Tip: install the Face add-on (Settings → Add-ons) so characters keep the same face in every picture.'}</p></div>
     <div class="row end" style="margin:10px 0 40px"><button class="ghost" id="stBack">← Stories</button>${s.id ? '<button class="ghost danger" id="stDel">🗑 Delete</button>' : ''}<button class="primary" id="stWrite" ${base ? '' : 'disabled'}>✍ Write the full story</button></div>`;
@@ -92,6 +93,7 @@ function readBrief() {
   const s = ST.cur; if (!s || !$('#stLen')) return s;
   s.idea = $('#stIdea').value.trim(); s.episodes = +$('#stLen').value; s.tone = $('#stTone').value.trim() || s.tone;
   s.protagonist = { name: $('#stName').value.trim() || S.user, role: ST.rp.read() || s.protagonist?.role || null, past: $('#stPast').value.trim() };
+  s.economy = $('#stEco').value !== 'off';
   s.art = { style: $('#stStyle').value, skip: $('#stArt').value === 'none', full: $('#stArt').value === 'full', face: addonOk('face'), pos: stylePos($('#stStyle').value), neg: styleNeg($('#stStyle').value) };
   if ($('#sb_title')) {
     s.title = $('#sb_title').value.trim(); s.logline = $('#sb_logline').value.trim(); s.premise = $('#sb_premise').value.trim(); s.question = $('#sb_question').value.trim();
@@ -120,7 +122,7 @@ async function suggestBaseline(adjust = '') {
   b.disabled = false;
 }
 async function saveDraft() {
-  const s = ST.cur, body = { title: s.title, logline: s.logline, premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, episodes: s.episodes, protagonist: s.protagonist, art: s.art, worldId: s.worldId, idea: s.idea };
+  const s = ST.cur, body = { title: s.title, logline: s.logline, premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, episodes: s.episodes, protagonist: s.protagonist, art: s.art, worldId: s.worldId, idea: s.idea, economy: s.economy !== false };
   if (!s.id) { const r = await stApi('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); s.id = r.id; }
   else await stPut(s.id, body);
 }
@@ -165,7 +167,7 @@ function renderProgress() {
   $('#stPeek').onclick = () => peekStory(s);
   const pa = $('#stPause'); if (pa) pa.onclick = async () => { await stApi(`/${s.id}/pause`, { method: 'POST' }); toast('Pausing after the current step…'); };
   const re = $('#stResume'); if (re) re.onclick = async () => { await stApi(`/${s.id}/start`, { method: 'POST' }); refreshStudio(); };
-  const ra = $('#stRedoArt'); if (ra) ra.onclick = async () => { if (ra.dataset.armed !== '1') { ra.dataset.armed = '1'; ra.textContent = 'Repaint everything? Tap again'; return; } await stApi(`/${s.id}/rewrite`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'assets' }) }); refreshStudio(); };
+  const ra = $('#stRedoArt'); if (ra) ra.onclick = async () => { if (ra.dataset.armed !== '1') { ra.dataset.armed = '1'; ra.textContent = 'Repaint everything? Tap again'; return; } await stApi(`/${s.id}/rewrite`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'artdir' }) }); refreshStudio(); };
   const pl = $('#stPlay'); if (pl) pl.onclick = () => startStory(s.id);
   if (running) ST.poll = setInterval(refreshStudio, 4000);
 }
@@ -212,11 +214,13 @@ function storyMenu(x) {
     <div class="pwrlist">
       ${x.playable ? '<button class="pwr" id="smPlay"><b>▶ New playthrough</b></button>' : ''}
       ${plays.map(c => `<button class="pwr" data-splay="${c.file}"><b>💬 Continue: ${esc(c.name)}</b><small>${esc(c.data?.extensions?.nightdeck?.rpg?.role?.name || '')}</small></button>`).join('')}
+      ${x.status === 'ready' || x.playable ? '<button class="pwr" id="smWarp"><b>💠 Warp</b><small>Recruit the cast with Stellar Jade</small></button>' : ''}
       <button class="pwr" id="smOpen"><b>${x.status === 'draft' ? '📝 Continue the brief' : '📊 Writers\' room'}</b></button>
     </div>`);
   const pl = $('#smPlay'); if (pl) pl.onclick = () => { closeSheet(); startStory(x.id); };
   document.querySelectorAll('[data-splay]').forEach(b => b.onclick = () => { closeSheet(); openChar(chars.find(c => c.file === b.dataset.splay)); });
   $('#smOpen').onclick = () => { closeSheet(); openStudio(x.id); };
+  const sw = $('#smWarp'); if (sw) sw.onclick = () => { closeSheet(); openWarp('story:' + x.id); };
 }
 
 // ----- start a playthrough -----

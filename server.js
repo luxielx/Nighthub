@@ -857,6 +857,8 @@ async function proxy(r, res, n, prefix) {
 
 // writers' room for stories (background job)
 let STORY = null;
+let ECON = null;
+setTimeout(() => { try { ECON = require('./economy')({ ROOT, log, safe }); } catch (e) { log('Economy failed to load: ' + e.message); } }, 0);
 setTimeout(() => { try { STORY = require('./storyroom')({ ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
@@ -887,6 +889,7 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); const b = JSON.parse(await readBody(r)); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} fs.writeFileSync(f, JSON.stringify({ ...d, ...b })); return json(res, 200, { ok: true }); }
     }
     if (STORY && p.startsWith('/api/stories') && await STORY.handle(p, r, res, { json, readBody, serveFile })) return;
+    if (ECON && (p.startsWith('/api/jade') || p.startsWith('/api/storymem/')) && await ECON.handle(p, r, res, { json, readBody })) return;
     if (p === '/api/worlds' || p.startsWith('/api/worlds/')) {   // RPG worlds (lore, regions, factions, people)
       const dir = path.join(ROOT, 'data', 'worlds'); fs.mkdirSync(dir, { recursive: true });
       const id = safe(p.slice(12)).replace(/\.json$/, '');

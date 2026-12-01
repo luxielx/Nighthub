@@ -103,6 +103,9 @@ function renderWorldEditor() {
         <label class="glabel">Starting region<select id="we_start">${(w.regions || []).map(r => `<option ${r.name === w.start?.region ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
         <label class="glabel">Opening hook<textarea id="we_hook" rows="3">${esc(w.start?.hook || '')}</textarea></label></div>
     </div>
+    <div class="panel"><h2>// ART DIRECTION <small>every picture of this world and its stories follows these rules</small></h2>
+      ${ART_FIELDS.map(([k, n, ph]) => `<label class="glabel">${n}<input data-art="${k}" value="${esc(w.art?.[k] || '')}" placeholder="${esc(ph)}"></label>`).join('')}
+      <div class="row wrap"><button class="ghost sm" id="weArt">✨ ${w.art ? 'Redo' : 'Suggest'} art direction</button><span class="hint" id="weArtSt"></span></div></div>
     <div class="panel"><h2>// CONFLICT <small>what is going wrong, and what happens if nobody acts</small></h2>
       <label class="glabel">Central conflict<textarea id="we_conflict" rows="2">${esc(w.conflict || '')}</textarea></label>
       <label class="glabel">Threat clock <small class="hint">moves to the next stage every <input id="we_clockdays" type="number" min="1" max="60" value="${+w.clockDays || 4}" style="width:56px;display:inline-block;padding:2px 6px"> in-game days · the GM knows the current stage</small></label>
@@ -161,6 +164,7 @@ function readWorldEditor() {
   document.querySelectorAll('[data-ff]').forEach(x => { const f = w.factions[+x.dataset.fi]; if (f) f[x.dataset.ff] = x.value.trim(); });
   document.querySelectorAll('[data-nf]').forEach(x => { const n = w.npcs[+x.dataset.ni]; if (n) n[x.dataset.nf] = x.value.trim(); });
   if ($('#we_conflict')) { w.conflict = v('we_conflict'); w.naming = v('we_naming'); w.clock = [...document.querySelectorAll('[data-ck]')].map(x => x.value.trim()).filter(Boolean); w.clockDays = Math.max(1, Math.min(60, +v('we_clockdays') || 4)); }
+  if (document.querySelector('[data-art]')) { w.art = {}; document.querySelectorAll('[data-art]').forEach(x => w.art[x.dataset.art] = x.value.trim()); if (!w.art.style) w.art = null; }
   w.lorebook ||= [];
   document.querySelectorAll('[data-lf]').forEach(x => { const e = w.lorebook[+x.dataset.li]; if (!e) return; const f = x.dataset.lf;
     e[f] = f === 'keys' ? x.value.split(',').map(k => k.trim().toLowerCase()).filter(Boolean) : x.value.trim(); });
@@ -186,6 +190,8 @@ function bindWorldEditor() {
   document.querySelectorAll('[data-rx]').forEach(b => b.onclick = () => { readWorldEditor(); const r = w.regions.splice(+b.dataset.rx, 1)[0]; w.regions.forEach(o => { o.links = (o.links || []).filter(n => n !== r.name); }); renderWorldEditor(); });
   $('#weAddFac').onclick = () => { readWorldEditor(); w.factions.push({ name: 'New faction', desc: '' }); renderWorldEditor(); };
   document.querySelectorAll('[data-fx]').forEach(b => b.onclick = () => { readWorldEditor(); w.factions.splice(+b.dataset.fx, 1); renderWorldEditor(); });
+  $('#weArt').onclick = async () => { readWorldEditor(); const b = $('#weArt'); b.disabled = true; $('#weArtSt').textContent = 'The art director is thinking…';
+    try { w.art = await aiArt(w); renderWorldEditor(); } catch (e) { $('#weArtSt').textContent = '⚠️ ' + e.message; b.disabled = false; } };
   $('#weAddLore').onclick = () => { readWorldEditor(); w.lorebook.push({ title: '', kind: 'other', keys: [], text: '' }); renderWorldEditor(); };
   document.querySelectorAll('[data-lx]').forEach(b => b.onclick = () => { readWorldEditor(); w.lorebook.splice(+b.dataset.lx, 1); renderWorldEditor(); });
   $('#weMoreLore').onclick = async () => { readWorldEditor(); const b = $('#weMoreLore'); b.disabled = true; b.textContent = 'Thinking…';
@@ -237,10 +243,10 @@ async function renderDeckWorlds() {
       <div class="pwrlist">
         <button class="pwr" id="dwPlay"><b>▶ Start a new adventure</b></button>
         ${advs.map(c => `<button class="pwr" data-adv="${esc(c.file)}"><b>⏵ Continue: ${esc(c.name)}</b></button>`).join('')}
-        <button class="pwr" id="dwEdit"><b>✏ Edit world</b></button>
+        <button class="pwr" id="dwWarp"><b>💠 Warp</b><small>Recruit this world's people with Stellar Jade</small></button><button class="pwr" id="dwEdit"><b>✏ Edit world</b></button>
         <button class="pwr danger" id="dwDel"><b>🗑 Delete world</b><small>Goes to the trash folder (data\\trash). Adventures already started in it keep working until you delete them too.</small></button>
       </div>`);
-    $('#dwEdit').onclick = () => { closeSheet(); openWorldEditor(w.id); }; $('#dwPlay').onclick = () => openAdventureSheet(w.id);
+    $('#dwEdit').onclick = () => { closeSheet(); openWorldEditor(w.id); }; $('#dwWarp').onclick = () => { closeSheet(); openWarp('world:' + w.id); }; $('#dwPlay').onclick = () => openAdventureSheet(w.id);
     document.querySelectorAll('[data-adv]').forEach(b => b.onclick = () => { closeSheet(); openChar(chars.find(c => c.file === b.dataset.adv)); });
     $('#dwDel').onclick = async () => { const b = $('#dwDel'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.querySelector('b').textContent = `Really delete ${w.name}? Tap again`; return; }
       await fetch('/api/worlds/' + w.id, { method: 'DELETE' }); delete WCACHE[w.id]; await listWorlds(); renderDeckWorlds(); closeSheet(); toast(`${w.name} moved to trash`); };
@@ -268,6 +274,7 @@ async function travel(to) {
   // you set off now and arrive in the late afternoon of the last day (same-day trips just take hours)
   const t0 = T().min; advanceTime(days * 1440 - t0 + 960 + Math.floor(Math.random() * 120), notes);
   h.loc = to.name; ensureState().location = to.name;
+  if (typeof earnJade === 'function') earnJade('region', 45, 'reg:' + to.name, 'New region: ' + to.name);
   if (encounter) h.enemy = encounter;
   systemLine(`🗺 ${S.user} travels from ${from.name} to ${to.name} (${days} day${days > 1 ? 's' : ''}).` + (encounter ? ` On day ${encounter.day}: ⚔ ${encounter.n} attack on the road!` : ` The journey is uneventful; they arrive at ${clockStr()}, ${period()[1]}.`) + (notes.length ? ' ' + notes.join(' ') : ''));
   saveChat(); renderHud(); renderMsgs(); await narrateShort();

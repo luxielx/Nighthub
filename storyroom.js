@@ -97,13 +97,13 @@ module.exports = function storyRoom(ctx) {
 
   // ---------------- progress (spoiler-free) ----------------
   let cur = null;                // the running job { id, stop }
-  const STAGES = ['concept', 'outline', 'cast', 'foes', 'episodes', 'tableread', 'assets', 'done'];
-  const STAGE_NAME = { concept: 'Concept', outline: 'Season outline', cast: 'Cast', foes: 'Enemies & bosses', episodes: 'Episodes', tableread: 'Table read', assets: 'Art', done: 'Done' };
+  const STAGES = ['concept', 'outline', 'cast', 'foes', 'episodes', 'tableread', 'artdir', 'assets', 'done'];
+  const STAGE_NAME = { concept: 'Concept', outline: 'Season outline', cast: 'Cast', foes: 'Enemies & bosses', episodes: 'Episodes', tableread: 'Table read', artdir: 'Art direction', assets: 'Art', done: 'Done' };
   function setLabel(job, label) { if (!job) return; const s = load(job.id); if (!s) return; s.progress = { ...(s.progress || {}), label }; save(s); }
   function note(s, msg, score) { s.log = [...(s.log || []).slice(-80), { t: Date.now(), msg, score }]; s.progress = { ...(s.progress || {}), label: msg }; save(s); }
   function pct(s) {
     const st = s.job?.stage || 'concept', i = STAGES.indexOf(st), N = s.episodes || 6;
-    const w = { concept: 4, outline: 6, cast: 10, foes: 4, episodes: 46, tableread: 5, assets: 25 };
+    const w = { concept: 3, outline: 5, cast: 14, foes: 3, episodes: 40, tableread: 4, artdir: 1, assets: 30 };
     let p = 0; for (const k of STAGES.slice(0, i)) p += w[k] || 0;
     if (st === 'episodes') p += 46 * ((s.bible?.episodes || []).filter(e => e?.approved).length / N);
     if (st === 'assets') { const a = s.assets?.queue || []; p += 25 * (a.length ? a.filter(x => x.done).length / a.length : 0); }
@@ -266,13 +266,30 @@ module.exports = function storyRoom(ctx) {
     }
   }
 
+  // ---------------- art direction: the rules every picture follows ----------------
+  const sig = (s, name) => { const v = s.bible?.art?.signatures?.[name]; return v ? v + ', ' : ''; };
+  async function stArtDir(s, w) {
+    const base = w?.art || null, main = (s.bible.cast || []).filter(c => c.importance !== 'minor');
+    const ctxt = `${worldBrief(w)}\nStory: ${s.title}. ${s.bible.concept?.logline || s.logline}\nTone: ${s.tone || ''}\nWorld art rules: ${base ? JSON.stringify(base) : '(none yet)'}\n` +
+      `Characters: ${main.map(c => `${c.name} (${c.role}): ${String(c.image_tags || '').slice(0, 120)}`).join(' | ')}`;
+    const shape = `{"style":"5-10 tags","palette":"3-6 color tags","lighting":"3-6 tags","finish":"3-6 tags","characters":"shared design rules for people (tags)","places":"environment rules (tags)","avoid":"6-12 negative tags","signatures":{"Name":"3-6 tags: this character's signature colors, outfit piece, accessory, silhouette"}}`;
+    let obj; try { ({ obj } = await loop(s, 'Art direction',
+      () => askJSON(`You are the art director of an anime production. You write concrete Danbooru-style tags for an SDXL anime model. ${NOQ}`, `${ctxt}\n\nWrite the story's art bible: keep the world's rules, sharpen them for this story's mood, and give every listed character a distinct signature look so they are recognisable at a glance. Return ${shape}`, 900, 0.7, j => j.style && j.palette),
+      (o) => askJSON(CRITIC, `${ctxt}\n\nART BIBLE:\n${JSON.stringify(o)}\n\nCheck: consistent with the world rules, a clear cohesive look, every character visually distinct, the avoid list protects the look, tags an anime image model understands. ${RUBRIC(['cohesion', 'distinct', 'usable'])}`, 500, 0.3, j => j.scores),
+      (o, iss) => askJSON(`You are the art director of an anime production. ${NOQ}`, `${ctxt}\n\nART BIBLE:\n${JSON.stringify(o)}\n\nNOTES:\n${issueText(iss)}\n\nFix the notes. Return ${shape}`, 900, 0.65, j => j.style && j.palette))); } catch (e) { if (e.pause) throw e; obj = { ...(base || {}), signatures: {} }; note(s, 'Art direction: using the world rules'); }
+    s.bible.art = { ...obj, signatures: obj.signatures && typeof obj.signatures === 'object' ? obj.signatures : {} };
+    for (const k of Object.keys(s.bible.art)) if (typeof s.bible.art[k] === 'string') s.bible.art[k] = s.bible.art[k].replace(/_/g, ' ').slice(0, 300);
+  }
+
   // ---------------- assets ----------------
   const STYLE_FALLBACK = { pos: 'masterpiece, best quality, anime screencap, anime coloring', neg: 'lowres, bad anatomy, bad hands, text, watermark, worst quality' };
   const EXPR = { neutral: 'calm, slight smile', happy: 'happy, smile, open mouth, sparkling eyes', flirty: 'seductive smile, half-closed eyes, blush, looking at viewer', shy: 'shy, blush, looking away, embarrassed',
     annoyed: 'annoyed, frown, pout, crossed arms', angry: 'angry, glaring, furrowed brow, clenched teeth', sad: 'sad, teary eyes, frown, looking down', surprised: 'surprised, wide eyes, open mouth' };
   function sdxl(s, pos, w, h, face) {
     const st = (ctx.STYLES || []).find(x => x.id === s.art?.style) || (ctx.STYLES || [])[0] || {};
-    const P = `${s.art?.pos || st.pos || STYLE_FALLBACK.pos}, ${pos}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}, child, loli, shota, aged down`;
+    const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : 'person';
+    const rules = [A.style, A.palette, A.lighting, A.finish, kind === 'place' ? A.places : A.characters].filter(Boolean).join(', ');
+    const P = `${s.art?.pos || st.pos || STYLE_FALLBACK.pos}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}${A.avoid ? ', ' + A.avoid : ''}, child, loli, shota, aged down`;
     const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
     const wf = { '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } }, '5': { class_type: 'EmptyLatentImage', inputs: { width: w, height: h, batch_size: 1 } },
       '6': { class_type: 'CLIPTextEncode', inputs: { text: P, clip } }, '7': { class_type: 'CLIPTextEncode', inputs: { text: N, clip } },
@@ -324,7 +341,7 @@ module.exports = function storyRoom(ctx) {
         if (a.k === 'cover') { s.assets.cover = await paint(s, 'image', sdxl(s, `key visual, dramatic, cinematic lighting, ${s.bible.cast.filter(c => c.importance === 'main').slice(0, 2).map(c => c.image_tags).join(', ')}, ${tone}`, 832, 1216)); }
         else if (a.k === 'portrait') {
           const c = castBy(a.who); if (!c) { a.done = true; continue; }
-          const url = await paint(s, 'image', sdxl(s, `solo, ${c.image_tags}, upper body, portrait, looking at viewer, detailed background`, 832, 1216));
+          const url = await paint(s, 'image', sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}upper body, portrait, looking at viewer, detailed background`, 832, 1216));
           c.portrait = url; s.assets.faces[c.name] = await asFaceRef(url, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`);
           // a real character card, so every chat feature (speech rows, voice, expressions) works in play
           const data = { name: c.name, description: `${c.appearance || ''}\n\n${c.role || ''}`.trim(), personality: `${c.personality || ''}\nSpeech: ${c.speech || ''}\nWants: ${c.want || ''}\nFears: ${c.fear || ''}`.trim(),
@@ -339,10 +356,10 @@ module.exports = function storyRoom(ctx) {
         else if (a.k === 'foe') { const f = (s.bible.foes || []).find(x => x.name === a.who);
           s.assets.foes[a.who] = await paint(s, 'image', sdxl(s, `solo, ${f?.image_tags || f?.look || a.who}, full body, battle stance, dynamic pose, dark background${f?.type === 'boss' ? ', imposing, glowing aura' : ''}`, 832, 1216)); }
         else if (a.k === 'cg') { const e = s.bible.episodes[a.ep - 1], ks = e.key_scenes[a.i]; const lead = (ks.who || []).map(castBy).find(Boolean);
-          const url = await paint(s, lead && s.assets.faces[lead.name] ? 'imageface' : 'image', sdxl(s, `${ks.art || ks.scene}, ${lead ? lead.image_tags : ''}, cinematic, dramatic lighting`, 1216, 832, lead && s.assets.faces[lead.name]));
+          const url = await paint(s, lead && s.assets.faces[lead.name] ? 'imageface' : 'image', sdxl(s, `${ks.art || ks.scene}, ${lead ? lead.image_tags + ', ' + sig(s, lead.name) : ''}cinematic, dramatic lighting`, 1216, 832, lead && s.assets.faces[lead.name]));
           s.assets.gallery.push({ ep: a.ep, scene: ks.scene, url }); }
         else if (a.k === 'expr') { const c = castBy(a.who); if (!c?.file) { a.done = true; continue; }
-          const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', sdxl(s, `solo, (${EXPR[a.mood]}:1.35), ${c.image_tags}, upper body, portrait, facing viewer, simple background`, 832, 1216, s.assets.faces[c.name]));
+          const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', sdxl(s, `solo, (${EXPR[a.mood]}:1.35), ${c.image_tags}, ${sig(s, c.name)}upper body, portrait, facing viewer, simple background`, 832, 1216, s.assets.faces[c.name]));
           const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, a.mood + '.png'), await ctx.fetchLocal(url));
           if (!fs.existsSync(path.join(dir, 'neutral.png')) && c.portrait) fs.writeFileSync(path.join(dir, 'neutral.png'), await ctx.fetchLocal(c.portrait)); }
         a.done = true;
@@ -366,8 +383,8 @@ module.exports = function storyRoom(ctx) {
         if (STAGES.indexOf(st) < STAGES.indexOf(s.job.stage)) continue;
         if (st === 'done') break;
         s.job.stage = st; s.progress = { stage: st, stageName: STAGE_NAME[st], label: STAGE_NAME[st] + '…' }; if (st === 'assets') s.status = 'painting'; save(s);
-        const fn = { concept: stConcept, outline: stOutline, cast: stCast, foes: stFoes, episodes: stEpisodes, tableread: stTableRead, assets: stAssets }[st];
-        if (st === 'assets' && s.art?.skip) continue;
+        const fn = { artdir: stArtDir, concept: stConcept, outline: stOutline, cast: stCast, foes: stFoes, episodes: stEpisodes, tableread: stTableRead, assets: stAssets }[st];
+        if ((st === 'assets' || st === 'artdir') && s.art?.skip) continue;
         await fn(s, w); save(s);
         if (st === 'tableread') { s.playable = true; save(s); }
       }
@@ -407,11 +424,11 @@ module.exports = function storyRoom(ctx) {
     if (act === 'play' && r.method === 'GET') {   // what the game needs to run it (the client keeps it hidden from the player)
       json(res, 200, { id: s.id, title: s.title, worldId: s.worldId, protagonist: s.protagonist, concept: s.bible?.concept || null, outline: s.bible?.outline || [], episodes: s.bible?.episodes || [],
         cast: (s.bible?.cast || []).map(c => ({ name: c.name, role: c.role, file: c.file, importance: c.importance, kit: c.kit, portrait: c.portrait, episodes: c.episodes, secret: c.secret, want: c.want })),
-        foes: s.bible?.foes || [], elements: s.bible?.elements || [], assets: s.assets || {} }); return true;
+        foes: s.bible?.foes || [], elements: s.bible?.elements || [], art: s.bible?.art || null, economy: s.economy !== false, assets: s.assets || {} }); return true;
     }
     if (!act && r.method === 'PUT') {   // edit baseline (only while it is a draft)
       const b = await body(); if (s.status !== 'draft' && !b.force) { json(res, 409, { error: 'already written' }); return true; }
-      for (const k of ['title', 'logline', 'premise', 'question', 'tone', 'acts', 'cast', 'episodes', 'protagonist', 'art', 'worldId', 'idea']) if (k in b) s[k] = b[k];
+      for (const k of ['title', 'logline', 'premise', 'question', 'tone', 'acts', 'cast', 'episodes', 'protagonist', 'art', 'worldId', 'idea', 'economy']) if (k in b) s[k] = b[k];
       save(s); json(res, 200, summary(s)); return true;
     }
     if (act === 'start' && r.method === 'POST') { if (s.status === 'ready') { json(res, 200, summary(s)); return true; } s.status = cur ? 'queued' : 'writing'; save(s); run(s.id); json(res, 200, summary(s)); return true; }
@@ -419,7 +436,7 @@ module.exports = function storyRoom(ctx) {
     if (act === 'rewrite' && r.method === 'POST') {   // start over from a stage (e.g. redo the art)
       const b = await body(); const st = STAGES.includes(b.stage) ? b.stage : 'concept';
       if (cur?.id === s.id) { json(res, 409, { error: 'busy' }); return true; }
-      const KEYS = { concept: ['concept'], outline: ['outline'], cast: ['elements', 'cast'], foes: ['foes'], episodes: ['episodes'], tableread: ['review'] };
+      const KEYS = { artdir: ['art'], concept: ['concept'], outline: ['outline'], cast: ['elements', 'cast'], foes: ['foes'], episodes: ['episodes'], tableread: ['review'] };
       s.bible ||= {}; for (const k of STAGES.slice(STAGES.indexOf(st))) for (const x of (KEYS[k] || [])) delete s.bible[x];
       if (STAGES.indexOf(st) <= STAGES.indexOf('assets')) s.assets = null; s.playable = false; s.status = 'writing';
       s.job = { stage: st }; save(s); run(s.id); json(res, 200, { ok: true }); return true;

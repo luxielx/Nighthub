@@ -115,7 +115,7 @@ function cardMenu(c) {
   };
 }
 function renderCharList() {
-  const hidden = (c) => !!c.data?.extensions?.nightdeck?.world && !(cur && cur.file === c.file);   // world NPCs live in their world's roster
+  const hidden = (c) => !!c.data?.extensions?.nightdeck?.world && !(cur && cur.file === c.file) && !(typeof JADE !== 'undefined' && JADE.unlocked.has(c.file));   // world NPCs live in their world's roster
   const list = sortedChars().filter(({ c }) => !hidden(c));
   const ss = $('#sideSort'); if (ss) { ss.innerHTML = sortSelect('sideSortSel'); $('#sideSortSel').onchange = (e) => { S.charSort = e.target.value; saveSettings(); renderCharList(); }; }
   $('#charList').innerHTML = list.map(({ c, i }) => `<div class="char ${cur && cur.file === c.file ? 'act' : ''}" data-i="${i}">
@@ -309,6 +309,7 @@ function systemPrompt() {
     `\n[${n}'s description]\n${d.description || ''}`,
     d.personality ? `\n[Personality]\n${d.personality}` : '',
     d.scenario ? `\n[Scenario]\n${d.scenario}` : '',
+    typeof storyMemoryBlock === 'function' ? storyMemoryBlock(me) : '',
     d.mes_example ? `\n[Example dialogue]\n${d.mes_example.replace(/<START>/gi, '').trim()}` : '',
     loreFor(),
     isGroup() ? groupBlock(me) : '',
@@ -511,8 +512,17 @@ function setStyleP(id, key, v) { if (id === 'anime') S[key === 'pos' ? 'imgPos' 
 function preferredStyle(ctx) { const id = (ctx === 'chat' && cur && S.charStyle?.[cur.file]) || S.style || 'anime'; return styleById(id).id; }
 async function checkpoints() { return STY.filter(x => x.installed).map(x => x.file); }
 function sdxlWorkflow(tags, w, h, styleId = S.style) { return sdxlWF(`${stylePos(styleId)}, ${tags}`, styleNeg(styleId), w, h, styleId); }
+function currentArt() {   // the art bible of whatever world/story you are in right now
+  try {
+    if (typeof isAdventure === 'function' && isAdventure()) { const sp = typeof storyP === 'function' ? storyP() : null; return sp?.art || (typeof curWorld === 'function' ? curWorld()?.art : null) || null; }
+    const ed = $('#worldEd'); if (ed && !ed.hidden && typeof WE !== 'undefined' && WE.w?.art) return WE.w.art;
+    const wid = (who?.() || cur)?.data?.extensions?.nightdeck?.world; if (wid && typeof WCACHE !== 'undefined') return WCACHE[wid]?.art || null;
+  } catch (e) {} return null;
+}
 function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
   const st = styleById(styleId);
+  const art = extra.art === false ? null : (extra.art || currentArt());
+  if (art) { const kind = /no humans|scenery/.test(pos) ? 'place' : 'person'; const add = artPos(art, kind); if (add) pos += ', ' + add; if (art.avoid) neg += ', ' + art.avoid; }
   if (!/\badult\b/i.test(pos)) pos += ', adult';
   const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
   const wf = {
