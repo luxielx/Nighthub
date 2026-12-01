@@ -969,7 +969,7 @@ const server = http.createServer(async (r, res) => {
       let gpu = null;
       if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
       const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
-      return json(res, 200, {
+      return json(res, 200, { afterQueue: afterQueueOn(),
         services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
         jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
       });
@@ -1132,6 +1132,11 @@ const server = http.createServer(async (r, res) => {
         else if (!b.on && awakeProc) { try { killTree(awakeProc.pid); } catch (e) {} awakeProc = null; log('AFK mode: PC may sleep again'); }
         return json(res, 200, { ok: true, awake: !!awakeProc });
       }
+      if (b.action === 'afterQueue') {   // shut the PC down once the writers' room has nothing left to do
+        const f = path.join(ROOT, 'data', '.shutdown_after_queue');
+        if (b.on) { fs.writeFileSync(f, String(Date.now())); log('PC will shut down when the writers\' room queue is done'); } else { try { fs.unlinkSync(f); } catch (e) {} log('Shutdown-after-queue cancelled'); }
+        afterQueueSync(); return json(res, 200, { ok: true, on: !!b.on });
+      }
       if (b.action === 'cancel') { execFile('shutdown.exe', ['/a'], { windowsHide: true }, () => {}); pcShutdownAt = 0; log('PC shutdown cancelled'); return json(res, 200, { ok: true }); }
       if (b.action === 'sleep') {
         log(`PC sleep requested from ${isLocal(r) ? 'this PC' : 'phone'}`); json(res, 200, { ok: true });
@@ -1199,6 +1204,33 @@ const server = http.createServer(async (r, res) => {
 
 // ---------------- lifecycle ----------------
 let shuttingDown = false;
+// ⏻ shut down after the writers' room queue: checks every minute, keeps the PC awake meanwhile
+let afterQueueTimer = null;
+function afterQueueOn() { return fs.existsSync(path.join(ROOT, 'data', '.shutdown_after_queue')); }
+function storyQueueBusy() {
+  const dir = path.join(ROOT, 'data', 'stories'); let busy = 0;
+  try { for (const f of fs.readdirSync(dir)) if (/^s\w+\.json$/.test(f)) { try { const st = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).status; if (['writing', 'painting', 'queued'].includes(st)) busy++; } catch (e) {} } } catch (e) {}
+  return busy;
+}
+function afterQueueSync() {
+  clearInterval(afterQueueTimer); afterQueueTimer = null;
+  if (!afterQueueOn()) return;
+  if (!awakeProc) awakeProc = spawn('powershell.exe', ['-NoProfile', '-Command', "$s = Add-Type -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);' -Name P -Namespace W -PassThru; while ($true) { $s::SetThreadExecutionState(0x80000001) | Out-Null; Start-Sleep 50 }"], { windowsHide: true, stdio: 'ignore' });
+  let idle = 0;
+  afterQueueTimer = setInterval(() => {
+    if (!afterQueueOn()) { clearInterval(afterQueueTimer); return; }
+    const busy = storyQueueBusy() + [...jobs.values()].filter(j => !j.finishedAt).length;
+    idle = busy ? 0 : idle + 1;
+    if (idle >= 3) {   // quiet for 3 checks in a row (3 minutes): really done
+      clearInterval(afterQueueTimer); try { fs.unlinkSync(path.join(ROOT, 'data', '.shutdown_after_queue')); } catch (e) {}
+      log('Writers\' room queue is done: shutting the PC down in 2 minutes');
+      execFile('shutdown.exe', ['/s', '/t', '120', '/c', 'NIGHTDECK: all stories are done, shutting down in 2 minutes'], { windowsHide: true }, (e) => { if (e) log('PC shutdown failed: ' + e.message); });
+      pcShutdownAt = Date.now() + 120e3;
+    }
+  }, 60e3);
+}
+setTimeout(afterQueueSync, 30e3);   // survives a restart
+
 function shutdown(sig) {
   if (shuttingDown) return; shuttingDown = true;
   log('Shutting down NIGHTDECK' + (typeof sig === 'string' ? ` (${sig})` : ''));

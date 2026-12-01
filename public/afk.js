@@ -6,9 +6,17 @@ let AFK = (() => { try { return JSON.parse(localStorage.getItem(AFK_KEY)) || nul
 const afkSave = () => { try { localStorage.setItem(AFK_KEY, JSON.stringify(AFK)); } catch (e) {} renderAfkBar(); };
 const afkPower = (b) => fetch('/api/power', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()).catch(() => ({}));
 
+async function toggleAfterQueue(on) {
+  await fetch('/api/power', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'afterQueue', on }) });
+  toast(on ? '⏻ The PC will shut down when the queue is done' : 'Shutdown after queue cancelled'); closeSheet();
+}
+document.addEventListener('click', (e) => { const b = e.target.closest?.('#afkAfterQ'); if (b) toggleAfterQueue(!/✅/.test(b.textContent)); });
 async function openAfkSheet() {
   await listWorlds();
-  sheet(`<h3>🌙 AFK mode</h3><p class="hint">NIGHTDECK builds worlds and stories one after another while you are away (writers, critic and art), then shuts the PC down. Keep this page open on the PC; Windows is kept awake while it runs.</p>
+  const aq = (await fetch('/api/status').then(r => r.json()).catch(() => ({}))).afterQueue;
+  sheet(`<h3>🌙 AFK mode</h3>
+    <div class="pwrlist"><button class="pwr" id="afkAfterQ"><b>${aq ? '✅ PC shuts down when the current queue is done' : '⏻ Just shut down when the current queue is done'}</b><small>${aq ? 'Tap to cancel.' : 'No new stories: finish what is writing and queued, then turn the PC off (2-minute warning). Works with this page closed.'}</small></button></div>
+    <h4 class="hubsub">Or keep making new ones</h4><p class="hint">NIGHTDECK builds worlds and stories one after another while you are away (writers, critic and art), then shuts the PC down. Keep this page open on the PC; Windows is kept awake while it runs.</p>
     <div class="row wrap"><label class="glabel" style="flex:1;min-width:160px">Stop after<select id="afkMode"><option value="count">a number of stories</option><option value="time">a time limit</option></select></label>
       <label class="glabel" style="flex:1;min-width:120px" id="afkCountL">Stories<input id="afkCount" type="number" min="1" max="20" value="2"></label>
       <label class="glabel" style="flex:1;min-width:120px" id="afkHoursL" hidden>Hours<input id="afkHours" type="number" min="1" max="24" step="0.5" value="8"></label></div>
