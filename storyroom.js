@@ -215,7 +215,7 @@ module.exports = function storyRoom(ctx) {
       s.bible.cast = j.cast.filter(c => { if (!c?.name || MINOR_RE.test(`${c.role}`) || c.name.toLowerCase() === me || /protagonist|the player/i.test(c.role || '') || dup(c.name)) return false; seen.push(c.name.toLowerCase()); return true; }).slice(0, 10);
       save(s);
     }
-    const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-22 concrete danbooru tags, comma separated: ONE hair color + style, eye color, body, outfit pieces, accessories. No abstract ideas, no pose, no prefixes","personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
+    const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-22 concrete danbooru tags, comma separated: ONE hair color + style, eye color, body, outfit pieces, accessories. No abstract ideas, no pose, no prefixes","look":{"height":"tall|average|petite","build":"slim|athletic|curvy|voluptuous","bust":"small|medium|large|huge","hair":"color, length, style","eyes":"","skin":"","face":"face shape, marks","outfit":"concrete pieces","accessories":""},"personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
       `"want":"","fear":"","secret":"","arc":"how they change across the 3 acts","relation":"to the protagonist at the start","first_line":"what they say when first met","voice":"voice for TTS in 6-10 words","faction":"",${KIT}}`;
     const els = s.bible.elements.map(e => e.name).join(', ');
     for (const [ci, c] of s.bible.cast.entries()) {
@@ -230,7 +230,8 @@ module.exports = function storyRoom(ctx) {
         (o) => [...(MINOR_RE.test(`${o.role} ${o.appearance} ${o.image_tags}`) || (+o.age && +o.age < 18) ? [{ where: 'age', problem: 'must be an adult', fix: 'make them 18+' }] : []),
           ...(BAD_NAMES.test(o.name || '') ? [{ where: 'name', problem: 'overused AI name', fix: 'rename' }] : [])]);
       Object.assign(c, obj, { name: c.name, importance: c.importance, episodes: c.episodes, age: Math.max(18, +obj.age || 25), approved: true, score });
-      c.image_tags = cleanTags(c.image_tags, c.gender);
+      if (c.look && typeof c.look === 'object') c.look.age = Math.max(20, +c.age || 25);
+      c.image_tags = cleanTags([lookTags(c.look), c.image_tags].filter(Boolean).join(', '), c.gender);
       save(s);
     }
   }
@@ -290,7 +291,14 @@ module.exports = function storyRoom(ctx) {
   // ---------------- clean image tags (AI writers produce junk prefixes, arrays, contradictions, abstract ideas) ----------------
   const ABSTRACT = /\b(power|purity|aura of|energy|destiny|fate|soul|spirit_?ual|ambition|ambitious|experienced|mature|mysterious|corporate|admin|look|style|vibe|feel|presence|wisdom|sacred|ritual|ancient|symbol|contract|equipment|papers?|building|signs?|circle)\b/i;
   const HAIR = /\b(black|white|silver|blonde|blond|red|pink|blue|green|purple|brown|grey|gray|orange)[ _]hair\b/i;
-  function cleanTags(t, gender) {
+  // her look profile -> prompt (same rules as public/look.js): always an adult woman, height/build/bust spelled out
+function lookTags(L) {
+  if (!L || typeof L !== 'object') return '';
+  const age = +L.age || 0, h = String(L.height || '').toLowerCase(), bust = String(L.bust || '').toLowerCase().replace(/\s*(breasts?|bust)\s*$/, '');
+  return ['adult woman', 'mature female', age >= 30 ? 'mature woman' : '', /tall/.test(h) ? 'tall female' : /petite|short/.test(h) ? 'petite adult woman' : '',
+    L.build, bust ? `${bust} breasts` : '', L.hair, L.eyes, L.skin, L.face, L.outfit, L.accessories, L.extra].map(x => String(x || '').trim()).filter(Boolean).join(', ').replace(/_/g, ' ');
+}
+function cleanTags(t, gender) {
     let a = (Array.isArray(t) ? t : String(t || '').replace(/[\[\]{}"]/g, '').split(/[,\n]+|\s{2,}/)).map(x => String(x).trim()).filter(Boolean);
     if (a.length === 1 && a[0].includes(' ')) a = a[0].split(/\s+/);            // space separated tag soup
     a = a.map(x => x.replace(/^[A-Z]{1,2}_/, '').replace(/_/g, ' ').replace(/[()]/g, '').replace(/:\d(\.\d+)?/g, '').trim().toLowerCase()).filter(x => x && x.length < 40 && !ABSTRACT.test(x));
@@ -323,7 +331,8 @@ module.exports = function storyRoom(ctx) {
     const st = (ctx.STYLES || []).find(x => x.id === s.art?.style) || (ctx.STYLES || [])[0] || {};
     const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : 'person';
     const rules = [A.style, A.palette, A.lighting, A.finish, kind === 'place' ? A.places : A.characters].filter(Boolean).join(', ');
-    const P = `${s.art?.pos || st.pos || STYLE_FALLBACK.pos}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}${A.avoid ? ', ' + A.avoid : ''}, child, loli, shota, aged down`;
+    const Q = s.art?.pos || st.pos || STYLE_FALLBACK.pos;   // Animagine: quality tags last; Illustrious/Noob: first
+    const P = (st.id === 'anime' || s.art?.style === 'anime') ? `${pos}${rules ? ', ' + rules : ''}, ${Q}, adult` : `${Q}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}${A.avoid ? ', ' + A.avoid : ''}, child, loli, shota, aged down, childish body, childish proportions${kind === 'person' ? ', bad hands, deformed hands, extra fingers, fused fingers' : ''}`;
     const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
     const wf = { '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } }, '5': { class_type: 'EmptyLatentImage', inputs: { width: w, height: h, batch_size: 1 } },
       '6': { class_type: 'CLIPTextEncode', inputs: { text: P, clip } }, '7': { class_type: 'CLIPTextEncode', inputs: { text: N, clip } },
@@ -385,6 +394,17 @@ module.exports = function storyRoom(ctx) {
     return q;
   }
   async function stAssets(s, w) {
+    // older stories: give every drawn woman a look profile (age, height, build, bust...) so redone pictures follow the current rules
+    for (const c of (s.bible.cast || []).filter(c => !c.light && !(c.look && typeof c.look === 'object'))) {
+      try {
+        setLabel(cur, `Appearance profile: ${c.name}`);
+        c.look = await askJSON(WRITER, `Character: ${c.name}, ${c.role || ''}, age ${c.age || 25}.\nAppearance: ${c.appearance || ''}\nTags: ${c.image_tags || ''}\n\nWrite her permanent visual profile. She is an adult woman. Return {"height":"tall|average|petite","build":"slim|athletic|curvy|voluptuous","bust":"small|medium|large|huge","hair":"color, length, style","eyes":"","skin":"","face":"face shape, marks","outfit":"concrete pieces","accessories":""}`,
+          400, 0.4, j => j && (j.hair || j.build));
+      } catch (e) { if (e.pause) throw e; c.look = {}; }
+      c.look.age = Math.max(20, +c.age || 25);
+      c.image_tags = [lookTags(c.look), c.image_tags].filter(Boolean).join(', ');
+      save(s);
+    }
     for (const c of s.bible.cast || []) c.image_tags = cleanTags(c.image_tags, c.gender);
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
@@ -411,7 +431,7 @@ module.exports = function storyRoom(ctx) {
           // a real character card, so every chat feature (speech rows, voice, expressions) works in play
           const data = { name: c.name, description: `${c.appearance || ''}\n\n${c.role || ''}`.trim(), personality: `${c.personality || ''}\nSpeech: ${c.speech || ''}\nWants: ${c.want || ''}\nFears: ${c.fear || ''}`.trim(),
             scenario: `${s.title}: ${s.logline}`, first_mes: c.first_line || `*${c.name} looks you over.*`, mes_example: '', tags: ['story', s.title],
-            creator_notes: `Cast of the story "${s.title}"`, extensions: { nightdeck: { world: s.worldId, story: s.id, role: c.role || '', age: c.age, image_tags: c.image_tags || '', voice_desc: c.voice || '', kit: c.kit || null } } };
+            creator_notes: `Cast of the story "${s.title}"`, extensions: { nightdeck: { world: s.worldId, story: s.id, role: c.role || '', age: c.age, look: c.look || undefined, image_tags: c.image_tags || '', voice_desc: c.voice || '', kit: c.kit || null } } };
           c.file = await saveCard({ data, avatar: url, file: c.file || null, overwrite: !!c.file });
         }
         else if (a.k === 'body') {   // 2) full body drawn from her face close-up (face-locked strongly, same tags and outfit)

@@ -315,6 +315,7 @@ function systemPrompt() {
     `Write only ${n}'s next reply: vivid and immersive, *actions in asterisks*, "dialogue in quotes", 1-4 paragraphs. Stay in character, show emotion and initiative, and never write ${S.user}'s words or actions.`,
     d.system_prompt ? `\n${d.system_prompt}` : '',
     `\n[${n}'s description]\n${d.description || ''}`,
+    typeof lookOf === 'function' && lookOf(me) ? `\n[${n}'s look, keep it consistent]\n${lookTags(lookOf(me)).replace(/^adult woman, mature female, /, '')}` : '',
     d.personality ? `\n[Personality]\n${d.personality}` : '',
     d.scenario ? `\n[Scenario]\n${d.scenario}` : '',
     typeof storyMemoryBlock === 'function' ? storyMemoryBlock(me) : '',
@@ -532,7 +533,12 @@ function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
   const st = styleById(styleId);
   const art = extra.art === false ? null : (extra.art || currentArt());
   if (art) { const kind = /no humans|scenery/.test(pos) ? 'place' : 'person'; const add = artPos(art, kind); if (add) pos += ', ' + add; if (art.avoid) neg += ', ' + art.avoid; }
+  if (st.id === 'anime') {   // Animagine XL 4.0: '1girl, ..., everything else', quality tags at the END (official guide)
+    const q = stylePos('anime'); if (q && pos.startsWith(q)) pos = pos.slice(q.length).replace(/^\s*,\s*/, '') + ', ' + q;
+    const lead = pos.match(/\b(1girl|1boy|2girls|multiple girls)\b/); if (lead && lead.index > 0) pos = lead[1] + ', ' + pos.replace(new RegExp('\\b' + lead[1] + '\\b,?\\s*'), '');
+  }
   if (!/\badult\b/i.test(pos)) pos += ', adult';
+  if (!/no humans|scenery/.test(pos) && typeof LOOK_NEG !== 'undefined' && !neg.includes('loli')) neg += ', ' + LOOK_NEG;   // never childlike, fewer broken hands
   const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
   const wf = {
     '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } },
@@ -653,7 +659,7 @@ function sceneText() {
 async function aiOptions(kind, ctx, base) {
   const pc = cur ? who() : null;
   const appearance = pc ? fill(pc.data.description).slice(0, 900) : '';
-  const extra = pc?.data?.extensions?.nightdeck?.image_tags;
+  const extra = pc ? await charTags(pc) : '';
   const outfitT = pc && typeof currentOutfit === 'function' ? currentOutfit(pc)?.tags : null;
   let ask;
   if (kind === 'video') ask = `Image being animated: ${base}\n${pc ? `Character: ${pc.name}\nRecent scene:\n${sceneText()}` : ''}\n\nSuggest 4 different short video motions (3-5 seconds) for this image that fit the moment. Return JSON: {"options":[{"title":"2-4 words","prompt":"one sentence describing natural motion, expression change and camera movement"}]}`;

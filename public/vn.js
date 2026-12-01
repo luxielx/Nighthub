@@ -33,12 +33,7 @@ async function stickerFigures(url) {
 }
 // --- make a character's sticker set ---
 async function makeStickers(c, onProgress, only) {
-  let tags = c.data?.extensions?.nightdeck?.image_tags || c._stkTags;
-  if (!tags) {   // ask the AI once (with a time limit), clean it, and keep it for the rest of the session
-    tags = await Promise.race([aiOptionsTagsFor(c).catch(() => ''), new Promise(r => setTimeout(() => r(''), 60000))]);
-    tags = String(tags || '').replace(/\{\{\w+\}\}\s*,?/g, '').replace(/\b(tall|beauty|graceful|sharp features)\b\s*,?/gi, '').replace(/\s*,\s*,+/g, ',').replace(/^\s*,|,\s*$/g, '').trim() || 'long hair';
-    c._stkTags = tags;
-  }
+  const tags = c._stkTags || (c._stkTags = await charTags(c));   // her look profile
   const styleId = styleById(S.charStyle?.[c.file] || S.style).id, face = await faceRefFor(c).catch(() => null);
   const keys = only || Object.keys(STICKERS); let done = 0;
   for (const k of keys) {

@@ -100,7 +100,7 @@ function exprAvatar(c, mood) {
   return set[MOOD_TO_EXPR[mood] || 'neutral'] || null;
 }
 async function makeExpressions(c, onProgress) {
-  const tags = c.data?.extensions?.nightdeck?.image_tags || (await aiOptionsTagsFor(c));
+  const tags = await charTags(c);   // her look profile (age, body, hair, outfit)
   const keys = Object.keys(EXPRESSIONS); let done = 0;
   const faceRef = await faceRefFor(c).catch(() => null);
   const styleId = styleById(S.charStyle?.[c.file] || S.style).id;

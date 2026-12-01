@@ -153,6 +153,7 @@ async function aiPerson(w, sketch) {
     `World: ${w.name}. ${w.tagline || ''} Tone: ${w.tone || ''}\nLore: ${(w.lore || '').slice(0, 500)}\n${w.conflict ? 'Conflict: ' + w.conflict + '\n' : ''}${w.naming ? 'Naming style: ' + w.naming + '\n' : ''}Character sketch: ${sketch.name}, ${sketch.role || ''}. Look: ${sketch.look || '?'}. Personality: ${sketch.personality || '?'}${sketch.faction ? '. Faction: ' + sketch.faction : ''}${sketch.want ? '. Wants: ' + sketch.want : ''}${sketch.secret ? '. Secret: ' + sketch.secret : ''}\n\n` +
     `Return {"name":"","gender":"female|male|other","age":"number 18+","appearance":"2-3 sentences","personality":"2-3 sentences incl. flaws and what wins her/him over",` +
     `"speech":"how they talk, one sentence","background":"3-4 sentences tied to the world, with a secret or a want","image_tags":"15-25 Danbooru tags for their look: 1girl/1boy, hair, eyes, body, outfit",` +
+    `"look":{"height":"tall|average|petite","build":"slim|athletic|curvy|voluptuous","bust":"small|medium|large|huge","hair":"color, length, style","eyes":"","skin":"","face":"","outfit":"concrete pieces","accessories":""},` +
     `"first_mes":"their opening line when meeting the player: *action* and \\"dialogue\\", 2-3 sentences"}`, 700, 0.85);
 }
 async function makeFullCharacter(w, npc, withPortrait, onStep) {
@@ -161,12 +162,12 @@ async function makeFullCharacter(w, npc, withPortrait, onStep) {
   const age = Math.max(18, parseInt(p.age, 10) || 25);
   const data = { name: p.name || npc.name, description: `${p.appearance || ''}\n\n${p.background || ''}`.trim(), personality: `${p.personality || ''}\nSpeech: ${p.speech || ''}`.trim(),
     scenario: `${w.name}: ${w.tagline || ''}`, first_mes: p.first_mes || `*${npc.name} looks you over.*`, mes_example: '', tags: ['npc', w.name], creator_notes: `Created in the world "${w.name}"`,
-    extensions: { nightdeck: { world: w.id, role: npc.role || '', age, image_tags: String(p.image_tags || npc.look || '').replace(/_/g, ' ') } } };
+    extensions: { nightdeck: { world: w.id, role: npc.role || '', age, image_tags: String(p.image_tags || npc.look || '').replace(/_/g, ' '), look: p.look && typeof p.look === 'object' && !/^m/i.test(p.gender || '') ? { age, ...p.look } : undefined } } };
   let avatar = null;
   if (withPortrait) {
     onStep?.('Painting portrait…');
-    const styleId = styleById(S.style).id, tags = data.extensions.nightdeck.image_tags;
-    const res = await runImages({ pos: `${stylePos(styleId)}, solo, ${tags}, upper body, portrait, looking at viewer, detailed background`, neg: styleNeg(styleId), w: 832, h: 1216, count: 1, style: styleId }, () => {});
+    const styleId = styleById(S.style).id, tags = [lookTags(data.extensions.nightdeck.look), data.extensions.nightdeck.image_tags].filter(Boolean).join(', ');
+    const res = await runImages({ pos: `${stylePos(styleId)}, solo, ${tags}, (close-up, portrait, head and shoulders, face focus:1.2), looking at viewer, detailed eyes, simple background`, neg: styleNeg(styleId), w: 832, h: 1216, count: 1, style: styleId }, () => {});
     avatar = res[0]?.url || null;
   }
   onStep?.('Saving…');

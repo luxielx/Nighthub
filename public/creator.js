@@ -213,13 +213,13 @@ function renderPreview() {
 }
 function clearForm() {
   F.forEach(k => setVal(k, '')); setVal('idea', ''); setVal('age', '24');
-  Object.assign(CR, { file: null, avatar: null, cover: null, avatars: [], covers: [], lore: [] });
+  Object.assign(CR, { nd: null, file: null, avatar: null, cover: null, avatars: [], covers: [], lore: [] });
   $('#crVoice').value = ''; renderLore(); renderVisuals(); renderPreview(); progress(''); $('#crTitle').textContent = 'New character';
 }
 function loadCard(c) {
   const d = c.data, nd = d.extensions?.nightdeck || {};
   clearForm();
-  CR.file = c.file; $('#crTitle').textContent = 'Editing ' + c.name; const del = $('#crDelete'); if (del) { del.hidden = false; del.onclick = () => cardMenu(c); }
+  CR.nd = nd; CR.file = c.file; $('#crTitle').textContent = 'Editing ' + c.name; const del = $('#crDelete'); if (del) { del.hidden = false; del.onclick = () => cardMenu(c); }
   setVal('name', d.name); setVal('tags', (d.tags || []).join(', ')); setVal('age', nd.age || '');
   ['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'creator_notes'].forEach(k => setVal(k, d[k] || ''));
   setVal('alternate_greetings', (d.alternate_greetings || []).join('\n\n---\n\n'));
@@ -237,7 +237,7 @@ function cardData() {
     alternate_greetings: val('alternate_greetings').split(/\n\s*---\s*\n/).map(x => x.trim()).filter(Boolean),
     tags: val('tags').split(',').map(x => x.trim()).filter(Boolean), creator: 'NIGHTDECK', character_version: '1.0',
     character_book: { name: val('name') + ' lore', entries: CR.lore.map((e, i) => ({ id: i + 1, keys: e.keys, content: e.content, comment: e.name, name: e.name, enabled: e.enabled !== false, constant: !!e.constant, insertion_order: 100, position: 'before_char', extensions: {} })) },
-    extensions: { nightdeck: { age: +val('age') || null, image_tags: val('image_tags'), cover_tags: val('cover_tags'), voice: $('#crVoice').value, voice_desc: val('voice_desc') } },
+    extensions: { nightdeck: { ...(CR.nd || {}), age: +val('age') || null, image_tags: val('image_tags'), cover_tags: val('cover_tags'), voice: $('#crVoice').value, voice_desc: val('voice_desc') } },
   };
 }
 async function save(asNew = false) {
