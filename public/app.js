@@ -422,7 +422,8 @@ function speakerHtml(text) {
 const stripThink = (t) => {
   let s = String(t || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/gi, '').replace(/<think(?:ing)?>[\s\S]*$/i, '');
   const m = s.match(/\[\s*mood\s*:\s*([a-z]+)[^\]\n]*\]/i); if (m) window.LAST_MOOD_TAG = { m: m[1].toLowerCase(), at: Date.now() };   // her own mood, read from her answer
-  return s.replace(/\s*\[\s*mood\s*:[^\]\n]*\]/gi, '').replace(/\s*\[\s*m(?:o(?:o(?:d)?)?)?\s*:?[^\]\n]{0,20}$/i, '');
+  const th = s.match(/\[\s*thought\s*:\s*([^\]\n]{3,300})\]/i); if (th) window.LAST_THOUGHT = { t: th[1].trim(), at: Date.now() };   // what she privately thinks (Read her mind perk)
+  return s.replace(/\s*\[\s*(mood|thought)\s*:[^\]\n]*\]/gi, '').replace(/\s*\[\s*(?:m(?:o(?:o(?:d)?)?)?|t(?:h(?:o(?:u(?:g(?:h(?:t)?)?)?)?)?)?)\s*(?::[^\]\n]*)?$/i, '');
 };
 const looksFinished = (t) => /[.!?…"”*)~♡♥]\s*$/.test(t.trim());
 // cont: an existing char message to keep writing (the ➜ button); otherwise a new reply.

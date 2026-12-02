@@ -91,13 +91,19 @@ def to_wav(audio, sr):
     return b.getvalue()
 
 lock = threading.Lock()
-def synth(text, voice):
+def synth(text, voice, exaggeration=None):
     t = prep(text)
     if not t:
         t = '...'
     with lock, torch.inference_mode():
         s = time.time()
-        wav = model.generate(t, audio_prompt_path=ref(voice))
+        kw = {}
+        if exaggeration is not None:   # how emotional she sounds (from her mood)
+            kw['exaggeration'] = max(0.25, min(1.0, float(exaggeration)))
+        try:
+            wav = model.generate(t, audio_prompt_path=ref(voice), **kw)
+        except TypeError:
+            wav = model.generate(t, audio_prompt_path=ref(voice))
         sec = wav.shape[-1] / model.sr
         log(f'{sec:.1f}s of speech in {time.time() - s:.1f}s ({voice})')
         return to_wav(wav, model.sr)
@@ -122,13 +128,13 @@ class H(BaseHTTPRequestHandler):
                 texts = [str(x).strip() for x in (b.get('inputs') or []) if str(x).strip()][:12]
                 if not texts:
                     return self.send(400, b'{"error":"empty inputs"}')
-                return self.send(200, json.dumps({'wavs': [base64.b64encode(synth(x, b.get('voice'))).decode() for x in texts]}).encode())
+                return self.send(200, json.dumps({'wavs': [base64.b64encode(synth(x, b.get('voice'), b.get('exaggeration'))).decode() for x in texts]}).encode())
             if self.path.startswith('/api/extra/tts'):
                 b = self.body()
                 text = str(b.get('input') or '').strip()
                 if not text:
                     return self.send(400, b'{"error":"empty input"}')
-                return self.send(200, synth(text, b.get('voice')), 'audio/wav')
+                return self.send(200, synth(text, b.get('voice'), b.get('exaggeration')), 'audio/wav')
             self.send(404, b'{}')
         except Exception as e:
             traceback.print_exc()
