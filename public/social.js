@@ -46,7 +46,7 @@ async function genPost(c) {
 const cmId = (cm) => cm.id || ('c' + cm.t + (cm.by || '').slice(0, 6));
 const newCmId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const cardWorld = (c) => { const nd = c?.data?.extensions?.nightdeck || {}; return nd.world || nd.rpg?.world || null; };
-const socMates = (c) => { const w = cardWorld(c); return w ? socGirls().filter(x => x.file !== c.file && cardWorld(x) === w) : []; };   // only girls from the same world know each other
+const socMates = (c) => { const w = cardWorld(c); return socGirls().filter(x => x.file !== c.file && cardWorld(x) === w); };   // only girls from the same world know each other (girls with no world share the everyday one)
 const socWho = (c) => String(c.data?.description || '').replace(/\s+/g, ' ').slice(0, 90);
 // who a comment answers (old saved replies had no link: hers on her own post answered your last comment)
 function cmParent(p, cm) {
@@ -99,9 +99,9 @@ async function socReplies(o = {}) {
     if (p.by === 'me' && p.pending) {
       const girls = socGirls().slice(0, 10);
       const j = await strictJSON('You write reactions from several characters to a post on a social app. One JSON object only. Never use double quotes inside strings.',
-        `${S.user} posted: ${p.text}\nPeople who saw it: ${girls.map(c => `${c.name} (${socWho(c)}; feels about him: ${typeof stageOf === 'function' ? stageOf(herAff(c))[1] : 'friendly'})`).join('; ')}\nGirls from the same world know each other: ${[...new Set(girls.map(cardWorld).filter(Boolean))].map(w => girls.filter(c => cardWorld(c) === w).map(c => c.name).join(' & ')).filter(x => x.includes('&')).join('; ') || 'none'}.\n` +
+        `${S.user} posted: ${p.text}\nPeople who saw it: ${girls.map(c => `${c.name} (${socWho(c)}; feels about him: ${typeof stageOf === 'function' ? stageOf(herAff(c))[1] : 'friendly'})`).join('; ')}\nGirls from the same world know each other: ${[...new Set(girls.map(cardWorld))].map(w => girls.filter(c => cardWorld(c) === w).map(c => c.name).join(' & ')).filter(x => x.includes('&')).join('; ') || 'none'}.\n` +
         `Return {"comments":[{"who":"name","text":"short comment in her voice","re":0}]} with 1-4 comments from the people most likely to comment. "re" is the number of an earlier comment it answers (1 = first), or 0. Only girls who know each other answer each other.`, 450, 0.9, j => Array.isArray(j.comments));
-      const thr = (j.comments || []).filter(x => { if (!(+x.re > 0)) return true; const a = girls.find(c => c.name === x.who), b = girls.find(c => c.name === j.comments[+x.re - 1]?.who); return a && b && cardWorld(a) && cardWorld(a) === cardWorld(b); });
+      const thr = (j.comments || []).filter(x => { if (!(+x.re > 0)) return true; const a = girls.find(c => c.name === x.who), b = girls.find(c => c.name === j.comments[+x.re - 1]?.who); return a && b && cardWorld(a) === cardWorld(b); });
       socThread(p, thr, girls, 4); p.pending = false; did++; continue;
     }
     for (const cm of (p.comments || []).filter(x => x.by === 'me' && !x.ans)) {
