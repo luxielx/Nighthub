@@ -137,5 +137,5 @@ function renderSocial(scr) {
   on('gDm', () => openThread(v.slice(5)));
 }
 // background: one new post every ~90 min, only while the PC is idle and the switch is on
-setInterval(async () => { const d = await socLoad(); if (S.socialAuto === false || !socIdle() || SOC.busy || !socGirls().length) return; if (Date.now() - (d.lastAuto || 0) < 90 * 60e3) { await socReplies(); return; } socRefresh(1); }, 10 * 60e3);
+setInterval(async () => { const d = await socLoad(); if (S.socialAuto === false || !S.autoWork || !socIdle() || SOC.busy || !socGirls().length) return; if (Date.now() - (d.lastAuto || 0) < 90 * 60e3) { await socReplies(); return; } socRefresh(1); }, 10 * 60e3);
 socLoad();

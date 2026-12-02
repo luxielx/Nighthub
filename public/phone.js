@@ -183,7 +183,7 @@ lifeOpen = async function (d) { if (cur && !isGroup() && !isAdventure()) { threa
 // she writes first (only while the PC is not busy with stories, so it never slows the writers' room); phone-less worlds write less often
 async function phonePing() {
   if (PHONE.busy || typeof WORK !== 'undefined' && (['writing', 'painting'].includes(WORK.story?.status) || WORK.jobs?.length)) return;
-  if (S.textFirst === false) return;
+  if (S.textFirst === false || !S.autoWork) return;   // only when you turned on automatic work
   await phoneRefresh();
   const cands = contacts().filter(c => (CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n) && !(PHONE.threads[c.file]?.unread) && Date.now() - (PHONE.threads[c.file]?.last?.t || 0) > 4 * 36e5);
   if (!cands.length) return;

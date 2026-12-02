@@ -326,7 +326,15 @@ function connectComfyWs() {
 // ---------------- GPU autopilot + job queue ----------------
 const jobs = new Map(); const queue = []; let workerBusy = false; let lastKind = null;
 // ⏸ whole-queue pause: background work (writers' room pictures, fill-ins, AFK…) waits; what you ask for yourself still runs
-const QP = { on: false, since: 0, freeChat: false };
+const QP = { on: false, since: 0, freeChat: false, silent: null };   // silent: { gap } = keep going, slowly and at low priority, so a small game has room
+const qpSilent = () => !!QP.silent;
+async function silentGap(why) { const end = Date.now() + (QP.silent?.gap || 60) * 1000; while (QP.silent && Date.now() < end) await sleep(1000); }
+let prioDone = {};
+function lowPriority(on) {   // Windows priority of the AI processes: Idle in silent mode, Normal otherwise
+  for (const n of ['comfy', 'kobold', 'tts']) { const pid = svc[n]?.pid; if (!pid || prioDone[n] === `${pid}:${on}`) continue; prioDone[n] = `${pid}:${on}`;
+    execFile('powershell.exe', ['-NoProfile', '-Command', `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $p.PriorityClass = '${on ? 'Idle' : 'Normal'}'; Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | ForEach-Object { (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).PriorityClass = '${on ? 'Idle' : 'Normal'}' } }`], { windowsHide: true, timeout: 15e3 }, () => {}); }
+}
+setInterval(() => { if (QP.silent) lowPriority(true); }, 15e3);
 const held = (j) => QP.on && (j.storyRoom || j.bg);
 let jobSeq = 0;
 const NODE_PHASE = { UNETLoader: 'Loading video model', CLIPLoader: 'Loading text encoder', CheckpointLoaderSimple: 'Loading image model', CLIPTextEncode: 'Reading prompt',
@@ -421,7 +429,9 @@ async function worker() {
       const i = queue.findIndex(j => !held(j));
       if (i < 0) { await sleep(1500); continue; }   // everything left is paused: wait for Resume or for something you ask for
       const job = queue.splice(i, 1)[0];
+      if (QP.silent && (job.storyRoom || job.bg)) { lowPriority(true); job.phase = '🌙 Silent mode: waiting a moment'; await silentGap(); }   // silent: one picture, then a breather
       await runJob(job);
+      if (QP.silent && (job.storyRoom || job.bg)) await comfyFree();   // and give the VRAM back between pictures
       if (QP.on && QP.freeChat) continue;   // paused to free the GPU: do not bring the chat model back
       // resume paused services unless the next job will need them paused again
       const next = queue[0];
@@ -1065,7 +1075,7 @@ setTimeout(() => {
 let STORY = null;
 let ECON = null;
 setTimeout(() => { try { ECON = require('./economy')({ ROOT, log, safe }); } catch (e) { log('Economy failed to load: ' + e.message); } }, 0);
-setTimeout(() => { try { STORY = require('./storyroom')({ queuePaused: () => QP.on, trashUrls: (urls, tag) => trashComfyUrls(urls, tag), ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
+setTimeout(() => { try { STORY = require('./storyroom')({ queuePaused: () => QP.on, silent: () => QP.silent, silentGap, trashUrls: (urls, tag) => trashComfyUrls(urls, tag), ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
     const u = new URL(r.url, 'http://127.0.0.1');
@@ -1121,10 +1131,15 @@ const server = http.createServer(async (r, res) => {
       if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
       const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
       let cFree = null; try { const st = fs.statfsSync('C:\\'); cFree = st.bavail * st.bsize; } catch (e) {}
-      return json(res, 200, { queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
+      return json(res, 200, { queueSilent: QP.silent, queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
         services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
         jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
       });
+    }
+    if (p === '/api/queue/silent' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r) || '{}'); QP.silent = b.on ? { gap: Math.max(10, Math.min(600, +b.gap || 60)), vram: b.vram !== false, since: Date.now() } : null;
+      lowPriority(!!b.on); log(b.on ? `🌙 Silent mode: background work runs slowly (${QP.silent.gap} s between steps, low priority)` : '🌙 Silent mode off');
+      if (b.on) comfyFree(); return json(res, 200, { ok: true, silent: QP.silent });
     }
     if (p === '/api/queue/pause' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r) || '{}'); QP.on = !!b.on; QP.freeChat = !!(b.on && b.freeChat); QP.since = QP.on ? Date.now() : 0;

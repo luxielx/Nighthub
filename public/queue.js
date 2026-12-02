@@ -52,14 +52,30 @@ function openPauseSheet() {
   $('#qpSoft').onclick = () => { closeSheet(); queuePause(true, false); };
   $('#qpHard').onclick = () => { closeSheet(); queuePause(true, true); };
 }
+// 🌙 silent mode: the queue keeps going, slowly and at low priority, so a small game has room
+async function queueSilent(on, gap = 60, vram = true) {
+  const r = await fetch('/api/queue/silent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on, gap, vram }) }).then(r => r.json()).catch(() => null);
+  if (!r) return toast('⚠️ Could not reach the server');
+  WORK.silent = r.silent; toast(on ? `🌙 Silent mode: one step every ${gap} s, low priority${vram ? ', VRAM given back between steps' : ''}` : '🌙 Silent mode off: full speed'); renderWorkBar(); ctlRefresh?.();
+}
+function openSilentSheet() {
+  sheet(`<h3>🌙 Silent mode</h3><p class="hint">The queue keeps working, but slowly: a breather between every writing step and every picture, the AI programs at the lowest Windows priority, and (if you tick it) the GPU memory handed back between steps. Good for a small game. What you ask for yourself still runs at full speed.</p>
+    <label class="glabel">Pause between steps<select id="slGap"><option value="30">30 s (faster)</option><option value="60" selected>1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes (barely noticeable)</option></select></label>
+    <label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="slVram" checked style="width:auto"> Give the GPU memory back between steps (slower, more room for the game)</label>
+    <div class="row end"><button class="primary" id="slGo">Turn on silent mode</button></div>`);
+  $('#slGo').onclick = () => { closeSheet(); queueSilent(true, +$('#slGap').value, $('#slVram').checked); };
+}
+// automatic work (she texts first, Glimmer posts by themselves) is off unless you turn it on
+if (S.autoWork === undefined) { S.autoWork = false; saveSettings(); }
+function setAutoWork(on) { S.autoWork = on; saveSettings(); toast(on ? 'Automatic work on: she may text you first and post on Glimmer by herself (only while the PC is idle)' : 'Automatic work off: the AI only does what you ask'); ctlRefresh?.(); }
 // status from the server (polled with the work bar)
-async function pollQP() { try { const st = await fetch('/api/status').then(r => r.json()); WORK.qp = st.queuePaused || null; } catch (e) {} renderWorkBar(); }
+async function pollQP() { try { const st = await fetch('/api/status').then(r => r.json()); WORK.qp = st.queuePaused || null; WORK.silent = st.queueSilent || null; } catch (e) {} renderWorkBar(); }
 const _renderWorkBarQ = renderWorkBar;
 renderWorkBar = function () {
   _renderWorkBarQ(); const w = $('#wbWork'); if (!w) return;
   const n = TASKS.list.length, sp = w.querySelector('span');
   if (WORK.qp) { sp.textContent = `⏸ Everything paused${WORK.qp.freeChat ? ' · GPU free' : ''} · tap to resume`; w.classList.add('qpaused'); w.onclick = () => queuePause(false); }
-  else { w.classList.remove('qpaused'); if (n && w.classList.contains('idle')) { sp.textContent = `✦ ${TASKS.list[TASKS.list.length - 1].label}${n > 1 ? ` · ${n - 1} more` : ''}`; w.classList.remove('idle'); } }
+  else { w.classList.remove('qpaused'); if (WORK.silent && !w.classList.contains('idle')) sp.textContent = '🌙 ' + sp.textContent; if (n && w.classList.contains('idle')) { sp.textContent = `✦ ${TASKS.list[TASKS.list.length - 1].label}${n > 1 ? ` · ${n - 1} more` : ''}`; w.classList.remove('idle'); } }
 };
 setInterval(pollQP, 5000); setTimeout(pollQP, 1200);
 
@@ -69,7 +85,7 @@ ctlRender = function (d) {
   _ctlRenderQ(d); const body = document.querySelector('#view-hub .ctlbody'); if (!body) return;
   const top = document.createElement('div'); top.className = 'qpbar';
   top.innerHTML = WORK.qp ? `<div><b>⏸ Everything is paused</b><small>since ${new Date(WORK.qp.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${WORK.qp.freeChat ? ' · GPU fully freed' : ' · picture models unloaded'}</small></div><button class="primary" id="qpRes">▶ Resume</button>`
-    : `<div><b>Queue</b><small>${[(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0) ? `${(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0)} stories` : '', (d.status?.jobs || []).filter(j => j.state !== 'done').length ? `${(d.status.jobs || []).filter(j => j.state !== 'done').length} pictures` : '', TASKS.list.length ? `${TASKS.list.length} AI tasks` : ''].filter(Boolean).join(' · ') || 'Nothing waiting'}</small></div><button class="ghost" id="qpGo">⏸ Pause everything</button>`;
+    : `<div><b>Queue</b><small>${[(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0) ? `${(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0)} stories` : '', (d.status?.jobs || []).filter(j => j.state !== 'done').length ? `${(d.status.jobs || []).filter(j => j.state !== 'done').length} pictures` : '', TASKS.list.length ? `${TASKS.list.length} AI tasks` : ''].filter(Boolean).join(' · ') || 'Nothing waiting'}</small></div><div class="row" style="gap:6px">${WORK.silent ? '<button class="primary" id="slOff">🌙 Silent: on · full speed</button>' : '<button class="ghost" id="slOn">🌙 Silent mode</button>'}<button class="ghost" id="qpGo">⏸ Pause everything</button></div>`;
   body.prepend(top);
   const pics = [...body.querySelectorAll('h3')].find(h => /Pictures/.test(h.textContent));
   const box = document.createElement('div');
@@ -77,6 +93,10 @@ ctlRender = function (d) {
   if (pics) pics.before(box); else body.appendChild(box);
   const r = $('#qpRes'); if (r) r.onclick = () => queuePause(false);
   const g = $('#qpGo'); if (g) g.onclick = openPauseSheet;
+  const so = $('#slOn'); if (so) so.onclick = openSilentSheet; const sf = $('#slOff'); if (sf) sf.onclick = () => queueSilent(false);
+  const aw = document.createElement('div'); aw.className = 'ctlitem';
+  aw.innerHTML = `<div class="ci"><b>Automatic work: ${S.autoWork ? 'on' : 'off'}</b><small>${S.autoWork ? 'She may text you first and Glimmer posts appear by themselves (only while the PC is idle)' : 'Nothing is added to the queue unless you ask for it'}</small></div><div class="ca"><button class="ghost sm" id="awT">${S.autoWork ? 'Turn off' : 'Turn on'}</button></div>`;
+  top.after(aw); $('#awT').onclick = () => setAutoWork(!S.autoWork);
   box.querySelectorAll('[data-fstop]').forEach(b => b.onclick = () => { if (typeof FILL !== 'undefined') FILL.stop = true; toast('Stopping after the current item'); });
 };
 

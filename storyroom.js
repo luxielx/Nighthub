@@ -35,6 +35,7 @@ module.exports = function storyRoom(ctx) {
         if (!userBusy() && !imagesBusy) break;
         setLabel(cur, userBusy() ? chatWait() : 'Waiting: a picture is being made'); await sleep(5000);
       }
+      if (ctx.silent?.()) { setLabel(cur, `🌙 Silent mode: next step in ${ctx.silent().gap} s`); if (ctx.silent().vram && svc.kobold.state === 'running' && !userBusy()) await ctx.stop('kobold', 'silent mode').catch(() => {}); await ctx.silentGap(); if (cur?.stop || ctx.queuePaused?.()) continue; }
       if (ctx.storyBrain) await ctx.storyBrain(role);   // writer and critic are different models when you picked them (only while you are not chatting)
       if (!(await ensure('kobold', 'story room'))) {   // usually the GPU is still busy letting go of pictures: wait and try again before giving up
         startFails = (startFails || 0) + 1;
