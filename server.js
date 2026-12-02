@@ -1095,7 +1095,15 @@ const loadGallery = () => { try { return JSON.parse(fs.readFileSync(GALLERY, 'ut
 const saveGalleryFile = (g) => fs.writeFileSync(GALLERY, JSON.stringify(g));
 const galKey = (url) => { try { const u = new URL(url, 'http://x'); return (u.searchParams.get('subfolder') || '') + '/' + (u.searchParams.get('filename') || url); } catch (e) { return url; } };
 const GAL_DELETED = path.join(ROOT, 'data', 'gallery-deleted.json');
-const loadDeleted = () => { try { return new Set(JSON.parse(fs.readFileSync(GAL_DELETED, 'utf8'))); } catch (e) { return new Set(); } };
+// deleted gallery pictures: key -> when. ComfyUI reuses file names once a picture moves to the trash, so a NEWER file with the same name is a new picture, not the deleted one
+function loadDeleted() {
+  let raw = []; try { raw = JSON.parse(fs.readFileSync(GAL_DELETED, 'utf8')); } catch (e) {}
+  let t0 = 0; try { t0 = fs.statSync(GAL_DELETED).mtimeMs; } catch (e) {}
+  const m = new Map(Array.isArray(raw) ? raw.map(k => [k, t0]) : Object.entries(raw));
+  const fileOf = (k) => { const i = k.lastIndexOf('/'); return path.join(SHARED, 'output', k.slice(0, i), k.slice(i + 1)); };
+  return { has(k) { const t = m.get(k); if (t == null) return false; try { if (fs.statSync(fileOf(k)).mtimeMs > t + 2000) return false; } catch (e) {} return true; },
+    add(k) { m.set(k, Date.now()); }, toJSON() { return Object.fromEntries(m); }, get size() { return m.size; } };
+}
 function chatMedia() {   // every picture/video saved in any chat: [{kind,url,prompt,char,t}]
   const out = [];
   try {
@@ -1148,7 +1156,7 @@ function galleryDelete(ids) {
       if (fs.existsSync(f)) { fs.mkdirSync(trash, { recursive: true }); fs.renameSync(f, path.join(trash, path.basename(f))); moved++; } } catch (e) {}
   }
   saveGalleryFile(g.filter(x => !kill.has(x.id)));
-  const dk = loadDeleted(); for (const x of del) dk.add(galKey(x.url)); fs.writeFileSync(GAL_DELETED, JSON.stringify([...dk]));
+  const dk = loadDeleted(); for (const x of del) dk.add(galKey(x.url)); fs.writeFileSync(GAL_DELETED, JSON.stringify(dk));
   return { removed: del.length, moved, kept };
 }
 
