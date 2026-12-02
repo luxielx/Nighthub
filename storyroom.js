@@ -135,27 +135,33 @@ module.exports = function storyRoom(ctx) {
 
   // ---------------- critic loop ----------------
   // draft(): returns object · review(obj): {scores, issues} · revise(obj, issues): returns object
+  // the critic only sends a draft back for problems that really hurt it, and stops when rewrites stop helping
   async function loop(s, what, draft, review, revise, extraChecks = () => []) {
-    let obj = await draft(); let best = null;
+    let obj = await draft(); let best = null, prev = null;
     for (let round = 1; round <= 3; round++) {
       const codeIssues = extraChecks(obj);
-      let r = { scores: {}, issues: [] };
-      try { r = await review(obj); } catch (e) { if (e.pause) throw e; }
-      const sc = Object.values(r.scores || {}).map(Number).filter(n => n >= 1 && n <= 5);
-      const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : 3.5, min = sc.length ? Math.min(...sc) : 3;
-      const issues = [...codeIssues, ...(Array.isArray(r.issues) ? r.issues : [])].filter(x => x && (x.problem || typeof x === 'string')).slice(0, 6);
+      let r = null;
+      for (let t = 0; t < 2 && !r; t++) {   // an unreadable critic answer is asked again, never scored as 3.5
+        try { const x = await review(obj); if (Object.values(x?.scores || {}).some(v => parseFloat(v) >= 1)) r = x; } catch (e) { if (e.pause) throw e; }
+      }
+      if (!r) { note(s, `${what}: the critic could not give a usable review, keeping the draft`); return { obj: best?.obj || obj, score: best?.avg ?? null }; }
+      const sc = Object.values(r.scores || {}).map(v => parseFloat(v)).filter(n => n >= 1 && n <= 5);
+      const avg = sc.reduce((a, b) => a + b, 0) / sc.length, min = Math.min(...sc);
+      const all = [...codeIssues.map(x => ({ problem: x, severity: 'major' })), ...(Array.isArray(r.issues) ? r.issues : [])].filter(x => x && (x.problem || typeof x === 'string'));
+      const major = all.filter(x => typeof x === 'string' || !/minor/i.test(x.severity || 'major')).slice(0, 5);
       if (!best || avg > best.avg) best = { obj, avg };
-      note(s, `${what}: critic round ${round} · ${avg.toFixed(1)}/5${issues.length ? ` · ${issues.length} note${issues.length > 1 ? 's' : ''}` : ''}`, +avg.toFixed(2));
-      const pass = !codeIssues.length && (min >= 4 && avg >= 4.2 || (round >= 2 && min >= 4) || (round === 3));
-      if (pass && (round > 1 || !issues.length || avg >= 4.6)) return { obj: (round === 3 && best.avg > avg ? best.obj : obj), score: avg };
+      note(s, `${what}: critic round ${round} · ${avg.toFixed(1)}/5${major.length ? ` · ${major.length} real problem${major.length > 1 ? 's' : ''}` : ' · only small notes'}`, +avg.toFixed(2));
+      // pass: nothing major left (small critics rarely score above 4, so a 3.5+ with no real problems is good), or clearly strong
+      if (!codeIssues.length && ((!major.length && avg >= 3.3 && min >= 2) || (avg >= 4.2 && min >= 3.5))) return { obj, score: avg };
+      if (round > 1 && prev != null && avg <= prev + 0.15 && !codeIssues.length) { note(s, `${what}: rewriting is not improving it, keeping the best version`); return { obj: best.obj, score: best.avg }; }
       if (round === 3) break;
-      note(s, `${what}: writer revising`);
-      try { obj = await revise(obj, issues) || obj; } catch (e) { if (e.pause) throw e; }
+      prev = avg; note(s, `${what}: writer fixing ${major.length} problem${major.length > 1 ? 's' : ''}`);
+      try { obj = await revise(obj, major) || obj; } catch (e) { if (e.pause) throw e; }
     }
     return { obj: best.obj, score: best.avg };
   }
   const issueText = (issues) => issues.map((x, i) => typeof x === 'string' ? `${i + 1}. ${x}` : `${i + 1}. [${x.where || 'general'}] ${x.problem}${x.fix ? ' → fix: ' + x.fix : ''}`).join('\n');
-  const RUBRIC = (keys) => `Return {"scores":{${keys.map(k => `"${k}":1-5`).join(',')}},"issues":[{"where":"","problem":"","fix":""}]}. Give 1-4 issues, most important first; empty list only if truly excellent.`;
+  const RUBRIC = (keys) => `Return {"scores":{${keys.map(k => `"${k}":1-5`).join(',')}},"issues":[{"where":"","problem":"","fix":"","severity":"major|minor"}]}. Scores are whole numbers 1-5 (3 = fine, 4 = good, 5 = excellent). List 0-4 issues, most important first. "major" only for problems that really hurt it (contradictions, broken logic, dull or missing stakes, ignores the brief); style nitpicks are "minor". An empty list is fine when it works.`;
 
   // ---------------- stages ----------------
   async function stConcept(s, w) {
