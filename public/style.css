@@ -1052,3 +1052,4 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 @media (max-width:820px){#view-phone .ptab{padding:0}#phoneScr.intab .phone{width:100%;border-radius:0;box-shadow:none;border:0}#phoneScr.intab .pstat{display:none}}
 .tbadge{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;margin-left:6px;border-radius:99px;background:var(--acc);color:#fff;font-size:10px;font-style:normal;line-height:1}
 #tabbar button{position:relative}#tabbar .tbadge{position:absolute;top:4px;left:calc(50% + 6px);margin:0}
+@media (max-width:820px){#view-phone{height:calc(100dvh - 26px - 58px - env(safe-area-inset-bottom))!important;max-height:none}#view-phone .phone{position:relative;z-index:1}}
