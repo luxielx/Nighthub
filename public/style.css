@@ -1017,3 +1017,10 @@ body .app{padding-top:26px!important;box-sizing:border-box}
 .warnbox{border:1px solid var(--bad);border-radius:10px;padding:9px 11px;color:var(--txt);font-size:13px}
 .implog{display:grid;gap:4px;font-size:13px;max-height:55vh;overflow:auto}.implog div:last-child{color:var(--acc)}
 label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px solid var(--line);border-radius:9px;cursor:pointer}
+
+/* v32 art style picker */
+.artpick{display:grid;gap:6px}.achips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:2px}
+.achip{padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--txt);font-size:12.5px;cursor:pointer}
+.achip.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
+.amore summary{cursor:pointer;margin:4px 0}.warnline{border-left:2px solid var(--acc);padding-left:8px}
+.weart{margin-bottom:10px}#artDefault{margin-bottom:14px}

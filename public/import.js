@@ -21,7 +21,7 @@ async function impLoad(get) {
   const msg = $('#impMsg'); if (msg) msg.textContent = 'Reading the card…';
   const r = await get().then(r => r.json()).catch(e => ({ error: e.message }));
   if (r.error) { if (msg) msg.textContent = '⚠️ ' + r.error; else toast('⚠️ ' + r.error); return; }
-  IMP.got = r; if (msg) msg.textContent = 'Working out what this card really is…';
+  IMP.got = r; IMP.art = null; if (msg) msg.textContent = 'Working out what this card really is…';
   try { IMP.info = await impIdentify(r.card, r.meta || {}); } catch (e) { IMP.info = impGuess(r.card, r.meta || {}); IMP.info.why = 'Guessed from the text (the AI check failed: ' + e.message + ')'; }
   IMP.kind = IMP.info.kind; impReview();
 }
@@ -74,8 +74,10 @@ function impReview() {
     : `<label><input type="checkbox" id="ioCards" ${k === 'group' ? 'checked' : ''}> Make a full card + portrait for each woman now${women.length ? ` (${Math.min(women.length, 8)})` : ''}</label>
       <label><input type="checkbox" id="ioCover" ${image ? 'checked' : 'disabled'}> Use the card picture as the world cover</label>`}
     </div>
+    <h4 class="hubsub">Art style</h4><div id="impArt"></div>
     <div class="row end"><button class="ghost" id="impBack">Back</button><button class="primary" id="impBuild" ${blocked && k === 'character' ? 'disabled' : ''}>${k === 'character' ? 'Import her' : 'Build the world'}</button></div>`);
   document.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { IMP.kind = b.dataset.ik; impReview(); });
+  IMP.art ||= JSON.parse(JSON.stringify(S.artStyle || { model: S.style || 'anime' })); if (typeof artPicker === 'function') artPicker($('#impArt'), IMP.art, { title: 'Art style (type the card\'s game or look)' });
   $('#impBack').onclick = openImport;
   $('#impBuild').onclick = async () => {
     const o = { repaint: $('#ioRepaint')?.checked, world: $('#ioWorld')?.checked, fill: $('#ioFill')?.checked, cards: $('#ioCards')?.checked, cover: $('#ioCover')?.checked };
@@ -90,11 +92,12 @@ function impReview() {
 async function impCharacter(card, image, info, o, step) {
   const age = Math.max(20, +info.age || +card.extensions?.nightdeck?.age || 25);
   const data = JSON.parse(JSON.stringify(card)); delete data.avatar;
-  data.extensions = { ...(data.extensions || {}), nightdeck: { ...(data.extensions?.nightdeck || {}), age, gender: 'female', imported: { from: IMP.got.meta?.source || 'file', url: IMP.got.meta?.url || '', at: Date.now(), kind: 'character' } } };
+  data.extensions = { ...(data.extensions || {}), nightdeck: { ...(data.extensions?.nightdeck || {}), age, gender: 'female', artStyle: IMP.art || undefined, imported: { from: IMP.got.meta?.source || 'file', url: IMP.got.meta?.url || '', at: Date.now(), kind: 'character' } } };
   step('Saving her card…');
   const r = await fetch('/api/cards/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, avatar: image || null }) }).then(r => r.json()); if (r.error) throw new Error(r.error);
   await loadChars(); let c = chars.find(x => x.file === r.file); if (!c) throw new Error('saved, but the card did not load');
   step('Writing her look profile (age, body, hair, outfit)…'); await aiLook(c).catch(e => step('  look: ' + e.message));
+  if (IMP.art?.model) { S.charStyle = { ...(S.charStyle || {}), [c.file]: IMP.art.model }; saveSettings(); }
   if (o.repaint || !image) {
     step('Painting her face close-up in NIGHTDECK style…');
     if (image) addToGallery?.([{ kind: 'image', url: image, prompt: 'original card picture' }], c.file);
@@ -123,6 +126,7 @@ async function impWorld(card, image, info, o, step, quiet = false) {
     `Write the world this card takes place in. Keep its own names for places, groups and rules. Return {"name":"${name0 ? 'the world name (e.g. ' + name0.replace(/"/g, '') + ')' : 'world name'}","tagline":"one punchy line","tone":"3-5 words","genre":"short genre","lore":"150-220 words: how this world works, daily life, what is going wrong now. Use the card's names."}`,
     900, 0.5, j => j.name && j.lore);
   const g = await aiWorld(base.lore, base.genre || info.setting?.genre || '', (t) => step('World builder ' + t), { name: base.name, tagline: base.tagline, tone: base.tone, lore: base.lore });
+  if (IMP.art?.tags && g.art) g.art.style = `${IMP.art.tags}, ${g.art.style || ''}`.slice(0, 300);
   // the card's own people come first; the builder's extra people stay as background
   const own = (o.women || []).map(w => ({ name: w.name, gender: 'female', age: +w.age || undefined, role: w.role || '', look: w.look || '', personality: w.personality || '', want: '', secret: '', faction: '', home: '', sketch: true, fromCard: true }));
   if (o.her) own.unshift({ name: o.her.name, gender: 'female', role: info.women?.[0]?.role || 'the girl this world was imported with', look: '', personality: '', file: o.her.file, sketch: false, fromCard: true });
@@ -135,7 +139,7 @@ async function impWorld(card, image, info, o, step, quiet = false) {
   if (o.cover && image) try { const { name } = await uploadToComfy(image, `world_${Date.now().toString(36)}.png`); cover = `/comfy/view?filename=${encodeURIComponent(name)}&type=input`; } catch (e) {}
   step('Saving the world…');
   const w = await putWorld({ ...worldExtras(g), name: g.name || base.name, tagline: g.tagline || base.tagline || '', tone: g.tone || base.tone || '', lore: g.lore || base.lore, genre: base.genre || '', regions: g.regions || [], factions: g.factions || [],
-    start: { ...(g.start || {}), hook: hook || g.start?.hook || '' }, npcs, lorebook: [...lb, ...(g.lorebook || [])], cover,
+    start: { ...(g.start || {}), hook: hook || g.start?.hook || '' }, npcs, lorebook: [...lb, ...(g.lorebook || [])], cover, artStyle: IMP.art || null,
     ...(info.setting?.modern === true ? { device: { name: 'phone', how: '', images: true, video: true, modern: true } } : {}),
     imported: { from: IMP.got?.meta?.source || 'file', url: IMP.got?.meta?.url || '', at: Date.now(), card: card.name, kind: IMP.kind || 'world', phones: info.setting?.modern ?? null } });
   if (o.cards) {

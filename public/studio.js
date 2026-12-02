@@ -134,7 +134,7 @@ async function suggestBaseline(adjust = '') {
   b.disabled = false;
 }
 async function saveDraft() {
-  const s = ST.cur, body = { title: s.title, logline: s.logline, premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, episodes: s.episodes, protagonist: s.protagonist, art: s.art, worldId: s.worldId, idea: s.idea, economy: s.economy !== false };
+  const s = ST.cur, body = { title: s.title, logline: s.logline, premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, episodes: s.episodes, protagonist: s.protagonist, art: s.art, artStyle: s.artStyle || null, worldId: s.worldId, idea: s.idea, economy: s.economy !== false };
   if (!s.id) { const r = await stApi('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); s.id = r.id; }
   else await stPut(s.id, body);
 }

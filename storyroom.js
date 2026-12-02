@@ -326,12 +326,13 @@ function cleanTags(t, gender) {
   // ---------------- art direction: the rules every picture follows ----------------
   const sig = (s, name) => { const v = s.bible?.art?.signatures?.[name]; return v ? v + ', ' : ''; };
   async function stArtDir(s, w) {
+    if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }
     const base = w?.art || null, main = (s.bible.cast || []).filter(c => c.importance !== 'minor');
     const ctxt = `${worldBrief(w)}\nStory: ${s.title}. ${s.bible.concept?.logline || s.logline}\nTone: ${s.tone || ''}\nWorld art rules: ${base ? JSON.stringify(base) : '(none yet)'}\n` +
       `Characters: ${main.map(c => `${c.name} (${c.role}): ${String(c.image_tags || '').slice(0, 120)}`).join(' | ')}`;
     const shape = `{"style":"5-10 tags","palette":"3-6 color tags","lighting":"3-6 tags","finish":"3-6 tags","characters":"shared design rules for people (tags)","places":"environment rules (tags)","avoid":"6-12 negative tags","signatures":{"Name":"3-6 tags: this character's signature colors, outfit piece, accessory, silhouette"}}`;
     let obj; try { ({ obj } = await loop(s, 'Art direction',
-      () => askJSON(`You are the art director of an anime production. You write concrete Danbooru-style tags for an SDXL anime model. ${NOQ}`, `${ctxt}\n\nWrite the story's art bible: keep the world's rules, sharpen them for this story's mood, and give every listed character a distinct signature look so they are recognisable at a glance. Return ${shape}`, 900, 0.7, j => j.style && j.palette),
+      () => askJSON(`You are the art director of an anime production. You write concrete Danbooru-style tags for an SDXL anime model. ${NOQ}`, `${ctxt}\n\nWrite the story's art bible${s.artStyle?.tags ? ` in the art style "${s.artStyle.name || 'chosen'}" (${s.artStyle.tags}): palette, light and signatures must suit that style` : ''}: keep the world's rules, sharpen them for this story's mood, and give every listed character a distinct signature look so they are recognisable at a glance. Return ${shape}`, 900, 0.7, j => j.style && j.palette),
       (o) => askJSON(CRITIC, `${ctxt}\n\nART BIBLE:\n${JSON.stringify(o)}\n\nCheck: consistent with the world rules, a clear cohesive look, every character visually distinct, the avoid list protects the look, tags an anime image model understands. ${RUBRIC(['cohesion', 'distinct', 'usable'])}`, 500, 0.3, j => j.scores),
       (o, iss) => askJSON(`You are the art director of an anime production. ${NOQ}`, `${ctxt}\n\nART BIBLE:\n${JSON.stringify(o)}\n\nNOTES:\n${issueText(iss)}\n\nFix the notes. Return ${shape}`, 900, 0.65, j => j.style && j.palette))); } catch (e) { if (e.pause) throw e; obj = { ...(base || {}), signatures: {} }; note(s, 'Art direction: using the world rules'); }
     s.bible.art = { ...obj, signatures: obj.signatures && typeof obj.signatures === 'object' ? obj.signatures : {} };
@@ -345,9 +346,10 @@ function cleanTags(t, gender) {
   function sdxl(s, pos, w, h, face, opt = {}) {
     const st = (ctx.STYLES || []).find(x => x.id === s.art?.style) || (ctx.STYLES || [])[0] || {};
     const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : 'person';
-    const rules = [A.style, A.palette, A.lighting, A.finish, kind === 'place' ? A.places : A.characters].filter(Boolean).join(', ');
+    const AS = s.artStyle?.tags ? s.artStyle : null;   // the art style picked for this story (or its world): first, so every picture shares it
+    const rules = [AS?.tags, A.style, A.palette, A.lighting, A.finish, kind === 'place' ? A.places : A.characters].filter(Boolean).join(', ');
     const Q = s.art?.pos || st.pos || STYLE_FALLBACK.pos;   // Animagine: quality tags last; Illustrious/Noob: first
-    const P = (st.id === 'anime' || s.art?.style === 'anime') ? `${pos}${rules ? ', ' + rules : ''}, ${Q}, adult` : `${Q}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}${A.avoid ? ', ' + A.avoid : ''}, child, loli, shota, aged down, childish body, childish proportions${kind === 'person' ? ', bad hands, deformed hands, extra fingers, fused fingers' : ''}`;
+    const P = (st.id === 'anime' || s.art?.style === 'anime') ? `${pos}${rules ? ', ' + rules : ''}, ${Q}, adult` : `${Q}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}${A.avoid ? ', ' + A.avoid : ''}${AS?.neg ? ', ' + AS.neg : ''}, child, loli, shota, aged down, childish body, childish proportions${kind === 'person' ? ', bad hands, deformed hands, extra fingers, fused fingers' : ''}`;
     const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
     const wf = { '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } }, '5': { class_type: 'EmptyLatentImage', inputs: { width: w, height: h, batch_size: 1 } },
       '6': { class_type: 'CLIPTextEncode', inputs: { text: P, clip } }, '7': { class_type: 'CLIPTextEncode', inputs: { text: N, clip } },
@@ -429,6 +431,7 @@ function cleanTags(t, gender) {
     }
     for (const c of s.bible.cast || []) c.image_tags = cleanTags(c.look && typeof c.look === 'object' && !c.light ? [lookTags(c.look), stripForcedAge(c.image_tags)].filter(Boolean).join(', ') : c.image_tags, c.gender);   // the look decides her body and age, old baked-in maturity tags go
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
+    if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }   // a story follows its world's art style unless it picked its own
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
     if (!s.assets.queue.some(x => x.k === 'body')) {   // stories made before full-body art: add it after the portraits and cut sprites from it
       const Q = s.assets.queue, last = Q.map(x => x.k).lastIndexOf('portrait'), drawn = s.bible.cast.filter(c => !c.light);
@@ -552,11 +555,11 @@ function cleanTags(t, gender) {
     if (act === 'play' && r.method === 'GET') {   // what the game needs to run it (the client keeps it hidden from the player)
       json(res, 200, { id: s.id, title: s.title, worldId: s.worldId, protagonist: s.protagonist, concept: s.bible?.concept || null, outline: s.bible?.outline || [], episodes: s.bible?.episodes || [],
         cast: (s.bible?.cast || []).map(c => ({ name: c.name, role: c.role, file: c.file, look: c.look || null, body: c.body || null, importance: c.importance, kit: c.kit, portrait: c.portrait, sprite: c.sprite || null, gender: c.gender || '', episodes: c.episodes, secret: c.secret, want: c.want })),
-        foes: s.bible?.foes || [], elements: s.bible?.elements || [], art: s.bible?.art || null, economy: s.economy !== false, assets: s.assets || {} }); return true;
+        foes: s.bible?.foes || [], elements: s.bible?.elements || [], art: s.bible?.art || null, artStyle: s.artStyle || null, economy: s.economy !== false, assets: s.assets || {} }); return true;
     }
     if (!act && r.method === 'PUT') {   // edit baseline (only while it is a draft)
       const b = await body(); if (s.status !== 'draft' && !b.force) { json(res, 409, { error: 'already written' }); return true; }
-      for (const k of ['title', 'logline', 'premise', 'question', 'tone', 'acts', 'cast', 'episodes', 'protagonist', 'art', 'worldId', 'idea', 'economy']) if (k in b) s[k] = b[k];
+      for (const k of ['title', 'logline', 'premise', 'question', 'tone', 'acts', 'cast', 'episodes', 'protagonist', 'art', 'artStyle', 'worldId', 'idea', 'economy']) if (k in b) s[k] = b[k];
       save(s); json(res, 200, summary(s)); return true;
     }
     if (act === 'repaint' && r.method === 'POST') {   // redo the pictures that failed (a finished story stays playable meanwhile)
