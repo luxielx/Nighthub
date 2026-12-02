@@ -10,15 +10,17 @@ function cardScope(c = cur) {
   return 'home:main';
 }
 const itemGlyph = (x) => typeof ico === 'function' && ICONS_READY ? ico(x.icon || 'package') : '🎁';
-// real photos for items: searched online once by the server and kept (no picture model used); the icon shows until then, or if nothing is found
-const ITEM_Q = { rose: 'red rose bouquet', choco: 'box of chocolate truffles', cake: 'strawberry shortcake', tea: 'porcelain tea set', perfume: 'perfume bottle', necklace: 'silver crescent moon necklace',
-  plush: 'plush bunny toy', hairpin: 'cherry blossom hair pin', wine: 'vintage red wine bottle', poetry: 'old poetry book', tickets: 'concert tickets', blade: 'whetstone knife sharpening', scarf: 'silk scarf',
-  tonic: 'potion bottle glowing', charm: 'protective amulet charm', feather: 'red phoenix feather', film: 'instant camera film photo', date: 'romantic dinner invitation card', outfit: 'dress on mannequin boutique',
-  box: 'wrapped gift box ribbon', pouch: 'small drawstring pouch', credits: 'gold coins pile', books: 'stack of old books', passes: 'golden ticket' };
-const ITEM_V = {};   // photo version (after "Other photo")
-const itemPicQ = (x) => { const id = String(x.itemId || x.id || '').replace(/^i:/, ''); if (/^m:/.test(id)) return null; return { id, q: ITEM_Q[id] || x.name || id }; };
-const itemIcon = (x) => { const g = itemGlyph(x), p = S.itemPhotos === false ? null : itemPicQ(x); if (!p?.q) return g;
-  return `<img class="itpic" loading="lazy" src="/itemimg/${encodeURIComponent(p.id)}?q=${encodeURIComponent(p.q)}${ITEM_V[p.id] ? '&v=' + ITEM_V[p.id] : ''}" alt="" onerror="this.outerHTML=this.dataset.g" data-g="${esc(g)}">`; };
+// clean 3D item pictures (Fluent emoji, fetched once by the server and kept); the plain icon shows if one is missing
+const ITEM_EMOJI = { rose: 'Rose', choco: 'Chocolate bar', cake: 'Shortcake', tea: 'Teacup without handle', perfume: 'Lotion bottle', necklace: 'Gem stone', plush: 'Teddy bear', hairpin: 'Cherry blossom',
+  wine: 'Wine glass', poetry: 'Closed book', tickets: 'Admission tickets', blade: 'Dagger', scarf: 'Scarf', tonic: 'Test tube', charm: 'Shield', feather: 'Feather', film: 'Camera with flash', date: 'Love letter',
+  outfit: 'Dress', box: 'Wrapped gift', pouch: 'Money bag', credits: 'Coin', books: 'Books', passes: 'Ticket' };
+const EMOJI_WORDS = [[/sword|blade|katana/i, 'Crossed swords'], [/dagger|knife/i, 'Dagger'], [/ring\b/i, 'Ring'], [/necklace|pendant|gem|jewel|crystal\b/i, 'Gem stone'], [/orb|crystal ball/i, 'Crystal ball'], [/key\b/i, 'Key'],
+  [/scroll|map|letter|note/i, 'Scroll'], [/book|tome|journal|diary/i, 'Closed book'], [/potion|elixir|tonic|vial/i, 'Test tube'], [/wine|sake|drink|bottle/i, 'Bottle with popping cork'], [/tea|coffee/i, 'Hot beverage'],
+  [/flower|rose|blossom|bouquet/i, 'Rose'], [/ribbon|bow\b/i, 'Ribbon'], [/shield|armor|guard/i, 'Shield'], [/feather/i, 'Feather'], [/ticket|pass\b/i, 'Admission tickets'], [/coin|gold|money|credit/i, 'Coin'],
+  [/dress|outfit|cloth/i, 'Dress'], [/heart|love/i, 'Heart with ribbon'], [/gift|box|present/i, 'Wrapped gift']];
+const itemEmoji = (x) => { const id = String(x.itemId || x.id || '').replace(/^i:/, ''); if (ITEM_EMOJI[id]) return ITEM_EMOJI[id]; const t = `${x.name || ''} ${x.desc || ''}`; return (EMOJI_WORDS.find(([re]) => re.test(t)) || [])[1] || (/^m:/.test(id) ? 'Sparkles' : null); };
+const itemIcon = (x) => { const g = itemGlyph(x), e = itemEmoji(x); if (!e) return g;
+  return `<img class="itpic" loading="lazy" src="/itemicon/${encodeURIComponent(e)}" alt="" onerror="this.outerHTML=this.dataset.g" data-g="${esc(g)}">`; };
 function itemTile(x, extra = '') {
   return `<button class="itile r${RAR_STAR[x.rar] || 3}" data-item="${esc(x.id)}" ${extra}><span class="iico">${itemIcon(x)}</span><b>${esc(x.name)}</b><small>${'★'.repeat(RAR_STAR[x.rar] || 3)}</small>${x.n > 1 ? `<em>×${x.n}</em>` : ''}</button>`;
 }
@@ -42,9 +44,6 @@ function itemSheet(x, scope, buying) {
     <p>${esc(x.desc || '')}</p>${how ? `<p class="hint">${how}</p>` : ''}
     <div class="row end">${buying ? `<button class="ghost" data-q="1">Buy 1 · 🪙 ${fmtJ(x.price)}</button><button class="primary" data-q="5">Buy 5 · 🪙 ${fmtJ(x.price * 5)}</button>` : ['use', 'box'].includes(x.kind) ? `<button class="primary" id="iUse">${x.kind === 'box' ? 'Open' : 'Use for the next battle'}</button>` : ''}</div>`);
   document.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { const r = await iApi('/buy', { scope, id: x.id, qty: +b.dataset.q }); if (r.error) return toast('⚠️ ' + r.error); toast(`Bought ${b.dataset.q} × ${x.name}`); closeSheet(); bagRefresh(); });
-  const pq = S.itemPhotos === false ? null : itemPicQ(x), hd = document.querySelector('#sheet .ihead');
-  if (pq?.q && hd) { hd.insertAdjacentHTML('beforeend', '<button class="ghost sm iphoto" title="Find a different photo online">🔄 Other photo</button>');
-    hd.querySelector('.iphoto').onclick = async () => { await fetch(`/itemimg/${encodeURIComponent(pq.id)}`, { method: 'DELETE' }); ITEM_V[pq.id] = Date.now(); const im = hd.querySelector('.itpic'); if (im) im.src = `/itemimg/${encodeURIComponent(pq.id)}?q=${encodeURIComponent(pq.q)}&v=${ITEM_V[pq.id]}`; if (WARP) bagRefresh(); }; }
   const u = $('#iUse'); if (u) u.onclick = async () => { const r = await iApi('/use', { scope, id: x.id }); if (r.error) return toast('⚠️ ' + r.error); toast((x.kind === 'box' ? 'You got: ' : '') + r.got.join(', ')); closeSheet(); bagRefresh(); };
 }
 const _renderWarpI = renderWarp;

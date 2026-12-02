@@ -1094,8 +1094,8 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 
 .rswhat{margin:12px 0 4px}.rswhat>b{margin-right:6px}.rsk,.rsg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px}.rsk label,.rsg label{display:flex;align-items:center;gap:5px;font-size:13px}.rsg.off{opacity:.4;pointer-events:none}
 
-.iico .itpic{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}.iico{overflow:hidden}
-.ucard.uitem .uico .itpic{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.ucard.uitem .uico{position:relative;overflow:hidden}
+.iico .itpic{width:78%;height:78%;object-fit:contain;display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}.iico{overflow:hidden}
+.ucard.uitem .uico .itpic{width:62%;height:62%;object-fit:contain;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45))}.ucard.uitem .uico{position:relative;overflow:hidden}
 
 .ihead .iphoto{margin-left:auto;align-self:flex-start}
 

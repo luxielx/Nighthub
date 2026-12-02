@@ -769,25 +769,7 @@ function embedCard(png, data) {
   const iend = chunks.pop();
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), ...chunks.map(c => c.raw), textChunk('chara', b64v2), textChunk('ccv3', b64v3), iend.raw]);
 }
-// ----- item photos: search free image libraries once, keep the file -----
-const ITEMIMG_BUSY = new Map();
-async function findItemPhoto(q, base, skip = 0) {
-  if (ITEMIMG_BUSY.has(base)) return ITEMIMG_BUSY.get(base);
-  const job = (async () => {
-    const H = { 'User-Agent': 'NIGHTDECK/1.0 (private local app)' }, urls = [];
-    try { const j = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=12&mature=false&aspect_ratio=square,wide&size=medium,large`, { headers: H, signal: AbortSignal.timeout(12000) }).then(r => r.json());
-      for (const x of j.results || []) if (x.id) urls.push(`https://api.openverse.org/v1/images/${x.id}/thumb/`); } catch (e) {}
-    try { const j = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=8&gsrsearch=${encodeURIComponent('filetype:bitmap ' + q)}&prop=imageinfo&iiprop=url|mime&iiurlwidth=512`, { headers: H, signal: AbortSignal.timeout(12000) }).then(r => r.json());
-      for (const pg of Object.values(j.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0))) { const ii = pg.imageinfo?.[0]; if (ii?.thumburl && /jpe?g|png|webp/.test(ii.mime || '')) urls.push(ii.thumburl); } } catch (e) {}
-    for (const url of urls.slice(skip % Math.max(1, urls.length), skip % Math.max(1, urls.length) + 6)) {
-      try { const r = await fetch(url, { headers: H, redirect: 'follow', signal: AbortSignal.timeout(15000) }); if (!r.ok) continue;
-        const ct = r.headers.get('content-type') || '', buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 4000 || !/image\/(jpeg|png|webp)/.test(ct)) continue;
-        const f = base + '.' + (ct.includes('png') ? 'png' : ct.includes('webp') ? 'webp' : 'jpg'); fs.writeFileSync(f, buf); return f; } catch (e) {}
-    }
-    return null;
-  })();
-  ITEMIMG_BUSY.set(base, job); try { return await job; } finally { ITEMIMG_BUSY.delete(base); }
-}
+try { fs.rmSync(path.join(ROOT, 'data', 'itemimg'), { recursive: true, force: true }); } catch (e) {}   // the old online item photos (replaced by clean item icons)
 async function fetchLocal(url) {   // /comfy/view?... or /characters/... -> Buffer
   if (url.startsWith('/import/tmp/')) return fs.readFileSync(path.join(IMPORT_TMP, safe(decodeURIComponent(url.slice(12)))));
   if (url.startsWith('/characters/covers/')) return fs.readFileSync(path.join(COVERS, safe(decodeURIComponent(url.slice(19)))));
@@ -1339,17 +1321,13 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'POST') fs.writeFileSync(path.join(dir, `${k}.${ext}`), await readBody(r));
       return json(res, 200, sfxIndex());
     }
-    if (p.startsWith('/itemimg/')) {   // a real photo for an item: searched online once (Openverse, then Wikimedia), kept in data/itemimg
-      const id = safe(decodeURIComponent(p.slice(9))).replace(/[^\w:-]/g, '_').replace(/:/g, '_').slice(0, 60), q = String(u.searchParams.get('q') || '').slice(0, 80);
-      const dir = path.join(ROOT, 'data', 'itemimg'); fs.mkdirSync(dir, { recursive: true });
-      const have = ['jpg', 'png', 'webp'].map(e => path.join(dir, id + '.' + e)).find(f => fs.existsSync(f));
-      if (r.method === 'DELETE') {   // "another photo": drop this one and take the next search result
-        const sk = path.join(dir, id + '.skip'), n = (+(fs.existsSync(sk) ? fs.readFileSync(sk, 'utf8') : 0) || 0) + 1; fs.writeFileSync(sk, String(n % 12));
-        if (have) fs.unlinkSync(have); try { fs.unlinkSync(path.join(dir, id + '.miss')); } catch (e) {} return json(res, 200, { ok: true }); }
-      if (have) return serveFile(res, have);
-      const miss = path.join(dir, id + '.miss'); if (!q || (fs.existsSync(miss) && Date.now() - fs.statSync(miss).mtimeMs < 864e5)) { res.writeHead(404); return res.end(); }
-      try { const sk = path.join(dir, id + '.skip'); const f = await findItemPhoto(q, path.join(dir, id), fs.existsSync(sk) ? +fs.readFileSync(sk, 'utf8') || 0 : 0); if (f) return serveFile(res, f); } catch (e) { log('Item photo "' + q + '": ' + e.message); }
-      fs.writeFileSync(miss, ''); res.writeHead(404); return res.end();
+    if (p.startsWith('/itemicon/')) {   // a clean 3D picture for an item: Microsoft's Fluent emoji (MIT), fetched once from GitHub and kept in data/itemicon
+      const name = decodeURIComponent(p.slice(10)).replace(/[^A-Za-z0-9 '-]/g, '').slice(0, 50); if (!name) { res.writeHead(404); return res.end(); }
+      const dir = path.join(ROOT, 'data', 'itemicon'), f = path.join(dir, name.toLowerCase().replace(/ /g, '_') + '.png'); fs.mkdirSync(dir, { recursive: true });
+      if (fs.existsSync(f)) return serveFile(res, f);
+      try { const r2 = await fetch(`https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/${encodeURIComponent(name)}/3D/${name.toLowerCase().replace(/ /g, '_')}_3d.png`, { signal: AbortSignal.timeout(15000) });
+        if (r2.ok) { fs.writeFileSync(f, Buffer.from(await r2.arrayBuffer())); return serveFile(res, f); } } catch (e) {}
+      res.writeHead(404); return res.end();
     }
     if (p.startsWith('/expr/')) { const [f, m] = p.slice(6).split('/').map(x => safe(decodeURIComponent(x))); return serveFile(res, path.join(CHARS, 'expressions', f, m)); }
     if (p === '/api/backups' && r.method === 'GET') return json(res, 200, { dir: BACKUP_DIR, list: listBackups(), busy: !!backupBusy });
