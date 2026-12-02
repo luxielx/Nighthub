@@ -143,7 +143,7 @@ async function aiWorld(premise, genre, onStep, keep = null) {
       faction: (facs.find(f => f.base === r.name) || {}).name || '' })),
     factions: facs.map(f => ({ name: f.name, desc: f.desc || '', leader: f.leader || '', secret: f.secret || '', wants_player: f.wants_player || '', rival: f.rival || '' })),
     lorebook: lb.filter(x => !facs.some(f => f.name.toLowerCase() === x.title.toLowerCase()) && !regs.some(r => r.name.toLowerCase() === x.title.toLowerCase())),
-    npcs: e.npcs.filter((n, i, a) => n?.name && !isMinor(n) && a.findIndex(x => String(x?.name).toLowerCase() === String(n.name).toLowerCase()) === i),   // no one twice start: { ...(e.start || {}), region: (regs.find(r => r.name === e.start?.region) || regs.find(r => e.start?.region && (r.name.includes(e.start.region) || e.start.region.includes(r.name))) || regs.find(r => (+r.danger || 0) <= 1) || regs[0] || {}).name || '' } };
+    npcs: e.npcs.filter((n, i, a) => n?.name && !isMinor(n) && a.findIndex(x => String(x?.name).toLowerCase() === String(n.name).toLowerCase()) === i), start: { ...(e.start || {}), region: (regs.find(r => r.name === e.start?.region) || regs.find(r => e.start?.region && (r.name.includes(e.start.region) || e.start.region.includes(r.name))) || regs.find(r => (+r.danger || 0) <= 1) || regs[0] || {}).name || '' } };
 }
 // fields a generated world adds on top of the basics (used by every place that saves one)
 const worldExtras = (g) => ({ art: g.art || null, naming: g.naming || '', conflict: g.conflict || '', clock: g.clock || [], lorebook: g.lorebook || [], rules: g.rules || {} });
