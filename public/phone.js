@@ -74,6 +74,7 @@ function parseTexts(t, c, dev) {
   const out = [];
   for (let l of String(t || '').replace(new RegExp('^' + c.name + '\\s*:\\s*', 'gim'), '').replace(/\*([^*]+)\*/g, (x, a) => /\b(sends?|sent|attaches?|shares?)\b.*\b(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\b/i.test(a) ? '\n(' + a + ')\n' : '').split(/\n+/)) {
     l = l.trim().replace(/^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?\s*[-–:]?\s*/i, '').replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), '').replace(/^\(\s*([^\w\s]{1,6})\s*\)$/u, '$1').trim();   // timestamps the model imitates, "(😏)" -> "😏"
+    if (/^\[\s*(mood\s*:)?\s*[a-z ]{2,20}\]$/i.test(l) && !/^\[(photo|selfie|video)/i.test(l)) continue;   // a stray mood tag like [annoyed]
     l = l.replace(/^["“]|["”]$/g, ''); if (!l || l.length > 400 || /^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?$/i.test(l)) continue;
     const said = l.match(/^[\[(*]?\s*(?:she\s+|\w+\s+)?(?:sends?|sent|attaches?|shares?)\s+(?:you\s+)?(?:a|an|another)?\s*(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\s*(?:of|showing|:)?\s*(.*?)[\])*.]*$/i);   // "(She sends a gif of ...)" is a picture too
     if (said) { const kind = /video|clip|gif/i.test(said[1]) && dev.video ? 'video' : 'photo'; if (dev.images) out.push({ from: 'her', text: '', media: { kind, desc: (said[2] || 'a selfie').trim(), state: 'locked', seen: false } }); continue; }
@@ -83,13 +84,30 @@ function parseTexts(t, c, dev) {
   }
   return out.filter(x => x.text || x.media).slice(0, 4);
 }
+async function llmTurns(messages, max = 160, temp = 0.85) {   // multi-turn chat call (texts): same pacing as llmOnce
+  if (window.GPU_SAFE !== false && typeof llmLastEnd !== 'undefined') { const wait = llmLastEnd + 2500 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait)); }
+  try { const r = await fetch('/kobold/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, max_tokens: max, temperature: temp }) });
+    if (!r.ok) throw new Error('The chat AI is not running'); const j = await r.json(); return stripThink(j.choices?.[0]?.message?.content || '').trim(); }
+  finally { if (typeof llmLastEnd !== 'undefined') llmLastEnd = Date.now(); }
+}
 async function herReply(c, opener = false) {
   const dev = await deviceOf(c), msgs = PHONE.cache[c.file] || await threadOf(c.file);
   const gap = msgs.length ? Date.now() - msgs[msgs.length - 1].t : null;
   const ask = opener
     ? `(She messages ${S.user} first${gap ? `; the last message was ${typeof gapText === 'function' ? gapText(gap) : Math.round(gap / 36e5) + ' hours'} ago` : ' for the first time'}. Something fitting her day, mood and feelings for him. Thread so far:\n${threadText(msgs, c) || '(none)'}\nWrite only her messages.)`
     : `(Thread so far:\n${threadText(msgs, c)}\n\nWrite ${c.name}'s next message(s) only.)`;
-  const out = parseTexts(await llmOnce(textSystem(c, dev), ask, 160, 0.9), c, dev).map((m, i) => ({ ...m, t: Date.now() + i, read: PHONE.open && PHONE.file === c.file }));
+  let raw;
+  if (opener) raw = await llmOnce(textSystem(c, dev), ask, 160, 0.9);
+  else {   // a real conversation: his texts are his turns, hers are hers, so she answers what he JUST said
+    const turns = []; for (const m of msgs.slice(-20)) { const role = m.from === 'me' ? 'user' : 'assistant', txt = m.media ? `[${m.media.kind}: ${m.media.desc}]` : `${m.img ? '[photo] ' : ''}${m.text || ''}`; if (!txt.trim()) continue;
+      if (turns.length && turns[turns.length - 1].role === role) turns[turns.length - 1].content += '\n' + txt; else turns.push({ role, content: txt }); }
+    while (turns.length && turns[0].role === 'assistant') turns.shift();
+    if (!turns.length || turns[turns.length - 1].role !== 'user') turns.push({ role: 'user', content: '…' });
+    const lastMine = turns[turns.length - 1].content;
+    turns[turns.length - 1] = { role: 'user', content: `${lastMine}\n\n(Reply as ${c.name} to what ${S.user} just texted: "${lastMine.slice(-200)}". React to it directly first; stay on the topic of your conversation. 1-3 short texts, one per line. No narration, no tags except a [photo: …] line if you decided to send one.)` };
+    raw = await llmTurns([{ role: 'system', content: textSystem(c, dev) }, ...turns], 160, 0.85);
+  }
+  const out = parseTexts(raw, c, dev).map((m, i) => ({ ...m, t: Date.now() + i, read: PHONE.open && PHONE.file === c.file }));
   if (!out.length) return [];
   (PHONE.cache[c.file] ||= []).push(...out); await saveThread(c.file);
   out.filter(m => m.media).forEach(() => relBump?.(c.file, 'photos'));

@@ -566,8 +566,11 @@ function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-u
 // a portrait / selfie of just her: normal, even light on a fully visible face (no dramatic light that hides or tints it); scenes keep their mood
 const HARSH_LIGHT = /\b(cinematic lighting|dramatic lighting|dramatic light|rim ?light(ing)?|back ?light(ing)?|backlit|neon lights?|neon glow|lens flare|chiaroscuro|low[- ]key|silhouette|colou?red (lighting|light)|volumetric lighting|god rays|light rays|harsh shadows?|dark lighting|moody lighting|spotlight|split lighting|ar display glow)\b/i;
 function portraitLight(wf, shot) {
-  const p = wf['6']?.inputs, n = wf['7']?.inputs; if (!p || !n || shot !== 'close') return;
-  if (!/\b(solo|1girl|1woman|a woman|adult woman)\b/i.test(p.text) || /\b(2girls|3girls|multiple girls|couple|1boy|group)\b/i.test(p.text)) return;
+  const p = wf['6']?.inputs, n = wf['7']?.inputs; if (!p || !n || shot === 'place') return;
+  if (!/\b(solo|1girl|1woman|a woman|adult woman)\b/i.test(p.text)) return;
+  if (shot !== 'close' || /\b(2girls|3girls|multiple girls|couple|1boy|group)\b/i.test(p.text)) {   // scenes with her: keep their mood, but her face stays clear and readable
+    p.text = p.text.split(',').map(t => t.trim()).filter(t => t && !/\b(silhouette|back ?light(ing)?|backlit|lens flare|chiaroscuro|low[- ]key|dark lighting|face in shadow)\b/i.test(t)).join(', ') + ', (clear face, well-lit face, detailed face:1.15)';
+    n.text += ', (face in shadow, dark face, silhouette, backlighting, blurry face, obscured face:1.2)'; return; }
   p.text = p.text.split(',').map(t => t.trim()).filter(t => t && !HARSH_LIGHT.test(t)).join(', ') + ', (soft even lighting, natural light, well-lit face:1.2), (full face visible, face in focus, looking at viewer:1.1), centered composition';
   n.text += ', (face in shadow, dark face, backlighting, silhouette, harsh shadows, strong colored lighting, lens flare, cropped face, face out of frame, head out of frame, hair over eyes, face covered:1.25)';
 }

@@ -120,6 +120,7 @@ if (typeof textNow === 'function') { const _tn = textNow; textNow = async functi
 const _herReplyI = herReply;
 herReply = async function (c, opener = false) {
   const act = nowActivity?.(c);
+  if (!opener && c.__late) return [];   // she already owes you an answer: she replies to everything at once when she gets to it
   if (!opener && !TEXT_NOW && act && BUSY.test(act.doing) && Math.random() < 0.6 && !c.__late) {   // she is busy: she answers when she gets a moment
     const wait = (1 + Math.random() * 3) * 60e3; c.__late = true;
     toast(`📱 ${c.name} is ${act.doing}; she'll answer when she can`);

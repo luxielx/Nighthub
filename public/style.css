@@ -1121,3 +1121,10 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .uqdone h3{display:flex;align-items:center;gap:8px}.uqdone h3 button{margin-left:auto}.uqd{display:flex;align-items:center;gap:10px}.uqd .uqth{width:40px;height:52px;border-radius:8px;object-fit:cover;display:grid;place-items:center;background:var(--card2);flex:none;cursor:pointer}.uqd.fail{opacity:.75}
 
 .clrow{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:12px;background:var(--card2);cursor:pointer}.clrow small{display:block;color:var(--mut,#999);margin-top:2px}
+/* gallery: works in a narrow window (half screen): the girls wrap onto rows, the sort / filter controls sit on their own row */
+#galTabs.galtabs{flex-direction:column;align-items:stretch;padding:0 12px;gap:8px}
+#galTabs .gtabs{flex-wrap:wrap;overflow:visible}
+#galTabs .gtools{flex-wrap:wrap;gap:6px}
+#galTabs .gtools select{padding:5px 8px;border-radius:10px;font-size:12.5px;max-width:100%}
+#view-gallery .gallery{padding:12px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+#view-gallery{overflow-y:auto}
