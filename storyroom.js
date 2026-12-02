@@ -216,7 +216,7 @@ module.exports = function storyRoom(ctx) {
       s.bible.cast = j.cast.filter(c => { if (!c?.name || MINOR_RE.test(`${c.role}`) || c.name.toLowerCase() === me || /protagonist|the player/i.test(c.role || '') || dup(c.name)) return false; seen.push(c.name.toLowerCase()); return true; }).slice(0, 10);
       save(s);
     }
-    const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-22 concrete danbooru tags, comma separated: ONE hair color + style, eye color, body, outfit pieces, accessories. No abstract ideas, no pose, no prefixes","look":{"height":"tall|average|petite","build":"slim|athletic|curvy|voluptuous","bust":"small|medium|large|huge","hair":"color, length, style","eyes":"","skin":"","face":"face shape, marks","outfit":"concrete pieces","accessories":""},"personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
+    const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-22 concrete danbooru tags, comma separated: ONE hair color + style, eye color, body, outfit pieces, accessories. No abstract ideas, no pose, no prefixes","look":{${BODY_FIELDS},"hair":"color, length, style","eyes":"","skin":"","face":"face shape, marks","outfit":"concrete pieces","accessories":""},"personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
       `"want":"","fear":"","secret":"","arc":"how they change across the 3 acts","relation":"to the protagonist at the start","first_line":"what they say when first met","voice":"voice for TTS in 6-10 words","faction":"",${KIT}}`;
     const els = s.bible.elements.map(e => e.name).join(', ');
     for (const [ci, c] of s.bible.cast.entries()) {
@@ -225,7 +225,7 @@ module.exports = function storyRoom(ctx) {
         Object.assign(c, { light: true, approved: true, personality: c.personality || '', image_tags: '' }); note(s, `Character ${ci + 1} of ${s.bible.cast.length}: supporting man, kept light`); save(s); continue; }
       const others = s.bible.cast.filter(x => x !== c && x.personality).map(x => `${x.name}: ${String(x.personality).slice(0, 60)}`).join(' | ');
       const { obj, score } = await loop(s, `Character ${ci + 1} of ${s.bible.cast.length}`,
-        () => askJSON(WRITER, `${ctxt}\n\nOTHER CHARACTERS (stay distinct from them): ${others || '-'}\nElements: ${els}\n\nWrite the full profile of ${c.name}, ${c.role} (${c.importance}). Return ${shape}`, 1900, 0.9, j => j.name && j.personality && j.kit),
+        () => askJSON(WRITER, `${ctxt}\n\nOTHER CHARACTERS (stay distinct from them): ${others || '-'}\nElements: ${els}\n\nWrite the full profile of ${c.name}, ${c.role} (${c.importance}). Women in the cast differ in body and vibe (petite and cute, tall, curvy, mature…); unless the story needs otherwise she is: ${BODY_HINT()}. Return ${shape}`, 1900, 0.9, j => j.name && j.personality && j.kit),
         (o) => askJSON(CRITIC, `${ctxt}\n\nOTHER CHARACTERS: ${others || '-'}\n\nPROFILE:\n${JSON.stringify(o)}\n\nCheck: memorable and distinct voice, fits the outline and world, flaw is real, secret matters to the plot, kit matches who they are, adult, gender matches the role and look, image_tags are concrete visual tags with no contradictions (one hair color, one outfit). ${RUBRIC(['distinct', 'depth', 'plot_fit', 'kit_fit'])}`, 600, 0.3, j => j.scores),
         (o, iss) => askJSON(WRITER, `${ctxt}\n\nPROFILE:\n${JSON.stringify(o)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the profile fixing the notes. Same JSON shape ${shape}`, 1900, 0.85, j => j.name && j.personality && j.kit),
         (o) => [...(MINOR_RE.test(`${o.role} ${o.appearance} ${o.image_tags}`) || (+o.age && +o.age < 18) ? [{ where: 'age', problem: 'must be an adult', fix: 'make them 18+' }] : []),
@@ -294,10 +294,22 @@ module.exports = function storyRoom(ctx) {
   const HAIR = /\b(black|white|silver|blonde|blond|red|pink|blue|green|purple|brown|grey|gray|orange)[ _]hair\b/i;
   // her look profile -> prompt (same rules as public/look.js): always an adult woman, height/build/bust spelled out
 const noun = (v, n, re) => { v = String(v || '').trim(); return !v ? '' : re.test(v) ? v : v + ' ' + n; };
+// body types vary: petite and cute, average, tall, curvy, mature… (all adult women). A random archetype is suggested only when the card says nothing.
+const BODY_ARCH = [
+  ['petite', 'petite, slender', 'small', 'cute'], ['petite', 'petite, slim', 'medium', 'cute'], ['short', 'small frame, soft', 'small', 'gentle'],
+  ['average', 'slim', 'medium', 'cool'], ['average', 'athletic, toned', 'small', 'sporty'], ['average', 'slender', 'medium', 'elegant'], ['average', 'soft, plump', 'large', 'gentle'],
+  ['average', 'curvy', 'large', 'sultry'], ['tall', 'slender, long legs', 'medium', 'elegant'], ['tall', 'athletic, muscular', 'medium', 'tomboyish'],
+  ['tall', 'curvy, wide hips', 'large', 'mature'], ['average', 'voluptuous', 'huge', 'mature'],
+];
+const randomBody = () => { const [height, build, bust, vibe] = BODY_ARCH[Math.floor(Math.random() * BODY_ARCH.length)]; return { height, build, bust, vibe }; };
+const BODY_HINT = () => { const b = randomBody(); return `${b.height} height, ${b.build} build, ${b.bust} bust, ${b.vibe} vibe`; };
+const BODY_FIELDS = '"height":"petite|short|average|tall","build":"petite|slender|slim|athletic|toned|soft|plump|curvy|voluptuous|muscular (one or two words)","bust":"small|medium|large|huge","vibe":"cute|gentle|cool|elegant|sporty|tomboyish|sultry|mature"';
+const VIBE_TAG = { cute: 'cute', gentle: 'gentle smile', cool: 'cool beauty', elegant: 'elegant', sporty: 'sporty', tomboyish: 'tomboy', sultry: 'seductive', mature: 'mature female' };
+const stripForcedAge = (t) => String(t || '').split(',').map(x => x.trim()).filter(x => x && !/^(mature female|mature woman|petite adult woman)$/i.test(x)).join(', ');
 function lookTags(L) {
   if (!L || typeof L !== 'object') return '';
   const age = +L.age || 0, h = String(L.height || '').toLowerCase(), bust = String(L.bust || '').toLowerCase().replace(/\s*(breasts?|bust)\s*$/, '');
-  return ['adult woman', 'mature female', age >= 30 ? 'mature woman' : '', /tall/.test(h) ? 'tall female' : /petite|short/.test(h) ? 'petite adult woman' : '',
+  return ['adult woman', VIBE_TAG[String(L.vibe || '').toLowerCase()] || '', age >= 30 && !/cute/i.test(L.vibe || '') ? 'mature female' : '', /tall/.test(h) ? 'tall female' : /petite/.test(h) ? 'petite' : /short/.test(h) ? 'short' : '',
     L.build, bust ? `${bust} breasts` : '', L.hair, noun(L.eyes, 'eyes', /eye/), noun(L.skin, 'skin', /skin/), L.face, L.outfit, L.accessories, String(L.extra || '').length < 70 ? L.extra : '']
     .flatMap(x => String(x || '').split(',')).map(x => x.trim()).filter((x, i, a) => x && a.indexOf(x) === i).join(', ').replace(/_/g, ' ');
 }
@@ -408,14 +420,14 @@ function cleanTags(t, gender) {
     for (const c of (s.bible.cast || []).filter(c => !c.light && !(c.look && typeof c.look === 'object'))) {
       try {
         setLabel(cur, `Appearance profile: ${c.name}`);
-        c.look = await askJSON(WRITER, `Character: ${c.name}, ${c.role || ''}, age ${c.age || 25}.\nAppearance: ${c.appearance || ''}\nTags: ${c.image_tags || ''}\n\nWrite her permanent visual profile. She is an adult woman. Return {"height":"tall|average|petite","build":"slim|athletic|curvy|voluptuous","bust":"small|medium|large|huge","hair":"color, length, style","eyes":"","skin":"","face":"face shape, marks","outfit":"concrete pieces","accessories":""}`,
+        c.look = await askJSON(WRITER, `Character: ${c.name}, ${c.role || ''}, age ${c.age || 25}.\nAppearance: ${c.appearance || ''}\nTags: ${c.image_tags || ''}\n\nWrite her permanent visual profile. She is an adult woman. Keep what her appearance says; if it says nothing about her body use: ${BODY_HINT()}. Return {${BODY_FIELDS},"hair":"color, length, style","eyes":"","skin":"","face":"face shape, marks","outfit":"concrete pieces","accessories":""}`,
           400, 0.4, j => j && (j.hair || j.build));
       } catch (e) { if (e.pause) throw e; c.look = {}; }
       c.look.age = Math.max(20, +c.age || 25);
       c.image_tags = [lookTags(c.look), c.image_tags].filter(Boolean).join(', ');
       save(s);
     }
-    for (const c of s.bible.cast || []) c.image_tags = cleanTags(c.image_tags, c.gender);
+    for (const c of s.bible.cast || []) c.image_tags = cleanTags(c.look && typeof c.look === 'object' && !c.light ? [lookTags(c.look), stripForcedAge(c.image_tags)].filter(Boolean).join(', ') : c.image_tags, c.gender);   // the look decides her body and age, old baked-in maturity tags go
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
     if (!s.assets.queue.some(x => x.k === 'body')) {   // stories made before full-body art: add it after the portraits and cut sprites from it
@@ -446,7 +458,7 @@ function cleanTags(t, gender) {
         }
         else if (a.k === 'body') {   // 2) full body drawn from her face close-up (face-locked strongly, same tags and outfit)
           const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!c) { a.done = true; continue; }
-          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), facing viewer, looking at viewer, mature female, plain studio background`, 768, 1344, ref, { faceDetailOnly: true });
+          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), facing viewer, looking at viewer, plain studio background`, 768, 1344, ref, { faceDetailOnly: true });
           wf['7'].inputs.text += ', (head out of frame, cropped head:1.4), (leg up, raised leg, foot on object, sitting, kneeling, crouching:1.3), (bad anatomy, deformed legs, extra legs, twisted body:1.3), props, furniture, statue, child, loli, close-up, portrait, cropped legs, out of frame, multiple views';
           c.body = await paint(s, ref ? 'imageface' : 'image', wf); s.assets.bodies ||= {};
           s.assets.bodies[c.name] = await asFaceRef(c.body, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}_body.png`); a.url = c.body; }

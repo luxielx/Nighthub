@@ -153,8 +153,8 @@ async function aiPerson(w, sketch) {
     `World: ${w.name}. ${w.tagline || ''} Tone: ${w.tone || ''}\nLore: ${(w.lore || '').slice(0, 500)}\n${w.conflict ? 'Conflict: ' + w.conflict + '\n' : ''}${w.naming ? 'Naming style: ' + w.naming + '\n' : ''}Character sketch: ${sketch.name}, ${sketch.role || ''}. Look: ${sketch.look || '?'}. Personality: ${sketch.personality || '?'}${sketch.faction ? '. Faction: ' + sketch.faction : ''}${sketch.want ? '. Wants: ' + sketch.want : ''}${sketch.secret ? '. Secret: ' + sketch.secret : ''}\n\n` +
     `Return {"name":"","gender":"female|male|other","age":"number 18+","appearance":"2-3 sentences","personality":"2-3 sentences incl. flaws and what wins her/him over",` +
     `"speech":"how they talk, one sentence","background":"3-4 sentences tied to the world, with a secret or a want","image_tags":"15-25 Danbooru tags for their look: 1girl/1boy, hair, eyes, body, outfit",` +
-    `"look":{"height":"tall|average|petite","build":"slim|athletic|curvy|voluptuous","bust":"small|medium|large|huge","hair":"color, length, style","eyes":"","skin":"","face":"","outfit":"concrete pieces","accessories":""},` +
-    `"first_mes":"their opening line when meeting the player: *action* and \\"dialogue\\", 2-3 sentences"}`, 700, 0.85);
+    `"look":{${BODY_FIELDS},"hair":"color, length, style","eyes":"","skin":"","face":"","outfit":"concrete pieces","accessories":""},` +
+    `"first_mes":"their opening line when meeting the player: *action* and \\"dialogue\\", 2-3 sentences"}\nWomen differ in body and vibe (petite and cute, tall, curvy, mature…). Unless the sketch says otherwise she is: ${BODY_HINT()}.`, 700, 0.85);
 }
 async function makeFullCharacter(w, npc, withPortrait, onStep) {
   onStep?.('Writing character…');

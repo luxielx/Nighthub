@@ -315,7 +315,7 @@ function systemPrompt() {
     `Write only ${n}'s next reply: vivid and immersive, *actions in asterisks*, "dialogue in quotes", 1-4 paragraphs. Stay in character, show emotion and initiative, and never write ${S.user}'s words or actions.`,
     d.system_prompt ? `\n${d.system_prompt}` : '',
     `\n[${n}'s description]\n${d.description || ''}`,
-    typeof lookOf === 'function' && lookOf(me) ? `\n[${n}'s look, keep it consistent]\n${lookTags(lookOf(me)).replace(/^adult woman, mature female, /, '')}` : '',
+    typeof lookOf === 'function' && lookOf(me) ? `\n[${n}'s look, keep it consistent]\n${lookTags(lookOf(me)).replace(/^adult woman, /, '')}` : '',
     d.personality ? `\n[Personality]\n${d.personality}` : '',
     d.scenario ? `\n[Scenario]\n${d.scenario}` : '',
     typeof storyMemoryBlock === 'function' ? storyMemoryBlock(me) : '',
