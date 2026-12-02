@@ -1484,13 +1484,13 @@ const server = http.createServer(async (r, res) => {
       return json(res, 200, { ok: true, on: !!b.on });
     }
     // 🎤 voice messages from the phone: generated only when you tap them, then kept so they replay instantly
-    if (p === '/api/voicemsg' && r.method === 'POST') {
+    if (p === '/api/vmsg' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r, 40e6)), id = String(b.id || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 40); if (!id || !Array.isArray(b.parts)) return json(res, 400, { error: 'bad request' });
       const dir = path.join(ROOT, 'data', 'voicemsg'); fs.mkdirSync(dir, { recursive: true });
-      const urls = b.parts.slice(0, 20).map((x, i) => { fs.writeFileSync(path.join(dir, `${id}_${i}.wav`), Buffer.from(String(x), 'base64')); return `/voicemsg/${id}_${i}.wav`; });
+      const urls = b.parts.slice(0, 20).map((x, i) => { fs.writeFileSync(path.join(dir, `${id}_${i}.wav`), Buffer.from(String(x), 'base64')); return `/vmsg/${id}_${i}.wav`; });
       return json(res, 200, { urls });
     }
-    if (p.startsWith('/voicemsg/') && r.method === 'GET') {
+    if (p.startsWith('/vmsg/') && r.method === 'GET') {
       const f = path.join(ROOT, 'data', 'voicemsg', path.basename(p)); if (!/\.wav$/.test(f) || !fs.existsSync(f)) return json(res, 404, { error: 'not found' });
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': fs.statSync(f).size, 'Cache-Control': 'max-age=604800' }); return fs.createReadStream(f).pipe(res);
     }

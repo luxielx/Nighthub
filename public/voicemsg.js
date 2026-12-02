@@ -68,7 +68,7 @@ async function playVoiceMsg(c, i) {
       const voice = voiceFor(c); if (!voice) throw new Error('pick a voice for her first (chat header → voice)');
       const wavs = await ttsParts(v.desc, voice);
       const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      const j = await fetch('/api/voicemsg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, parts: wavs }) }).then(r => r.json());
+      const j = await fetch('/api/vmsg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, parts: wavs }) }).then(r => r.json());
       if (!j.urls) throw new Error(j.error || 'could not save the voice message');
       v.urls = j.urls; v.secs = wavs.reduce((a, b) => { const u = Uint8Array.from(atob(b.slice(0, 64)), x => x.charCodeAt(0)); const dv = new DataView(u.buffer); const sr = dv.getUint32(24, true) || 24000; return a + ((b.length * 3 / 4) - 44) / (sr * 2); }, 0);
       v.state = 'ready'; await saveThread(c.file);
