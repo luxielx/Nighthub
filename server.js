@@ -687,13 +687,15 @@ async function installChatterbox() {
   if (!fs.existsSync(path.join(CB_OVERLAY, '.installed'))) {
     setupLog('Installing Chatterbox (ComfyUI\'s AMD PyTorch is reused)…');
     // pinned like chatterbox wants, minus torch/numpy (ComfyUI's stay)
-    await pipIn(['chatterbox-tts', 'transformers==4.46.3', 'tokenizers==0.20.3', 'diffusers==0.29.0', 'conformer==0.3.2', 'resemble-perth', 's3tokenizer', 'librosa', 'pyloudnorm', 'omegaconf', 'antlr4-python3-runtime==4.9.3', 'einops', 'onnx']);
+    await pipIn(['chatterbox-tts', 'transformers==4.46.3', 'tokenizers==0.20.3', 'diffusers==0.29.0', 'conformer==0.3.2', 'resemble-perth', 's3tokenizer', 'librosa', 'pyloudnorm', 'omegaconf', 'antlr4-python3-runtime==4.9.3', 'einops', 'onnx', 'huggingface-hub>=0.23.2,<1.0']);
     const MOD = { librosa: 'librosa', soundfile: 'soundfile', audioread: 'audioread', soxr: 'soxr', lazy_loader: 'lazy_loader', numba: 'numba', llvmlite: 'llvmlite', pooch: 'pooch', decorator: 'decorator', msgpack: 'msgpack',
       joblib: 'joblib', sklearn: 'scikit-learn', scipy: 'scipy', future: 'future', perth: 'resemble-perth', s3tokenizer: 's3tokenizer', conformer: 'conformer', diffusers: 'diffusers==0.29.0', omegaconf: 'omegaconf', yaml: 'pyyaml',
       onnx: 'onnx', einops: 'einops', pyloudnorm: 'pyloudnorm', regex: 'regex', importlib_metadata: 'importlib_metadata', zipp: 'zipp', safetensors: 'safetensors', huggingface_hub: 'huggingface_hub', tqdm: 'tqdm', spacy_pkuseg: 'spacy-pkuseg', pykakasi: 'pykakasi', jaconv: 'jaconv' };
-    for (let i = 0; i < 14; i++) {   // import it; add whatever module is still missing; repeat
+    for (let i = 0; i < 20; i++) {   // import it; add whatever module is still missing; repeat
       const out = await new Promise(ok => execFile(py, ['-c', 'import chatterbox.tts_turbo'], { env: { ...process.env, ...cbEnv() }, windowsHide: true, timeout: 180e3 }, (e, so, se) => ok(e ? String(se || e.message) : '')));
       if (!out) break;
+      const need = out.match(/([A-Za-z0-9_.-]+(?:[<>=!~]=?[^\s,]+)(?:,[<>=!~]=?[^\s,]+)*) is required for a normal functioning/);   // a pinned version clashes with ComfyUI's: pin it in the overlay
+      if (need) { setupLog(`Pinning ${need[1]}`); await pipIn([need[1]]); continue; }
       const m = out.match(/No module named '([\w.]+)'/); if (!m) throw new Error('Chatterbox does not load: ' + out.trim().split('\n').slice(-2).join(' ').slice(0, 300));
       const mod = m[1].split('.')[0]; setupLog(`Adding missing package: ${mod}`); await pipIn([MOD[mod] || mod]);
     }
