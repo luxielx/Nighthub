@@ -564,9 +564,9 @@ function currentArt() {
 function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
 function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch lower CFG (softer skin); full body a few more steps (hands, feet)
   const k = wf['3']?.inputs; if (!k) return;
-  if (shot === 'place') k.steps = Math.max(18, Math.round(k.steps * 0.8));
-  else if (shot === 'close') k.cfg = Math.max(3.5, +(k.cfg - 0.5).toFixed(1));
-  else if (shot === 'full') k.steps = Math.min(36, k.steps + 4);
+  if (shot === 'place' && k.steps > 12) k.steps = Math.max(18, Math.round(k.steps * 0.8));
+  else if (shot === 'close' && k.cfg > 4) k.cfg = +(k.cfg - 0.5).toFixed(1);
+  else if (shot === 'full') k.steps = Math.min(40, k.steps + Math.max(1, Math.round(k.steps * 0.15)));
 }
 function hiresPass(wf, upscaler) {
   const k = wf['3'].inputs, lat = wf['5']?.inputs; if (!lat || lat.width * lat.height > 1300000) return;   // already big
@@ -575,7 +575,7 @@ function hiresPass(wf, upscaler) {
     wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['40', 0], upscale_method: 'lanczos', scale_by: 0.375 } }; }
   else wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['8', 0], upscale_method: 'lanczos', scale_by: 1.5 } };
   wf['43'] = { class_type: 'VAEEncode', inputs: { pixels: ['42', 0], vae: ['4', 2] } };
-  wf['44'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: Math.max(12, Math.round(k.steps * 0.55)), cfg: k.cfg, sampler_name: k.sampler_name, scheduler: k.scheduler, denoise: 0.4, model: k.model, positive: k.positive, negative: k.negative, latent_image: ['43', 0] } };
+  wf['44'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: k.steps <= 12 ? Math.max(4, Math.round(k.steps * 0.6)) : Math.max(12, Math.round(k.steps * 0.55)), cfg: k.cfg, sampler_name: k.sampler_name, scheduler: k.scheduler, denoise: 0.4, model: k.model, positive: k.positive, negative: k.negative, latent_image: ['43', 0] } };
   wf['45'] = { class_type: 'VAEDecode', inputs: { samples: ['44', 0], vae: ['4', 2] } };
   for (const id of ['30', '34', '9']) { const n = wf[id]?.inputs; if (!n) continue; for (const key of ['image', 'images']) if (Array.isArray(n[key]) && n[key][0] === '8') n[key] = ['45', 0]; }   // the face fix and the saved picture use the sharp version
 }
@@ -653,8 +653,39 @@ async function uploadToComfy(url, name = `nighthub_${Date.now()}.png`) {
   const up = await fetch('/comfy/upload/image', { method: 'POST', body: fd }).then(r => r.json());
   return { name: up.subfolder ? `${up.subfolder}/${up.name}` : up.name, blob };
 }
+// Wan 2.2 14B image-to-video (GGUF) with the Lightning 4-step LoRAs: high-noise expert for the first 2 steps, low-noise for the last 2
+async function wan14Workflow(imageUrl, o) {
+  const { name, blob } = await uploadToComfy(imageUrl);
+  const bmp = await createImageBitmap(blob), r16 = (v) => Math.max(16, Math.round(v / 16) * 16);
+  const scale = o.res / Math.min(bmp.width, bmp.height), w = r16(bmp.width * scale), h = r16(bmp.height * scale);
+  const len = Math.min(81, Math.max(17, Math.round(((o.frames || 73) - 1) / 4) * 4 + 1));   // 16 fps, 4n+1 frames
+  const smooth = o.smooth && addonOk('rife');
+  const wf = {
+    '1': { class_type: 'UnetLoaderGGUF', inputs: { unet_name: 'Wan2.2-I2V-A14B-HighNoise-Q4_K_S.gguf' } },
+    '2': { class_type: 'UnetLoaderGGUF', inputs: { unet_name: 'Wan2.2-I2V-A14B-LowNoise-Q4_K_S.gguf' } },
+    '3': { class_type: 'LoraLoaderModelOnly', inputs: { model: ['1', 0], lora_name: 'wan22_i2v_lightning_high.safetensors', strength_model: 1 } },
+    '4': { class_type: 'LoraLoaderModelOnly', inputs: { model: ['2', 0], lora_name: 'wan22_i2v_lightning_low.safetensors', strength_model: 1 } },
+    '5': { class_type: 'ModelSamplingSD3', inputs: { model: ['3', 0], shift: 5 } },
+    '6': { class_type: 'ModelSamplingSD3', inputs: { model: ['4', 0], shift: 5 } },
+    '7': { class_type: 'CLIPLoader', inputs: { clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', type: 'wan', device: 'default' } },
+    '8': { class_type: 'CLIPTextEncode', inputs: { text: o.pos, clip: ['7', 0] } },
+    '9': { class_type: 'CLIPTextEncode', inputs: { text: `${o.neg}, ${SAFE_NEG}`, clip: ['7', 0] } },
+    '10': { class_type: 'VAELoader', inputs: { vae_name: 'wan_2.1_vae.safetensors' } },
+    '13': { class_type: 'LoadImage', inputs: { image: name } },
+    '14': { class_type: 'WanImageToVideo', inputs: { positive: ['8', 0], negative: ['9', 0], vae: ['10', 0], width: w, height: h, length: len, batch_size: 1, start_image: ['13', 0] } },
+    '15': { class_type: 'KSamplerAdvanced', inputs: { model: ['5', 0], add_noise: 'enable', noise_seed: Math.floor(Math.random() * 1e15), steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', positive: ['14', 0], negative: ['14', 1], latent_image: ['14', 2], start_at_step: 0, end_at_step: 2, return_with_leftover_noise: 'enable' } },
+    '16': { class_type: 'KSamplerAdvanced', inputs: { model: ['6', 0], add_noise: 'disable', noise_seed: 0, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', positive: ['14', 0], negative: ['14', 1], latent_image: ['15', 0], start_at_step: 2, end_at_step: 10000, return_with_leftover_noise: 'disable' } },
+    '17': { class_type: 'VAEDecode', inputs: { samples: ['16', 0], vae: ['10', 0] } },
+  };
+  let out = ['17', 0], fps = 16;
+  if (smooth) { wf['30'] = { class_type: 'FrameInterpolationModelLoader', inputs: { model_name: 'rife_v4.26.safetensors' } }; wf['31'] = { class_type: 'FrameInterpolate', inputs: { interp_model: ['30', 0], images: out, multiplier: 2 } }; out = ['31', 0]; fps = 32; }
+  wf['11'] = { class_type: 'CreateVideo', inputs: { images: out, fps } };
+  wf['12'] = { class_type: 'SaveVideo', inputs: { video: ['11', 0], filename_prefix: 'nighthub/video', format: 'auto', codec: 'auto' } };
+  return wf;
+}
 // o: {pos, neg, frames, res, clips, turbo, smooth}
 async function wanWorkflow(imageUrl, o) {
+  if (o.hq && typeof addonOk === 'function' && addonOk('wan14')) return wan14Workflow(imageUrl, o);
   const { name, blob } = await uploadToComfy(imageUrl);
   const bmp = await createImageBitmap(blob);
   const r32 = (v) => Math.max(32, Math.round(v / 32) * 32);
@@ -723,7 +754,7 @@ async function aiOptions(kind, ctx, base) {
   else if (ctx === 'chat') ask = `Character: ${pc.name}\nAppearance: ${appearance}\n${extra ? 'Her usual tags: ' + extra + '\n' : ''}${outfitT ? 'She is currently wearing (use these clothing tags unless the scene says otherwise): ' + outfitT + '\n' : ''}Recent scene:\n${sceneText()}\n\nSuggest 4 different pictures of ${pc.name} in THIS exact moment of the story: e.g. a close-up portrait, a full-body shot, a point-of-view shot, a wide shot with the setting. Return JSON: {"options":[{"title":"2-4 words","prompt":"25-40 Danbooru tags: 1girl, solo, hair, eyes, outfit, expression, pose, setting, lighting, camera angle"}]}`;
   else ask = `${pc && ctx !== 'studio' ? `Character: ${pc.name}\nAppearance: ${appearance}\n` : ''}Base prompt: ${base || '(none: invent)'}\n\nSuggest 4 distinct variations (different poses, framing, mood, lighting or setting) for an anime image model. Return JSON: {"options":[{"title":"2-4 words","prompt":"25-40 Danbooru tags"}]}`;
   const r = await fetch('/kobold/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-    messages: [{ role: 'system', content: 'You are a visual director for an anime image and video generator. All characters are adults. Reply with one valid JSON object only.' + (kind === 'video' ? '' : modelGuide(preferredStyle(ctx))) }, { role: 'user', content: ask }], max_tokens: 900, temperature: 0.8 }) });
+    messages: [{ role: 'system', content: 'You are a visual director for an anime image and video generator. All characters are adults. Reply with one valid JSON object only.' + (kind === 'video' ? '\nVIDEO MODEL: Wan 2.2 image-to-video. Describe the motion in plain sentences: what she does (one clear action), how the camera moves (slow push in, pan, static), and small natural details (hair moving in the wind, blinking, breathing). Keep it to one shot of 3-5 seconds; no scene changes.' : modelGuide(preferredStyle(ctx))) }, { role: 'user', content: ask }], max_tokens: 900, temperature: 0.8 }) });
   if (r.status === 503) throw new Error('Chat AI is paused for a GPU job');
   if (!r.ok) throw new Error('Chat AI unavailable');
   const t = (await r.json()).choices?.[0]?.message?.content || '';
@@ -743,7 +774,7 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
       <div class="row wrap">
         ${isVid ? `<label>Length <select id="gdLen"><option value="49:1">2 s</option><option value="73:1" selected>3 s</option><option value="121:1">5 s</option><option value="121:2">10 s</option><option value="121:3">15 s</option></select></label>
           <label>Quality <select id="gdRes"><option value="480" selected>480p · fast</option><option value="704">704p · slow</option></select></label>
-          <label>Speed <select id="gdTurbo"><option value="1" ${addonOk('turbo') ? 'selected' : 'disabled'}>⚡ Turbo${addonOk('turbo') ? '' : ' (install in Settings)'}</option><option value="0" ${addonOk('turbo') ? '' : 'selected'}>Quality (slow)</option></select></label>
+          <label>Speed <select id="gdTurbo"><option value="1" ${addonOk('turbo') ? 'selected' : 'disabled'}>⚡ Turbo${addonOk('turbo') ? '' : ' (install in Settings)'}</option><option value="0" ${addonOk('turbo') ? '' : 'selected'}>Quality (slow)</option><option value="hq" ${addonOk('wan14') ? '' : 'disabled'}>🎞 Best motion (Wan 14B)${addonOk('wan14') ? '' : ' (install in Settings)'}</option></select></label>
           <label>Decode <select id="gdDec"><option value="fast" ${addonOk('fastvae') ? 'selected' : 'disabled'}>⚡ Fast (seconds)${addonOk('fastvae') ? '' : ' (install in Settings)'}</option><option value="best" ${addonOk('fastvae') ? '' : 'selected'}>Best quality (~3 min)</option></select></label>
           <label class="switch"><input type="checkbox" id="gdSmooth" ${addonOk('rife') ? 'checked' : 'disabled'}><span></span> Smooth 48 fps</label>`
         : `<label>Style <select id="gdStyle">${styleOptions(styleId)}</select></label>
@@ -768,7 +799,7 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
     $('#gdReset').onclick = () => { $('#gdNeg').value = isVid ? S.vidNeg : styleNeg(styleId); const p = $('#gdPos').value; if (!isVid && !p.startsWith(stylePos(styleId))) $('#gdPos').value = fullPos(p); };
     $('#gdGo').onclick = () => {
       const o = { pos: $('#gdPos').value.trim(), neg: $('#gdNeg').value.trim() };
-      if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number); o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.turbo = $('#gdTurbo').value === '1'; o.smooth = $('#gdSmooth').checked; o.fastDecode = $('#gdDec').value === 'fast'; }
+      if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number); o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.turbo = $('#gdTurbo').value === '1'; o.hq = $('#gdTurbo').value === 'hq'; o.smooth = $('#gdSmooth').checked; o.fastDecode = $('#gdDec').value === 'fast'; }
       else {
         [o.w, o.h] = $('#gdSize').value.split('x').map(Number); o.count = +$('#gdCount').value; o.style = styleId;
         if ($('#gdFace')?.checked) o.face = who();

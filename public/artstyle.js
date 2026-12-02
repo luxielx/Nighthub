@@ -20,7 +20,15 @@ const ART_STYLES = [
   { id: 'retro', name: '90s retro anime', tags: 'retro artstyle, 1990s (style), cel animation, film grain, muted colors', best: ['noob', 'anime'] },
   { id: 'ghibli', name: 'Soft hand-drawn (Ghibli-like)', tags: 'studio ghibli style, hand-drawn, watercolor background, soft natural colors', best: ['noob', 'anime'] },
   { id: 'shinkai', name: 'Shinkai skies', tags: 'makoto shinkai style, vivid sky, light rays, lens flare, detailed scenery', best: ['noob', 'anime'] },
-  { id: 'semireal', name: 'Semi-realistic 2.5D', tags: 'semi-realistic, 2.5d, detailed skin texture, realistic lighting, anime face', best: ['wai', '3d'] },
+  { id: 'semireal', name: 'Semi-realistic 2.5D', tags: 'semi-realistic, 2.5d, detailed skin texture, realistic lighting, anime face', best: ['semi', 'wai', '3d'] },
+  { id: 'photo', name: 'Photo portrait', tags: 'RAW photo, natural skin texture, soft window light, 85mm, shallow depth of field, film grain', best: ['real', 'jugg'] },
+  { id: 'cinema', name: 'Cinematic movie still', tags: 'cinematic still, anamorphic lens, dramatic rim light, color graded, film grain, wide shot', best: ['jugg', 'real'] },
+  { id: 'cosplay', name: 'Cosplay photo', tags: 'cosplay photo, real person, detailed costume, studio lighting, photorealistic', best: ['real', 'jugg', 'semi'] },
+  { id: 'glamour', name: 'Glamour / magazine', tags: 'fashion magazine photo, glamour lighting, beauty retouch, bokeh, elegant pose', best: ['jugg', 'real'] },
+  { id: 'pixar', name: '3D animated movie (Pixar-like)', tags: '3d render, stylized 3d animation, expressive face, big eyes, soft global illumination, vibrant colors', best: ['toon3d', '3d'] },
+  { id: 'fantasy', name: 'Painterly fantasy art', tags: 'fantasy digital painting, concept art, intricate, dramatic lighting, rich colors', best: ['paint', 'semi', 'noob'] },
+  { id: 'comic', name: 'Western comic', tags: 'western comic style, bold ink outlines, halftone shading, flat colors, dynamic pose', best: ['paint', 'noob'] },
+  { id: 'darkfantasy', name: 'Dark fantasy oil painting', tags: 'oil painting, dark fantasy, chiaroscuro, textured brush strokes, moody', best: ['paint', 'semi'] },
   { id: 'glossy3d', name: 'Glossy 3D', tags: '3d, 3dcg, octane render, subsurface scattering, soft volumetric lighting', best: ['3d'] },
   { id: 'watercolor', name: 'Watercolor', tags: 'watercolor (medium), traditional media, soft edges, paper texture', best: ['noob', 'anime'] },
   { id: 'ink', name: 'Ink sketch', tags: 'sketch, ink (medium), rough lineart, limited palette', best: ['noob'] },
@@ -31,6 +39,11 @@ const MODEL_NOTE = {
   wai: 'Vivid Illustrious anime; good with game styles and the strongest for explicit scenes.',
   nova: 'Bright, high-contrast gacha look: splash art, NIKKE-style cards.',
   '3d': 'Glossy 3D game-cutscene look: in-game 3D models, 2.5D.',
+  semi: 'Semi-realistic 2.5D: anime faces with realistic skin and light; still reads anime tags.',
+  real: 'Photorealistic people (RealVisXL): real photos, natural skin and eyes. Not for anime looks.',
+  jugg: 'Cinematic photorealism (Juggernaut): dramatic light, full body, scenes.',
+  toon3d: '3D animated-movie look (DynaVision): Pixar / DreamWorks-style characters.',
+  paint: 'Painterly fantasy and concept art (DreamShaper Turbo); very fast.',
 };
 const ART = { ctx: null, ctxAt: 0 };
 const modelName = (id) => STY.find(x => x.id === id)?.name || id;

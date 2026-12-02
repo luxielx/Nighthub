@@ -394,9 +394,9 @@ function cleanTags(t, gender) {
   function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
   function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch lower CFG (softer skin); full body a few more steps (hands, feet)
     const k = wf['3']?.inputs; if (!k) return;
-    if (shot === 'place') k.steps = Math.max(18, Math.round(k.steps * 0.8));
-    else if (shot === 'close') k.cfg = Math.max(3.5, +(k.cfg - 0.5).toFixed(1));
-    else if (shot === 'full') k.steps = Math.min(36, k.steps + 4);
+    if (shot === 'place' && k.steps > 12) k.steps = Math.max(18, Math.round(k.steps * 0.8));
+    else if (shot === 'close' && k.cfg > 4) k.cfg = +(k.cfg - 0.5).toFixed(1);
+    else if (shot === 'full') k.steps = Math.min(40, k.steps + Math.max(1, Math.round(k.steps * 0.15)));
   }
   function hiresPass(wf, upscaler) {
     const k = wf['3'].inputs, lat = wf['5']?.inputs; if (!lat || lat.width * lat.height > 1300000) return;   // already big
@@ -405,7 +405,7 @@ function cleanTags(t, gender) {
       wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['40', 0], upscale_method: 'lanczos', scale_by: 0.375 } }; }
     else wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['8', 0], upscale_method: 'lanczos', scale_by: 1.5 } };
     wf['43'] = { class_type: 'VAEEncode', inputs: { pixels: ['42', 0], vae: ['4', 2] } };
-    wf['44'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: Math.max(12, Math.round(k.steps * 0.55)), cfg: k.cfg, sampler_name: k.sampler_name, scheduler: k.scheduler, denoise: 0.4, model: k.model, positive: k.positive, negative: k.negative, latent_image: ['43', 0] } };
+    wf['44'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: k.steps <= 12 ? Math.max(4, Math.round(k.steps * 0.6)) : Math.max(12, Math.round(k.steps * 0.55)), cfg: k.cfg, sampler_name: k.sampler_name, scheduler: k.scheduler, denoise: 0.4, model: k.model, positive: k.positive, negative: k.negative, latent_image: ['43', 0] } };
     wf['45'] = { class_type: 'VAEDecode', inputs: { samples: ['44', 0], vae: ['4', 2] } };
     for (const id of ['30', '34', '9']) { const n = wf[id]?.inputs; if (!n) continue; for (const key of ['image', 'images']) if (Array.isArray(n[key]) && n[key][0] === '8') n[key] = ['45', 0]; }   // the face fix and the saved picture use the sharp version
   }
