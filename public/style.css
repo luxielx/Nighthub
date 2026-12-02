@@ -1005,5 +1005,5 @@ body .app{padding-top:26px!important;box-sizing:border-box}
 .rbody{display:block;max-height:260px;margin:0 auto 10px;border-radius:12px}
 .fillrows{display:grid;gap:8px;margin:10px 0}
 .fillrow{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line,#222);border-radius:10px;cursor:pointer}
-.fillrow input{margin-top:3px}.fillrow b{display:block;font-size:13.5px}.fillrow small{display:block;color:var(--dim,#888);font-size:12px}
+.fillrow input{margin-top:3px;width:auto;flex:none;order:-1}.fillrow>div{flex:1;min-width:0}.fillrow b{display:block;font-size:13.5px}.fillrow small{display:block;color:var(--dim,#888);font-size:12px}
 .fillrow .fwho{margin-top:3px;opacity:.8}
