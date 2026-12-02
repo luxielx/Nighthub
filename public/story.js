@@ -185,7 +185,7 @@ function openRelSheet(file) {
     <label class="glabel">Story so far <small>(her long-term memory, edit freely)</small><textarea id="relSum" rows="5" placeholder="Fills in automatically as the chat gets long.">${esc(chat.memory.summary)}</textarea></label>
     <label class="glabel">Facts she remembers <small>(one per line)</small><textarea id="relFacts" rows="4" placeholder="Names, promises, preferences… added automatically.">${esc(chat.memory.facts.join('\n'))}</textarea></label>
     <div class="row wrap">
-      ${me.avatar ? `<button class="ghost sm" id="relExpr" title="8 portraits (happy, shy, angry…) that switch with her mood">🎭 ${exprCache[me.file] && Object.keys(exprCache[me.file]).length ? 'Redo' : 'Make'} mood avatars</button>` : ''}
+      ${me.avatar ? `` : ''}
       <button class="ghost sm" id="relSumNow">🧠 Summarize older messages now</button>
       <button class="ghost sm" id="relReset" title="Back to the starting values of this difficulty">↺ Reset relationship</button>
     </div>

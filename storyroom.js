@@ -464,7 +464,7 @@ function cleanTags(t, gender) {
     if (s.art?.cg) s.bible.episodes.forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => add({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}` })));   // optional: off unless picked
     const STK = { happy: 'happy, big smile, sparkle, closed eyes', laugh: 'laughing, open mouth, tears of joy', angry: 'angry, puffed cheeks, anger vein', blush: 'blush, embarrassed, covering face with hands, peeking', cry: 'crying, streaming tears, wavy mouth', shock: 'surprised, wide eyes, open mouth, exclamation mark' };
     // stickers retired
-    s.bible.cast.filter(c => c.importance === 'main' && !c.light).forEach((c, i, all) => { for (const m of Object.keys(EXPR)) if (m !== 'neutral') add({ k: 'expr', who: c.name, mood: m, label: `Expressions: main character ${i + 1} of ${all.length}` }); });
+    // expressions retired: her portrait is used everywhere
     return q;
   }
   async function stAssets(s, w) {
@@ -486,7 +486,7 @@ function cleanTags(t, gender) {
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }   // a story follows its world's art style unless it picked its own
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
-    if (s.assets.queue.some(x => x.k === 'sticker' && !x.done)) { s.assets.queue = s.assets.queue.filter(x => x.k !== 'sticker' || x.done); save(s); }   // stickers are retired
+    if (s.assets.queue.some(x => (x.k === 'sticker' || x.k === 'expr') && !x.done)) { s.assets.queue = s.assets.queue.filter(x => !(x.k === 'sticker' || x.k === 'expr') || x.done); save(s); }   // stickers and expressions are retired
     if (!s.art?.cg && s.assets.queue.some(x => x.k === 'cg' && !x.done)) { s.assets.queue = s.assets.queue.filter(x => x.k !== 'cg' || x.done); save(s); }   // scene art is optional now
     if (s.assets.queue.some(x => x.k === 'body' || x.k === 'sprite') || (s.bible.cast || []).some(c => c.body || c.sprite)) {   // full body + sprites are retired: scenes and battles use her portrait
       const urls = (s.bible.cast || []).flatMap(c => [c.body, c.sprite]).filter(u => typeof u === 'string' && u.startsWith('/comfy/view'));
