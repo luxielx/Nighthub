@@ -3,7 +3,7 @@
 // State lives in localStorage, so a page reload continues where it left off.
 const AFK_KEY = 'nd_afk';
 let AFK = (() => { try { return JSON.parse(localStorage.getItem(AFK_KEY)) || null; } catch (e) { return null; } })();
-const afkSave = () => { try { localStorage.setItem(AFK_KEY, JSON.stringify(AFK)); } catch (e) {} renderAfkBar(); };
+let afkSave = () => { try { localStorage.setItem(AFK_KEY, JSON.stringify(AFK)); } catch (e) {} renderAfkBar(); };
 const afkPower = (b) => fetch('/api/power', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()).catch(() => ({}));
 
 async function toggleAfterQueue(on) {
