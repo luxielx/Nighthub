@@ -44,6 +44,7 @@ async function genPost(c) {
 }
 // ---- comments: threads, replies ----
 const cmId = (cm) => cm.id || ('c' + cm.t + (cm.by || '').slice(0, 6));
+const cmClean = (t) => String(t || '').replace(/\*[^*]*\*/g, '').replace(/\([^)]*\)/g, m => /\p{Extended_Pictographic}/u.test(m) ? m.slice(1, -1) : '').replace(/\s+/g, ' ').trim().replace(/^["“]+|["”]+$/g, '').trim();   // a comment is typed text: no *actions*
 const newCmId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const cardWorld = (c) => { const nd = c?.data?.extensions?.nightdeck || {}; return nd.world || nd.rpg?.world || null; };
 const socMates = (c) => { const w = cardWorld(c); return socGirls().filter(x => x.file !== c.file && cardWorld(x) === w); };   // only girls from the same world know each other (girls with no world share the everyday one)
@@ -63,7 +64,7 @@ function socThread(p, list, people, max = 4) {
   for (const x of (list || []).slice(0, max)) {
     const o = people.find(c => c.name === x.who || c.name.split(' ')[0] === String(x.who || '').split(' ')[0]); if (!o || !x.text) continue;
     const par = +x.re > 0 ? added[+x.re - 1] : null;
-    const cm = { id: newCmId(), by: o.file, text: String(x.text).trim().replace(/^["“]|["”]$/g, ''), t: Date.now() + (added.length + 1) * 45e3 };
+    const cm = { id: newCmId(), by: o.file, text: cmClean(x.text), t: Date.now() + (added.length + 1) * 45e3 };
     if (par && par.by !== o.file) cm.replyTo = cmId(par);
     (p.comments ||= []).push(cm); added.push(cm);
   }
@@ -77,16 +78,16 @@ const answered = (p, cm, who) => cm.ans || (p.comments || []).some(x => x.by ===
 async function answerMe(p, cm) {
   const who = answerer(p, cm), c = who && byFile(who); cm.ans = true; if (!c) return 0;
   const post = `${p.by === 'me' ? S.user : cmName(p.by)} posted: ${p.text}`;
-  const r = await llmOnce(`You are ${c.name} replying to ${S.user} in the comments on Glimmer, a social app. One short reply in your voice, emoji welcome, no quotes, no name prefix.${typeof moodLine === 'function' ? ` You feel ${moodLine(c)}.` : ''}`,
+  const r = await llmOnce(`You are ${c.name} replying to ${S.user} in the comments on Glimmer, a social app. One short typed reply in your voice, emoji welcome, no quotes, no name prefix, no *actions*.${typeof moodLine === 'function' ? ` You feel ${moodLine(c)}.` : ''}`,
     `${post}\nComments:\n${threadText(p, cm)}\n${c.name}'s reply to ${S.user}:`, 70, 0.9);
-  const text = r.trim().replace(/^["“]|["”]$/g, '').replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), ''); if (!text) return 0;
+  const text = cmClean(r).replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), ''); if (!text) return 0;
   p.comments.push({ id: newCmId(), by: c.file, text, t: Date.now(), replyTo: cmId(cm) });
   // sometimes another girl from her world chimes in under it
   const mates = socMates(c).filter(x => (p.comments || []).some(y => y.by === x.file) || x.file === p.by);
   if (mates.length && Math.random() < 0.25) try {
     const o = mates[Math.floor(Math.random() * mates.length)], last = p.comments[p.comments.length - 1];
     const r2 = await llmOnce(`You are ${o.name} adding a short comment on Glimmer. One line in your voice, no quotes, no name prefix. Write SKIP if you would not join in.`, `${post}\nComments:\n${threadText(p, last)}\n${o.name}:`, 60, 0.9);
-    if (r2 && !/^\s*skip/i.test(r2)) p.comments.push({ id: newCmId(), by: o.file, text: r2.trim().replace(/^["“]|["”]$/g, ''), t: Date.now() + 30e3, replyTo: cmId(last) });
+    if (r2 && !/^\s*skip/i.test(r2)) p.comments.push({ id: newCmId(), by: o.file, text: cmClean(r2), t: Date.now() + 30e3, replyTo: cmId(last) });
   } catch (e) {}
   return 1;
 }
@@ -140,7 +141,7 @@ function commentsHtml(p) {
   const kids = new Map(); for (const cm of cs) { const r = root(cm); if (r !== cm) { if (!kids.has(r)) kids.set(r, []); kids.get(r).push(cm); } }
   const one = (cm, sub) => { const c = cm.by === 'me' ? null : byFile(cm.by), par = sub ? cmParent(p, cm) : null;
     const av = cm.by === 'me' ? `<div class="ini">${esc((S.user || '?')[0])}</div>` : c ? avatarHtml(c) : '';
-    return `<div class="gcm ${sub ? 'sub' : ''} ${cm.by === 'me' ? 'mine' : ''}"><span class="gcav">${av}</span><div class="gcb"><div class="gcbub"><b>${esc(cmName(cm.by))}</b>${par && sub ? `<span class="gcto">↳ ${esc(cmHandle(par.by))}</span>` : ''} ${esc(cm.text)}</div>
+    return `<div class="gcm ${sub ? 'sub' : ''} ${cm.by === 'me' ? 'mine' : ''}"><span class="gcav">${av}</span><div class="gcb"><div class="gcbub"><b>${esc(cmName(cm.by))}</b>${par && sub ? `<span class="gcto">↳ ${esc(cmHandle(par.by))}</span>` : ''} ${esc(cmClean(cm.text) || cm.text)}</div>
       <div class="gcmeta">${ago(cm.t)}${cm.by !== 'me' ? ` · <button data-rp="${p.id}|${esc(cmId(cm))}">Reply</button>` : ''}</div></div></div>`; };
   return `<div class="gcms">${cs.filter(cm => root(cm) === cm).map(r => one(r, false) + (kids.get(r) || []).sort((a, b) => a.t - b.t).map(k => one(k, true)).join('')).join('')}</div>`;
 }
