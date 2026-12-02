@@ -539,7 +539,7 @@ function cleanTags(t, gender) {
     if (act === 'bible' && r.method === 'GET') { json(res, 200, { bible: s.bible || {}, assets: s.assets || {}, log: s.log || [] }); return true; }   // "peek": spoilers
     if (act === 'play' && r.method === 'GET') {   // what the game needs to run it (the client keeps it hidden from the player)
       json(res, 200, { id: s.id, title: s.title, worldId: s.worldId, protagonist: s.protagonist, concept: s.bible?.concept || null, outline: s.bible?.outline || [], episodes: s.bible?.episodes || [],
-        cast: (s.bible?.cast || []).map(c => ({ name: c.name, role: c.role, file: c.file, importance: c.importance, kit: c.kit, portrait: c.portrait, sprite: c.sprite || null, gender: c.gender || '', episodes: c.episodes, secret: c.secret, want: c.want })),
+        cast: (s.bible?.cast || []).map(c => ({ name: c.name, role: c.role, file: c.file, look: c.look || null, body: c.body || null, importance: c.importance, kit: c.kit, portrait: c.portrait, sprite: c.sprite || null, gender: c.gender || '', episodes: c.episodes, secret: c.secret, want: c.want })),
         foes: s.bible?.foes || [], elements: s.bible?.elements || [], art: s.bible?.art || null, economy: s.economy !== false, assets: s.assets || {} }); return true;
     }
     if (!act && r.method === 'PUT') {   // edit baseline (only while it is a draft)
@@ -556,6 +556,21 @@ function cleanTags(t, gender) {
       failed.forEach(a => { a.done = false; delete a.failed; });
       s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); run(s.id);
       json(res, 200, { ...summary(s), repaint: failed.length }); return true;
+    }
+    if (act === 'fill') {   // older stories: what newer features are missing (look profiles, full-body art, sprites cut from it) and queue just those
+      const drawn = (s.bible?.cast || []).filter(c => !c.light && c.portrait), Q = s.assets?.queue;
+      const need = { looks: drawn.filter(c => !(c.look && typeof c.look === 'object' && Object.keys(c.look).length > 1)).length, bodies: drawn.filter(c => !c.body).length, names: drawn.filter(c => !c.body).map(c => c.name) };
+      const busy = cur?.id === s.id || line.includes(s.id) || !Q;
+      if (r.method === 'GET') { json(res, 200, { ...need, busy }); return true; }
+      if (busy) { json(res, 200, { ...need, busy, queued: 0 }); return true; }
+      let n = 0;
+      for (const c of drawn.filter(c => !c.body)) {   // body first, then her sprite cut out of it (moved to the end so it runs after the body)
+        for (let i = Q.length - 1; i >= 0; i--) if (Q[i].who === c.name && (Q[i].k === 'body' || Q[i].k === 'sprite')) Q.splice(i, 1);
+        Q.push({ k: 'body', who: c.name, label: `Full body: ${c.name}`, done: false }, { k: 'sprite', who: c.name, label: `Sprite: ${c.name}`, done: false }); n += 2;
+      }
+      if (!n && !need.looks) { json(res, 200, { ...need, busy, queued: 0 }); return true; }
+      s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); run(s.id);
+      json(res, 200, { ...need, busy, queued: n }); return true;
     }
     if (act === 'start' && r.method === 'POST') { if (s.status === 'ready') { json(res, 200, summary(s)); return true; } s.status = cur ? 'queued' : 'writing'; save(s); run(s.id); json(res, 200, summary(s)); return true; }
     if (act === 'first' && r.method === 'POST') { const i = line.indexOf(s.id); if (i > 0) { line.splice(i, 1); line.unshift(s.id); } json(res, 200, { ok: true, line: [...line] }); return true; }   // next in line

@@ -993,3 +993,17 @@ body .app{padding-top:26px!important;box-sizing:border-box}
 .gstory span img,.gstory span .ini{width:54px;height:54px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid #0c0c0f;display:block}
 .gstory small{font-size:10.5px;color:var(--dim);max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pwho{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0}.pwho img,.pwho .ini{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}
+
+/* v30 bond perks + fill in missing */
+.perks{display:grid;gap:6px;margin:6px 0}
+.perk{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line,#222);border-radius:10px;opacity:.55}
+.perk.on{opacity:1;border-color:color-mix(in srgb,var(--acc) 45%,transparent)}
+.perk .pi{font-size:18px;width:22px;text-align:center}
+.perk b{display:block;font-size:13px}.perk small{display:block;color:var(--dim,#888);font-size:11.5px}
+.perk .pneed{color:var(--acc)}.perk:not(.on) .pneed{color:var(--dim,#888)}
+.uperks{margin:8px 0}.uperks summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
+.rbody{display:block;max-height:260px;margin:0 auto 10px;border-radius:12px}
+.fillrows{display:grid;gap:8px;margin:10px 0}
+.fillrow{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line,#222);border-radius:10px;cursor:pointer}
+.fillrow input{margin-top:3px}.fillrow b{display:block;font-size:13.5px}.fillrow small{display:block;color:var(--dim,#888);font-size:12px}
+.fillrow .fwho{margin-top:3px;opacity:.8}

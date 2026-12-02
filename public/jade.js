@@ -60,7 +60,7 @@ function closeWarp() { $('#warpScr')?.remove(); WARP = null; renderJadeChip(); }
 function unitCard(u, big = false) {
   const r = RAR[u.rarity] || RAR.R;
   return `<div class="ucard ${r.cls} ${big ? 'big' : ''} ${u.owned === false ? 'locked' : ''}" ${u.id ? `data-unit="${esc(u.id)}"` : ''}>
-    ${u.portrait ? `<img src="${(big && u.body) || u.portrait}">` : `<div class="usil">?</div>`}
+    ${u.portrait ? `<img src="${(big && (u.body || (typeof exprCache !== 'undefined' && exprCache[u.file]?.body))) || u.portrait}">` : `<div class="usil">?</div>`}
     <div class="uinfo"><i>${'★'.repeat(r.stars)}${u.lvl ? ` <span class="ulv">Lv${u.lvl}</span>` : ''}</i><b>${esc(u.owned === false ? '???' : u.name)}</b>${u.eidolon ? `<small>E${u.eidolon}</small>` : ''}</div></div>`;
 }
 function renderWarp() {

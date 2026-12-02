@@ -342,6 +342,9 @@ module.exports = function economy(ctx) {
       if (p === '/api/battle/win' && r.method === 'POST') { const b = await body(); json(res, 200, battleWin(scopeOf(b), b.n)); return true; }
       if (p === '/api/battle/prefs' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)); if ('auto' in b) w.auto = !!b.auto; if (b.speed) w.speed = Math.max(1, Math.min(4, +b.speed)); persist(); json(res, 200, { ok: true }); return true; }
       if (p === '/api/jade/unlocked' && r.method === 'GET') { json(res, 200, unlockedFiles()); return true; }
+      if (p === '/api/jade/bonds' && r.method === 'GET') {   // copies of each girl you own (highest eidolon over every banner scope): bond perks read this
+        const out = {}; for (const w of Object.values(DB.wallets)) for (const u of Object.values(w.roster || {})) if (u.file) out[u.file] = { e: Math.max(out[u.file]?.e ?? 0, u.eidolon || 0), owned: true };
+        json(res, 200, out); return true; }
       if (p === '/api/jade/earn' && r.method === 'POST') { const b = await body(); json(res, 200, earn(scopeOf(b), b)); return true; }
       if (p === '/api/jade/daily' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)), today = new Date().toISOString().slice(0, 10);
         if (w.daily === today) { json(res, 200, { jade: w.jade, dup: true }); return true; }

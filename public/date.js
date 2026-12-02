@@ -77,7 +77,7 @@ async function keepsakeCheck() {
     const j = await strictJSON('You write a small personal gift a woman gives the man she is falling for, in an adult romance game. One JSON object only. Never use double quotes inside strings.',
       `She is ${c.name}: ${String(c.data?.description || '').slice(0, 600)}\nPersonality: ${String(c.data?.personality || '').slice(0, 300)}\nHow close they are: ${lvl >= 90 ? 'deeply in love and intimate' : lvl >= 75 ? 'lovers, intimate' : 'close, falling for him'}.\n` +
       `Return {"name":"the item, 2-5 words","note":"what she says or writes when giving it, in her voice, 1-2 sentences","icon":"${DATE_ICONS.join('|')}","spicy":false}. ` +
-      `Make it personal to her (her hobby, her past, something she wore).${lvl >= 75 ? ' At this closeness it may be intimate and teasing (e.g. a pair of her panties, a lipstick-kissed letter, a garter) if that suits her; set spicy true then.' : ''}`,
+      `Make it personal to her (her hobby, her past, something she wore).${lvl >= 75 && (typeof hasPerk !== 'function' || hasPerk(c, 'spicy')) ? ' At this closeness it may be intimate and teasing (e.g. a pair of her panties, a lipstick-kissed letter, a garter) if that suits her; set spicy true then.' : ''}`,
       300, 0.95, j => j.name && j.note);
     await giveKeepsake(c, { kind: 'gift', key: `ks:${c.file}:${lvl}`, name: j.name, desc: j.note, icon: j.icon, spicy: !!j.spicy });
     GIFT_NOTE = `${c.name} has just given ${S.user} a personal gift: ${j.name} ("${j.note}"). If the moment allows, show her giving it.`;
