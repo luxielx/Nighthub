@@ -175,16 +175,23 @@ function renderVoicePick() {
   sel.value = ready.some(v => v.id === cur) ? cur : '';
   $('#crVoiceInfo').textContent = ready.find(v => v.id === sel.value)?.desc || '';
 }
+// pick the closest voice by matching words in her card against each voice's description (no AI needed)
+const VOICE_WORDS = { japanese: /japan|tokyo|kyoto|osaka|edo|heian|samurai|shrine|miko|yokai/, chinese: /china|chinese|tang|ming|wuxia|xianxia|cultivat|jade|sect/, korean: /korea|joseon|seoul/, british: /brit|english lady|london|victorian/, american: /america|new york|california/,
+  soft: /soft|gentle|kind|tender|quiet/, shy: /shy|timid|bashful|reserved|introvert/, breathy: /breathy|whisper|asmr|intimate/, husky: /husky|smoky|raspy|rough/, sultry: /sultry|seductive|sensual|alluring|flirt/,
+  cute: /cute|sweet|bubbly|cheerful|genki/, playful: /playful|teas|mischiev|bratty|tsundere/, elegant: /elegant|refined|noble|graceful|lady|princess|aristocrat/, confident: /confident|bold|dominant|commanding|proud|arrogant/,
+  calm: /calm|stoic|composed|cool|aloof/, warm: /warm|caring|motherly|nurturing/, mature: /mature|older|thirties|widow|teacher|boss|queen/, young: /young|twenty|student|college/ };
+function voiceScore(v, text, age) {
+  const d = `${v.name} ${v.group} ${v.desc}`.toLowerCase(); let sc = 0;
+  for (const [w, re] of Object.entries(VOICE_WORDS)) if (re.test(text) && (d.includes(w) || re.test(d))) sc += /japanese|chinese|korean|british|american/.test(w) ? 3 : 2;
+  if (age >= 30 && /mature|thirties|older/.test(d)) sc += 3; if (age && age < 26 && /young|early twenties/.test(d)) sc += 3;
+  return sc;
+}
 async function suggestVoice() {
-  const b = $('#crVSuggest'); b.disabled = true; b.textContent = 'Thinking…';
-  try {
-    const list = (voices || []).filter(v => v.ready).map(v => `${v.id}: ${v.name} (${v.group}), ${v.desc}`).join('\n');
-    const j = await askJSON(`${brief()}\n${val('voice_desc') ? 'Ideal voice: ' + val('voice_desc') : ''}\n\nPick the best voice for her from this list and explain in one sentence. If none fits well, also write a better custom voice description. Return JSON: {"voice": "id", "why": "...", "custom": "one-sentence voice description or empty"}\n\n${list}`, { max: 300, temp: 0.4 });
-    if (voices.some(v => v.id === j.voice)) $('#crVoice').value = j.voice;
-    if (j.custom && !val('voice_desc')) setVal('voice_desc', j.custom);
-    renderVoicePick(); toast(`🎙️ ${voices.find(v => v.id === j.voice)?.name || j.voice}: ${j.why || ''}`);
-  } catch (e) { toast('⚠️ ' + e.message); }
-  b.disabled = false; b.textContent = '✨ Suggest a voice';
+  const ready = (voices || []).filter(v => v.ready); if (!ready.length) return toast('No voices ready yet (Settings → Voices)');
+  const text = ['description', 'personality', 'scenario', 'voice_desc', 'tags'].map(k => val(k)).join(' ').toLowerCase(), age = +val('age') || 0;
+  const best = ready.map(v => ({ v, sc: voiceScore(v, text, age) })).sort((a, b) => b.sc - a.sc)[0];
+  $('#crVoice').value = best.v.id; renderVoicePick();
+  toast(best.sc ? `🎙️ ${best.v.name}: closest match to her card (${best.v.group})` : `🎙️ ${best.v.name}: nothing in her card points to a voice; pick one or design a custom voice`);
 }
 async function designVoice() {
   const desc = val('voice_desc'); if (!desc) return toast('Write or generate a voice description first.');

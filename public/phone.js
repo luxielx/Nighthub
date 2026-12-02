@@ -12,19 +12,24 @@ function phoneWorld(c) {   // true = a modern world with real phones (also used 
   const yes = (text.match(new RegExp(HAS_PHONE, 'gi')) || []).length, no = (text.match(new RegExp(NO_PHONE, 'gi')) || []).length;
   return w ? yes > no : no <= yes || no < 2;
 }
+// what people use instead of phones, picked from the world's own words (no AI)
+const DEVICES = [
+  [/cultivat|sect|xianxia|wuxia|immortal|jade|\bqi\b|dao/, { name: 'jade message slip', how: 'a carved jade slip; words written on it appear on its twin', images: false }],
+  [/shrine|onmyo|yokai|kami|spirit|heian|edo/, { name: 'paper spirit crane', how: 'a folded paper crane that flies a written note to its owner', images: false }],
+  [/mage|magic|sorcer|wizard|arcane|witch|academy|enchant|rune/, { name: 'sending stone', how: 'paired enchanted stones; words written on one glow on the other, with a faint image of the sender', images: true }],
+  [/pirate|ship|sea|island|harbor|port|sail/, { name: 'message gull', how: 'trained gulls carry rolled notes between ports and ships', images: false }],
+  [/steam|clockwork|victorian|aether|gaslight/, { name: 'pocket telegraph', how: 'a brass pocket telegraph that prints short messages on paper tape', images: false }],
+  [/kingdom|castle|knight|feudal|medieval|empire|samurai|dynasty|tribe/, { name: 'messenger hawk', how: 'a trained hawk carries short letters', images: false }],
+];
+const deviceFor = (text) => { const t = String(text).toLowerCase(); return { ...(DEVICES.find(([re]) => re.test(t))?.[1] || { name: 'message stone', how: 'a pair of stones that carry written words', images: false }) }; };
 async function deviceOf(c) {
   if (PHONE.dev[c.file]) return PHONE.dev[c.file];
   const nd = c?.data?.extensions?.nightdeck || {}, wid = nd.world || nd.rpg?.world, w = wid ? await getWorld(wid).catch(() => null) : null;
   let d = { name: 'phone', images: true, video: true, modern: true, how: '' };
   if (w?.device) d = w.device;
   else if (!phoneWorld(c) && w) {
-    try {
-      const j = await strictJSON('You design believable worldbuilding details. One JSON object only. Never use double quotes inside strings.',
-        `World: ${w.name}. ${w.tagline || ''}\n${(w.lore || '').slice(0, 700)}\n\nPeople here have no phones. What do they use to send short messages to someone far away? Use something that exists in this world, or invent one that fits its magic or technology (a sending stone, a jade message talisman, folded spirit cranes…). ` +
-        `Return {"name":"2-4 words","how":"one sentence: how it works","images":true|false (can it carry a picture of the sender?)}`, 260, 0.8, j => j.name);
-      d = { name: String(j.name).toLowerCase(), how: j.how || '', images: !!j.images, video: false, modern: false };
-      w.device = d; await putWorld(w);
-    } catch (e) { d = { name: 'message stone', how: 'a pair of stones that carry written words', images: false, video: false, modern: false }; }
+    d = { ...deviceFor(`${w.name} ${w.genre || ''} ${w.tagline || ''} ${w.tone || ''} ${(w.lore || '').slice(0, 900)} ${w.rules?.magic || ''} ${w.rules?.tech || ''}`), video: false, modern: false };
+    w.device = d; await putWorld(w).catch(() => {});
   }
   return PHONE.dev[c.file] = d;
 }

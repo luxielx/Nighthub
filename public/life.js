@@ -66,7 +66,7 @@ async function openWardrobe() {
   $('#wClose').onclick = closeSheet;
   $('#giftGo').onclick = async () => {
     const d = $('#giftTxt').value.trim(); if (!d) return; const b = $('#giftGo'); b.disabled = true; b.textContent = 'Wrapping…';
-    let tags = d; try { tags = (await llmOnce('Convert clothing descriptions into Danbooru tags. Output tags only, comma separated.', d, 80)).replace(/_/g, ' ').trim(); } catch (e) {}
+    const tags = clothTags(d);   // plain code: split the description into tags
     const name = d.split(/\s+/).slice(0, 4).join(' ');
     await saveMeta(c, { outfits: [...list, { name, tags, gift: true }] });
     chatState.director = { text: `${S.user} gives ${c.name} a gift: ${d}. She reacts honestly according to her personality and how she feels about him right now.`, keep: false };
@@ -135,6 +135,11 @@ function lifeAfter(j, ch, target) {
   const g = String(j.gossip || '').trim();
   if (g.length > 8 && g.length < 200 && !/^none|^n\/a/i.test(g)) { WORLD.push({ char: ch.file, text: g, t: Date.now() }); fetch('/api/world', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ char: ch.file, text: g }) }); }
   if (j.outfit) { const o = (META[ch.file]?.outfits || []).find(x => x.name.toLowerCase() === String(j.outfit).toLowerCase()); if (o) setOutfit(ch, o.name); }
+}
+// "a red qipao with gold embroidery and black heels" -> "red qipao, gold embroidery, black heels"
+function clothTags(d) {
+  return String(d || '').toLowerCase().replace(/[.;!?()]/g, ',').split(/,|\band\b|\bwith\b|\bplus\b|\+/)
+    .map(x => x.replace(/\b(a|an|the|her|some|pair of|set of|wearing)\b/g, ' ').replace(/\s+/g, ' ').trim()).filter(x => x.length > 1).slice(0, 12).join(', ');
 }
 function lifeJsonAsk(ch) {
   const outs = (META[ch.file]?.outfits || []).map(o => o.name);

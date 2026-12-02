@@ -285,17 +285,31 @@ function makeFoe(to, from = to) {   // a random enemy that fits the place (and t
   const e = { n: pool[Math.floor(Math.random() * pool.length)], hp: Math.round((8 + L * 4 + dg * 2) * DF().foe), atk: Math.round((2 + Math.floor(L / 2) + Math.floor(dg / 2)) * Math.sqrt(DF().foe)), def: 10 + Math.floor(L / 2) + Math.floor(dg / 2) + Math.round(DF().dc / 2) };
   e.max = e.hp; return e;
 }
+// a shop's stock, by code: the world's technology and magic decide the goods, the place's danger decides how good they get
+const SHOP = {
+  blade: { weapon: [['Iron dagger', 1], ['Hunting bow', 2], ['Spear', 2], ['Short sword', 2], ['Steel longsword', 3], ['War axe', 3], ['Masterwork blade', 4]], armor: [['Wooden shield', 1], ['Padded jacket', 1], ['Leather armor', 2], ['Chain shirt', 3], ['Steel breastplate', 4]] },
+  gun: { weapon: [['Brass knuckles', 1], ['Flintlock pistol', 2], ['Cavalry sabre', 2], ['Revolver', 3], ['Hunting rifle', 3], ['Repeating rifle', 4]], armor: [['Duster coat', 1], ['Leather vest', 1], ['Reinforced vest', 2], ['Steel-plated coat', 3], ['Armored greatcoat', 4]] },
+  future: { weapon: [['Stun baton', 1], ['Pulse pistol', 2], ['Shock knife', 2], ['Mono-edge blade', 3], ['Plasma carbine', 3], ['Rail rifle', 4]], armor: [['Armored jacket', 1], ['Ballistic weave', 2], ['Riot plating', 3], ['Exo-plate', 4], ['Shield emitter', 4]] },
+};
+const HEAL = { magic: [['Minor healing draught', 6], ['Healing potion', 12], ['Greater healing elixir', 20]], plain: [['Bandages', 6], ['Field medicine', 12], ["Surgeon's kit", 20]], future: [['Med-patch', 6], ['Stim injector', 12], ['Nano-heal shot', 20]] };
+const GOODS = { plain: ['Rope', 'Lantern', 'Lockpicks', 'Map of the region', 'Travel rations', 'Whetstone'], magic: ['Scroll of light', 'Warding charm', 'Rune of finding'], future: ['Signal jammer', 'Grapple line', 'Data spike'], sea: ['Spyglass', 'Fishing net'] };
+function stockShop(w, here) {
+  const t = `${w.rules?.tech || ''} ${w.genre || ''} ${w.tone || ''}`.toLowerCase(), magic = !!(w.rules?.magic && !/^\s*(none|no magic|-)/i.test(w.rules.magic));
+  const tech = /cyber|neon|laser|plasma|implant|space|starship|android|future/.test(t) ? 'future' : /gun|rifle|pistol|musket|steam|revolver|industrial/.test(t) ? 'gun' : 'blade';
+  const top = Math.min(4, 2 + (+here.danger || 0)), ok = (l) => l.filter(([, v]) => v <= top), pickN = (l, n) => [...l].sort(() => Math.random() - 0.5).slice(0, n);
+  const heal = tech === 'future' ? HEAL.future : magic ? HEAL.magic : HEAL.plain, goods = [...GOODS.plain, ...(magic ? GOODS.magic : []), ...(tech === 'future' ? GOODS.future : []), ...(/coast|sea/.test(here.kind || '') ? GOODS.sea : [])];
+  const stock = [...pickN(ok(SHOP[tech].weapon), 2).map(([n, v]) => ({ n, t: 'weapon', v, p: 8 + v * 12 })), ...pickN(ok(SHOP[tech].armor), 2).map(([n, v]) => ({ n, t: 'armor', v, p: 8 + v * 12 })),
+    ...pickN(heal, 2).map(([n, v]) => ({ n, t: 'potion', v, p: 3 + v })), ...pickN(goods, 1).map(n => ({ n, t: 'item', v: 0, p: 5 + Math.floor(Math.random() * 20) }))];
+  const keeper = (w.npcs || []).find(n => n.home === here.name && /shop|merchant|trader|smith|vendor|keeper|apothecar/i.test(n.role || ''));
+  return { keeper: keeper ? `${keeper.name}, ${keeper.role}` : 'the shopkeeper', stock };
+}
 async function openShop() {
   const w = curWorld(), here = hereRegion(), h = R(); if (!here?.shop) return toast('No shop here');
   if (isNight()) { sheet(`<h3>🛒 ${esc(here.name)}</h3><p class="hint">${period()[2]} ${clockStr()}: the shutters are down. Shops open again in the morning.</p><div class="row end"><button class="primary" id="shopWait">🕒 Rest or wait…</button></div>`); $('#shopWait').onclick = restSheet; return; }
   const cur$ = w.rules?.currency || 'gold';
   if (!here.stock?.length) {
     sheet(`<h3>🛒 ${esc(here.name)}</h3><p class="hint">Opening the shop…</p>`);
-    try { const j = await jsonLLM('You stock shops in an RPG. One compact JSON object only.', `World: ${w.name} (${w.tone || ''}). Magic: ${w.rules?.magic || '?'}. Tech: ${w.rules?.tech || '?'}.\nPlace: ${here.name}, a ${here.kind}. ${here.desc || ''}\n\n` +
-      `Stock 7 items that fit this place: weapons, armor, potions, tools. {"keeper":"shopkeeper name and one trait","items":[{"name":"","type":"weapon|armor|potion|item","value":0,"price":0}]} value: weapon/armor bonus 1-4, potion heal 6-20, item 0; price 5-120.`, 450, 0.8);
-      here.keeper = j.keeper || ''; here.stock = (j.items || []).filter(i => i?.name).slice(0, 8).map(i => ({ n: String(i.name).slice(0, 40), t: ['weapon', 'armor', 'potion', 'item'].includes(i.type) ? i.type : 'item', v: Math.max(0, Math.min(i.type === 'potion' ? 20 : 4, +i.value || 0)), p: Math.max(2, Math.min(200, +i.price || 10)) })).map(it => ({ ...it, p: Math.max(it.p, it.t === 'weapon' || it.t === 'armor' ? 8 + it.v * 12 : it.t === 'potion' ? 3 + it.v : it.p) }));   // good gear is never dirt cheap
-      await putWorld(w);
-    } catch (e) { return sheet(`<h3>🛒 ${esc(here.name)}</h3><p class="hint">⚠️ ${esc(e.message)}</p>`); }
+    Object.assign(here, stockShop(w, here)); await putWorld(w);
   }
   here.stock = here.stock.map(it => ({ ...it, p: Math.max(it.p, it.t === 'weapon' || it.t === 'armor' ? 8 + it.v * 12 : it.t === 'potion' ? 3 + it.v : it.p) }));
   const repv = here.faction ? (h.rep?.[here.faction] || 0) : 0;

@@ -113,11 +113,6 @@ async function makeExpressions(c, onProgress) {
   }));
   delete exprCache[c.file]; await loadExpressions(c.file);
 }
-async function aiOptionsTagsFor(c) {
-  const t = await llmOnce('You convert character descriptions into Danbooru tags for an anime image model. Output tags only, comma separated.',
-    `Character: ${c.name}\n${(c.data.description || '').slice(0, 1200)}\n\n15-25 tags for her permanent look only (hair color/length/style, eye color, body, signature outfit, accessories). No pose, no expression, no background.`, 160);
-  return t.replace(/_/g, ' ').replace(/\n/g, ' ').trim();
-}
 
 // ---------- auto selfies ----------
 async function autoSelfie(target, ch, asked = false) {

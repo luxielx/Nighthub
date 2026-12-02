@@ -87,6 +87,18 @@ async function useInChat(c, scope, x) {
   saveChat(); send();
 }
 // outfit voucher: a new outfit picture of her, drawn from her look profile with the new clothes
+// a fresh outfit that fits her world (modern or not), never the one she usually wears
+const OUTFITS = {
+  modern: ['black off-shoulder sweater, pleated mini skirt, thigh-high socks', 'white sundress, straw hat, sandals', 'oversized hoodie, bike shorts, sneakers', 'red evening gown, long gloves, high heels', 'denim jacket, crop top, high-waisted jeans',
+    'office blouse, pencil skirt, pantyhose, heels', 'floral yukata, obi, hair ornament', 'black lace cocktail dress, choker, earrings', 'sporty tank top, leggings, ponytail', 'cozy cardigan, turtleneck, plaid skirt, boots'],
+  other: ['flowing silk robe, jade hairpin, embroidered sash', 'light leather armor, hooded cloak, thigh boots', 'elegant ball gown, tiara, satin gloves', 'shrine maiden outfit, red hakama, white haori', 'battle mage coat, corset, knee boots',
+    'qipao with gold embroidery, side slit, hair sticks', 'dancer outfit, sheer veil, gold jewelry', 'hunter outfit, fur-trimmed cape, bracers', 'noble riding habit, cravat, tall boots', 'priestess robe, silver circlet, long sleeves'],
+};
+function pickOutfit(c) {
+  const usual = String(lookOf(c)?.outfit || '').toLowerCase(), pool = OUTFITS[typeof phoneWorld === 'function' && phoneWorld(c) ? 'modern' : 'other'];
+  const fresh = pool.filter(o => !o.split(',').some(p => usual.includes(p.trim().split(' ').pop())));
+  return (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length || pool.length))];
+}
 function outfitVoucher(c, scope) {
   sheet(`<h3>Outfit voucher: ${esc(c.name)}</h3><p class="hint">Describe the outfit, or leave it empty and she picks something that suits her.</p>
     <label class="glabel">Outfit<input id="ovText" placeholder="e.g. black qipao with gold embroidery, thigh-high stockings"></label>
@@ -94,7 +106,7 @@ function outfitVoucher(c, scope) {
   $('#ovGo').onclick = async () => {
     const r = await iApi('/give', { scope, id: 'outfit', who: c.name }); if (r.error) return toast('⚠️ ' + r.error);
     let outfit = $('#ovText').value.trim(); closeSheet();
-    if (!outfit) outfit = (await llmOnce('You are a fashion designer for anime characters. Reply with one outfit as 8-14 comma-separated danbooru tags, nothing else.', `Character: ${c.name}. ${String(c.data?.description || '').slice(0, 600)}\nDesign a fresh outfit she would love (not her usual clothes).`, 80, 0.9)).replace(/\n/g, ' ');
+    if (!outfit) outfit = pickOutfit(c); else outfit = typeof clothTags === 'function' ? clothTags(outfit) : outfit;
     const L = { ...(lookOf(c) || {}), outfit }; const tags = lookTags(L);
     const styleId = preferredStyle('chat'), face = await faceRefFor(c).catch(() => null);
     const msg = { role: 'char', text: `*${c.name} shows off a new outfit.*`, media: [{ kind: 'job', label: 'Trying it on…' }] }; msgs.push(msg); renderMsgs();
