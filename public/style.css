@@ -1222,3 +1222,6 @@ textarea.tp-hidden{display:none!important}
 .tpills.neg .tpill .tpw{background:#5a2a34!important}
 .tpill .tpw[data-w="-1"]{left:1px}.tpill .tpw[data-w="1"]{right:17px}
 .tpill:hover .tpw{opacity:.95!important;pointer-events:auto}
+#sheet .stcpick{display:flex!important;flex-direction:row!important;flex-wrap:wrap;align-items:center!important;gap:8px;width:100%;flex-basis:100%}
+#sheet .stcpick .switch{flex-direction:row!important}
+.gdtop{display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line,#ffffff14)}
