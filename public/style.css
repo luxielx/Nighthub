@@ -1035,3 +1035,6 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 /* v34 sound effects */
 .sxlist{display:grid;gap:6px;margin:8px 0}.sxrow{display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid var(--line);border-radius:10px}
 .sxrow>div{flex:1}.sxrow b{display:block;font-size:13px}.sxrow small{color:var(--dim);font-size:11.5px}#sxOpen{margin-bottom:12px}
+
+/* v36 her memories */
+.memx .rhist>div{display:flex;gap:8px;align-items:baseline}.memx .rhist>div button{margin-left:auto;padding:0 6px;opacity:.5}.memx .rhist>div:hover button{opacity:1}

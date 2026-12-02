@@ -96,7 +96,7 @@ function afterReply(target) {
         `${ch.name}: ${(ch.data.personality || ch.data.description || '').replace(/\s+/g, ' ').slice(0, 400)}\nNow: affection ${st.affection}, trust ${st.trust}, mood ${st.mood}, place ${chat.location || '?'}\n` +
         `${S.user}: ${(userMsg?.text || '-').slice(0, 700)}\n${ch.name}: ${target.text.slice(0, 1000)}\n` +
         `How does SHE feel about his last message, by HER personality? Small talk 0, nice +1..+3, great +4..+6, rude/arrogant/pushy -4..-10, unwanted touch or sex -6..-12.\n` +
-        `{"affection":n,"trust":n,"mood":"${MOODS.join('|')}","reason":"<=8 words","place":"2-5 words","facts":["<=2 new lasting facts (names, promises, plans, likes)"],` + lifeJsonAsk(ch) + `,"selfie":true only if she would send/show a picture right now}`, 170, 0.3);
+        `{"affection":n,"trust":n,"mood":"${MOODS.join('|')}","reason":"<=8 words","place":"2-5 words","facts":["<=2 new lasting facts (names, promises, plans, likes)"],` + lifeJsonAsk(ch) + `,"selfie":true only if she would send/show a picture right now}`, 280, 0.3);
       if (file !== cur?.file || chatId !== curChat) return;   // user switched chat meanwhile
       const d = DIFF[st.difficulty] || DIFF.normal;
       const sc = (v) => { v = Math.max(-15, Math.min(8, +v || 0)); return v > 0 ? v * d.gain : v * d.loss; };
