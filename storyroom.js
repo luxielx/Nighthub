@@ -244,6 +244,7 @@ module.exports = function storyRoom(ctx) {
         (o) => [...(MINOR_RE.test(`${o.role} ${o.appearance} ${o.image_tags}`) || (+o.age && +o.age < 18) ? [{ where: 'age', problem: 'must be an adult', fix: 'make them 18+' }] : []),
           ...(BAD_NAMES.test(o.name || '') ? [{ where: 'name', problem: 'overused AI name', fix: 'rename' }] : [])]);
       Object.assign(c, obj, { name: c.name, importance: c.importance, episodes: c.episodes, age: Math.max(18, +obj.age || 25), approved: true, score });
+      if (/^m(ale)?$|^man$/i.test(String(c.gender || '').trim())) { Object.assign(c, { light: true, image_tags: '' }); note(s, `${c.name} came out as a man: kept in the story, no card`); }
       if (c.look && typeof c.look === 'object') c.look.age = Math.max(20, +c.age || 25);
       c.image_tags = cleanTags([lookTags(c.look), c.image_tags].filter(Boolean).join(', '), c.gender);
       save(s);
@@ -319,17 +320,29 @@ const BODY_HINT = () => { const b = randomBody(); return `${b.height} height, ${
 const BODY_FIELDS = '"height":"petite|short|average|tall","build":"petite|slender|slim|athletic|toned|soft|plump|curvy|voluptuous|muscular (one or two words)","bust":"small|medium|large|huge","vibe":"cute|gentle|cool|elegant|sporty|tomboyish|sultry|mature"';
 const VIBE_TAG = { cute: 'cute', gentle: 'gentle smile', cool: 'cool beauty', elegant: 'elegant', sporty: 'sporty', tomboyish: 'tomboy', sultry: 'seductive', mature: 'mature female' };
 const stripForcedAge = (t) => String(t || '').split(',').map(x => x.trim()).filter(x => x && !/^(mature female|mature woman|petite adult woman)$/i.test(x)).join(', ');
+// "Black, long, ponytail" -> "black hair, long hair, ponytail"; drops vague words a picture model can't draw
+const VAGUE = /^(perpetually|very|slightly|warm|intense|gentle|kind|cold|tired|emotionless|sharp|calculating|deep-set|delicate|soft|some|few|but|when|and|with|no visible marks?|passionate|professional)\b/i;
+function partTags(v, n, has) {
+  return String(v || '').split(/,|;|\band\b/).map(x => x.trim().toLowerCase()).filter(Boolean).map(x => {
+    if (has.test(x)) return x.split(/\s+/).length <= 4 ? x : '';
+    if (x.split(/\s+/).length > 2 || VAGUE.test(x)) return '';
+    return `${x} ${n}`;
+  }).filter(Boolean).join(', ');
+}
+const faceTags = (v) => String(v || '').split(/,|;/).map(x => x.trim().toLowerCase()).filter(x => /scar|mole|freckle|tattoo|mark|glasses|makeup|blush|fang|beauty mark/.test(x) && x.split(/\s+/).length <= 5).join(', ');
 function lookTags(L) {
   if (!L || typeof L !== 'object') return '';
   const age = +L.age || 0, h = String(L.height || '').toLowerCase(), bust = String(L.bust || '').toLowerCase().replace(/\s*(breasts?|bust)\s*$/, '');
   return ['adult woman', VIBE_TAG[String(L.vibe || '').toLowerCase()] || '', age >= 30 && !/cute/i.test(L.vibe || '') ? 'mature female' : '', /tall/.test(h) ? 'tall female' : /petite/.test(h) ? 'petite' : /short/.test(h) ? 'short' : '',
-    L.build, bust ? `${bust} breasts` : '', L.hair, noun(L.eyes, 'eyes', /eye/), noun(L.skin, 'skin', /skin/), L.face, L.outfit, L.accessories, String(L.extra || '').length < 70 ? L.extra : '']
+    L.build, bust ? `${bust} breasts` : '', partTags(L.hair, 'hair', /hair|ponytail|bun|braid|twintails|bangs|bob|pigtails|drill|updo|bald/), partTags(L.eyes, 'eyes', /eye/), partTags(L.skin, 'skin', /skin|scar|freckle|mole|tattoo|makeup|tan$/), faceTags(L.face), L.outfit, L.accessories, String(L.extra || '').length < 70 ? L.extra : '']
     .flatMap(x => String(x || '').split(',')).map(x => x.trim()).filter((x, i, a) => x && a.indexOf(x) === i).join(', ').replace(/_/g, ' ');
 }
+const BARE = /^(black|white|red|crimson|scarlet|blue|navy|green|brown|blonde|golden|silver|grey|gray|purple|violet|pink|orange|amber|teal|auburn|long|short|medium|shoulder-length|waist-length|messy|wavy|straight|curly|oval|round|angular|heart-shaped|pale|fair|tan|dark|light|delicate|soft features|sharp features|perpetually tired eyes|emotionless eyes|deep-set eyes)$/i;
 function cleanTags(t, gender) {
     let a = (Array.isArray(t) ? t : String(t || '').replace(/[\[\]{}"]/g, '').split(/[,\n]+|\s{2,}/)).map(x => String(x).trim()).filter(Boolean);
     if (a.length === 1 && a[0].includes(' ')) a = a[0].split(/\s+/);            // space separated tag soup
     a = a.map(x => x.replace(/^[A-Z]{1,2}_/, '').replace(/_/g, ' ').replace(/[()]/g, '').replace(/:\d(\.\d+)?/g, '').trim().toLowerCase()).filter(x => x && x.length < 40 && !ABSTRACT.test(x));
+    a = a.filter(x => !BARE.test(x));
     const out = [], seen = new Set(); let hair = null;
     for (const x of a) { if (seen.has(x)) continue; const h = x.match(HAIR); if (h) { if (hair && hair !== h[1]) continue; hair = h[1]; } seen.add(x); out.push(x); }
     const g = String(gender || '').toLowerCase(), lead = /^f|wom|girl/.test(g) ? '1girl' : /^m|man|boy/.test(g) ? '1boy' : '';
@@ -337,32 +350,43 @@ function cleanTags(t, gender) {
   }
 
   // ---------------- art direction: the rules every picture follows ----------------
-  const sig = (s, name) => { const v = s.bible?.art?.signatures?.[name]; return v ? v + ', ' : ''; };
+  const sig = (s, name) => { const v = s.bible?.art?.signatures?.[name]; const a = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim()).filter(x => x && x.split(/\s+/).length <= 5 && !/presence|build|stance|demeanor|graphics|visible|signs/i.test(x)); return a.length ? a.join(', ') + ', ' : ''; };
   async function stArtDir(s, w) {
     if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }
     const base = w?.art || null, main = (s.bible.cast || []).filter(c => c.importance !== 'minor');
     const ctxt = `${worldBrief(w)}\nStory: ${s.title}. ${s.bible.concept?.logline || s.logline}\nTone: ${s.tone || ''}\nWorld art rules: ${base ? JSON.stringify(base) : '(none yet)'}\n` +
       `Characters: ${main.map(c => `${c.name} (${c.role}): ${String(c.image_tags || '').slice(0, 120)}`).join(' | ')}`;
-    const shape = `{"style":"5-10 tags","palette":"3-6 color tags","lighting":"3-6 tags","finish":"3-6 tags","characters":"shared design rules for people (tags)","places":"environment rules (tags)","avoid":"6-12 negative tags","signatures":{"Name":"3-6 tags: this character's signature colors, outfit piece, accessory, silhouette"}}`;
+    const shape = `{"style":"5-10 short tags (1-3 words each)","palette":"3-6 color tags","lighting":"3-6 short tags","finish":"3-6 short tags","characters":"shared design rules for people (short tags)","places":"environment rules (short tags)","avoid":"6-12 short negative tags","signatures":{"Name":"3-6 short tags: signature colors, outfit piece, accessory"}} as comma-separated strings, not lists`;
     let obj; try { ({ obj } = await loop(s, 'Art direction',
       () => askJSON(`You are the art director of an anime production. You write concrete Danbooru-style tags for an SDXL anime model. ${NOQ}`, `${ctxt}\n\nWrite the story's art bible${s.artStyle?.tags ? ` in the art style "${s.artStyle.name || 'chosen'}" (${s.artStyle.tags}): palette, light and signatures must suit that style` : ''}: keep the world's rules, sharpen them for this story's mood, and give every listed character a distinct signature look so they are recognisable at a glance. Return ${shape}`, 900, 0.7, j => j.style && j.palette),
       (o) => askJSON(CRITIC, `${ctxt}\n\nART BIBLE:\n${JSON.stringify(o)}\n\nCheck: consistent with the world rules, a clear cohesive look, every character visually distinct, the avoid list protects the look, tags an anime image model understands. ${RUBRIC(['cohesion', 'distinct', 'usable'])}`, 500, 0.3, j => j.scores),
       (o, iss) => askJSON(`You are the art director of an anime production. ${NOQ}`, `${ctxt}\n\nART BIBLE:\n${JSON.stringify(o)}\n\nNOTES:\n${issueText(iss)}\n\nFix the notes. Return ${shape}`, 900, 0.65, j => j.style && j.palette))); } catch (e) { if (e.pause) throw e; obj = { ...(base || {}), signatures: {} }; note(s, 'Art direction: using the world rules'); }
     s.bible.art = { ...obj, signatures: obj.signatures && typeof obj.signatures === 'object' ? obj.signatures : {} };
-    for (const k of Object.keys(s.bible.art)) if (typeof s.bible.art[k] === 'string') s.bible.art[k] = s.bible.art[k].replace(/_/g, ' ').slice(0, 300);
+    for (const k of Object.keys(s.bible.art)) { const v = s.bible.art[k]; if (Array.isArray(v)) s.bible.art[k] = v.map(String).join(', '); if (typeof s.bible.art[k] === 'string') s.bible.art[k] = s.bible.art[k].replace(/_/g, ' ').slice(0, 300); }
+    for (const [n, v] of Object.entries(s.bible.art.signatures || {})) if (Array.isArray(v)) s.bible.art.signatures[n] = v.map(String).join(', ');
   }
 
   // ---------------- assets ----------------
   const STYLE_FALLBACK = { pos: 'masterpiece, best quality, anime screencap, anime coloring', neg: 'lowres, bad anatomy, bad hands, text, watermark, worst quality' };
   const EXPR = { neutral: 'calm, slight smile', happy: 'happy, smile, open mouth, sparkling eyes', flirty: 'seductive smile, half-closed eyes, blush, looking at viewer', shy: 'shy, blush, looking away, embarrassed',
     annoyed: 'annoyed, frown, pout, crossed arms', angry: 'angry, glaring, furrowed brow, clenched teeth', sad: 'sad, teary eyes, frown, looking down', surprised: 'surprised, wide eyes, open mouth' };
+  // the art bible as a picture model reads it: short tags only, no sentences, nothing that asks for several people or scenes
+  const artList = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).replace(/_/g, ' ').trim()).filter(Boolean);
+  const SCENE_ONLY = /\b(scenes?|sequences?|for |when |characters|silhouettes|distinct|recognition|composition|expressions|street|pavement|dungeon|night|urban|setting|environment\w*|landscape|city|motion blur|weather|background)\b/i;
+  function artRules(AS, A, kind) {
+    const short = (v, n, person) => artList(v).filter(x => x.split(/\s+/).length <= 4 && !(person && SCENE_ONLY.test(x))).slice(0, n);
+    const person = kind === 'person';
+    const out = [...artList(AS?.tags).filter(x => !(person && SCENE_ONLY.test(x))), ...short(A.style, 5, person), ...short(A.palette, person ? 2 : 4, person), ...short(A.lighting, person ? 1 : 3, person), ...short(A.finish, 2, person), ...(person ? [] : short(A.places, 4, false))];
+    const seen = new Set(); return out.filter(x => { const k = x.toLowerCase().replace(/\s*art style$/, ''); if (seen.has(k)) return false; seen.add(k); return true; }).join(', ');
+  }
+  const avoidTags = (v, kind) => { const a = artList(v).filter(x => x.split(/\s+/).length <= 3 && !(kind === 'person' && /background|lighting|light|landscape|outdoor/i.test(x))); return a.length ? ', ' + a.join(', ') : ''; };
   function sdxl(s, pos, w, h, face, opt = {}) {
     const st = (ctx.STYLES || []).find(x => x.id === s.art?.style) || (ctx.STYLES || [])[0] || {};
     const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : 'person';
     const AS = s.artStyle?.tags ? s.artStyle : null;   // the art style picked for this story (or its world): first, so every picture shares it
-    const rules = [AS?.tags, A.style, A.palette, A.lighting, A.finish, kind === 'place' ? A.places : A.characters].filter(Boolean).join(', ');
+    const rules = artRules(AS, A, kind);
     const Q = s.art?.pos || st.pos || STYLE_FALLBACK.pos;   // Animagine: quality tags last; Illustrious/Noob: first
-    const P = (st.id === 'anime' || s.art?.style === 'anime') ? `${pos}${rules ? ', ' + rules : ''}, ${Q}, adult` : `${Q}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}${A.avoid ? ', ' + A.avoid : ''}${AS?.neg ? ', ' + AS.neg : ''}, child, loli, shota, aged down, childish body, childish proportions${kind === 'person' ? ', bad hands, deformed hands, extra fingers, fused fingers' : ''}`;
+    const P = (st.id === 'anime' || s.art?.style === 'anime') ? `${pos}${rules ? ', ' + rules : ''}, ${Q}, adult` : `${Q}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}${avoidTags(A.avoid, kind)}${AS?.neg ? ', ' + AS.neg : ''}, child, loli, shota, aged down, childish body, childish proportions${kind === 'person' ? ', bad hands, deformed hands, extra fingers, fused fingers, (multiple views, character sheet, expression chart, reference sheet, collage, grid, split screen, comic, panels, multiple girls, 2girls, 3girls:1.3)' : ''}`;
     const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
     const wf = { '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } }, '5': { class_type: 'EmptyLatentImage', inputs: { width: w, height: h, batch_size: 1 } },
       '6': { class_type: 'CLIPTextEncode', inputs: { text: P, clip } }, '7': { class_type: 'CLIPTextEncode', inputs: { text: N, clip } },
@@ -432,6 +456,9 @@ function cleanTags(t, gender) {
     return q;
   }
   async function stAssets(s, w) {
+    // a cast member whose profile came out as a man: no card art for him (his queued pictures are dropped)
+    for (const c of (s.bible.cast || []).filter(c => !c.light && /^m(ale)?$|^man$/i.test(String(c.gender || '').trim()))) {
+      c.light = true; c.image_tags = ''; if (s.assets?.queue) s.assets.queue = s.assets.queue.filter(a => a.who !== c.name || a.done); note(s, `${c.name} is a man: no more pictures for him`); save(s); }
     // older stories: give every drawn woman a look profile (age, height, build, bust...) so redone pictures follow the current rules
     for (const c of (s.bible.cast || []).filter(c => !c.light && !(c.look && typeof c.look === 'object'))) {
       try {
