@@ -178,7 +178,7 @@ systemPrompt = function (...a) {
   // the opening scenario is the past once the chat has moved on: the scene below is what is true now
   if (hers >= 3) s = s.replace('\n[Scenario]\n', '\n[How it began (the past; [The scene right now] below is what is true now)]\n');
   // her own replies show her voice by now: the example lines only add noise (and old details)
-  if (hers >= 6) s = s.replace(/\n\[Example dialogue\]\n[\s\S]*?(?=\n\n+(?:\[|At the very end)|$)/, '');
+  // (the example lines stay: on a 12B model they are what keeps her voice hers)
   return s.replace(/\n{3,}/g, '\n\n');
 };
 function pinFacts(c) {

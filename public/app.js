@@ -390,7 +390,7 @@ async function waitForChat(target) {
 async function streamPass(target, messages, extra = {}) {
   const r = await fetch('/kobold/v1/chat/completions', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: abortCtl.signal,
-    body: JSON.stringify({ messages, stream: true, max_tokens: window.MAX_OVERRIDE || (chatState?.mode === 'text' ? Math.min(+S.max, 220) : +S.max), temperature: +S.temp, top_p: 1, min_p: 0.05, rep_pen: 1.07, stop: [`\n${S.user}:`], ...extra })
+    body: JSON.stringify({ messages, stream: true, max_tokens: window.MAX_OVERRIDE || (chatState?.mode === 'text' ? Math.min(+S.max, 220) : +S.max), temperature: +S.temp, top_p: 1, min_p: 0.05, rep_pen: 1.07, stop: [`\n${S.user}:`], nd_creative: true, ...extra })
   });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || 'Chat AI error (HTTP ' + r.status + ')'); }
   const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '', finish = null, added = '';
@@ -443,7 +443,7 @@ const stripThink = (t) => {
   let s = String(t || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/gi, '').replace(/<think(?:ing)?>[\s\S]*$/i, '');
   const m = s.match(/\[\s*mood\s*:\s*([a-z]+)[^\]\n]*\]/i); if (m) window.LAST_MOOD_TAG = { m: m[1].toLowerCase(), at: Date.now() };   // her own mood, read from her answer
   const th = s.match(/\[\s*thought\s*:\s*([^\]\n]{3,300})\]/i); if (th) window.LAST_THOUGHT = { t: th[1].trim(), at: Date.now() };   // what she privately thinks (Read her mind perk)
-  return s.replace(/\s*\[Keep in mind[^\]]*\]?/gi, '').replace(/\s*\[\s*(mood|thought)\s*:[^\]\n]*\]/gi, '').replace(/\s*\[\s*(?:m(?:o(?:o(?:d)?)?)?|t(?:h(?:o(?:u(?:g(?:h(?:t)?)?)?)?)?)?)\s*(?::[^\]\n]*)?$/i, '');
+  return s.replace(/\s*\[(Keep in mind|Author'?s note)[^\]]*\]?/gi, '').replace(/\s*\[\s*(mood|thought)\s*:[^\]\n]*\]/gi, '').replace(/\s*\[\s*(?:m(?:o(?:o(?:d)?)?)?|t(?:h(?:o(?:u(?:g(?:h(?:t)?)?)?)?)?)?)\s*(?::[^\]\n]*)?$/i, '');
 };
 const looksFinished = (t) => /[.!?…"”*)~♡♥]\s*$/.test(t.trim());
 // cont: an existing char message to keep writing (the ➜ button); otherwise a new reply.

@@ -121,6 +121,12 @@ const ADDONS = [
       { url: 'https://huggingface.co/lightx2v/Wan2.2-Lightning/resolve/main/Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1/high_noise_model.safetensors', dest: () => path.join(SM(), 'loras', 'wan22_i2v_lightning_high.safetensors') },
       { url: 'https://huggingface.co/lightx2v/Wan2.2-Lightning/resolve/main/Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1/low_noise_model.safetensors', dest: () => path.join(SM(), 'loras', 'wan22_i2v_lightning_low.safetensors') },
       { url: 'https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors', dest: () => path.join(SM(), 'vae', 'wan_2.1_vae.safetensors') }] },
+  { id: 'memory', name: '🧠 Memory search (Nomic Embed)', desc: 'A small helper model that finds the old moments that matter right now (from the whole chat, not only the last part) and reminds her of them before she replies. Less forgetting, fewer made-up facts. Runs on the processor: no graphics memory.', mb: 146, restartKobold: true,
+    tips: 'Works on its own once installed (Settings → Chat AI → Memory search). Each reply looks through the whole chat and hands her the 3 most relevant older moments. The first reply in a long chat takes a few seconds longer while it reads everything once.',
+    files: [{ url: 'https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.Q8_0.gguf', dest: () => path.join(chatModelDir(), 'embed', 'nomic-embed-text-v1.5.Q8_0.gguf') }] },
+  { id: 'draft', name: '⚡ Fast replies for the Smart brain (draft model)', desc: 'A tiny 0.5B helper that guesses the next words; the Smart brain (Cydonia 24B) only checks them, so replies come out faster with exactly the same quality. About 0.6 GB of graphics memory while the Smart brain is loaded. Rocinante-X has no matching helper (different word list), so it is not used there.', mb: 530, restartKobold: true,
+    tips: 'Only used with the Smart brain (Mistral Small family). Biggest speed-up on calm, predictable text; less on wild, high-temperature replies.',
+    files: [{ url: 'https://huggingface.co/bartowski/alamios_Mistral-Small-3.1-DRAFT-0.5B-GGUF/resolve/main/alamios_Mistral-Small-3.1-DRAFT-0.5B-Q8_0.gguf', dest: () => path.join(chatModelDir(), 'draft', 'alamios_Mistral-Small-3.1-DRAFT-0.5B-Q8_0.gguf') }] },
   { id: 'vision', name: 'Photo reader (Qwen2.5-VL 3B)', desc: 'Lets characters see photos you send them.', mb: 2780,
     files: [{ url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf', dest: () => path.join(chatModelDir(), 'vision', 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf') },
       { url: 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf', dest: () => path.join(chatModelDir(), 'vision', 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf') }] },
@@ -188,6 +194,7 @@ async function installAddon(a) {
     }
     d.state = 'done'; d.progress = 1; d.phase = 'Ready'; log(`Add-on installed: ${a.name}`);
     if (a.node || a.restartComfy) { d.phase = 'Restarting ComfyUI…'; await stop('comfy'); ensure('comfy', 'add-on installed').then(() => { d.phase = 'Ready'; }); }
+    if (a.restartKobold && ['running', 'external'].includes(svc.kobold.state)) { d.phase = 'Restarting the chat AI…'; await stop('kobold'); ensure('kobold', 'add-on installed').then(() => { d.phase = 'Ready'; }); }
   } catch (e) { d.state = 'error'; d.error = e.message; log(`Add-on ${a.id} failed: ${e.message}`); }
 }
 
@@ -198,10 +205,23 @@ const CHAT_MODELS = [
   { id: 'judge', name: 'Critic', model: 'Qwen3.5 9B (Q6)', judge: true, desc: 'Story critic for the Writers\' Room: a different model family than the writers, a reasoning model, so it does not flatter their drafts. Not meant for chatting.', gb: 7.96, vram: 10.5, ctx: 16384, noQuantKV: true,
     file: 'Qwen_Qwen3.5-9B-Q6_K.gguf', url: 'https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF/resolve/main/Qwen_Qwen3.5-9B-Q6_K.gguf' },
   { id: 'smart', name: 'Smart', model: 'Cydonia 24B v4.3', desc: 'Twice the size: sharper personalities and better at saying no. On a 16 GB card it is slow (about 30-50 s per reply) and pauses for every picture/video. Close games and heavy apps for best speed.',
-    file: 'TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf', gb: 11.5, vram: 12.6, ctx: 8192, noQuantKV: true,
+    file: 'TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf', gb: 11.5, vram: 12.6, ctx: 8192, noQuantKV: true, draft: 'mistral-small',
     url: 'https://huggingface.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF/resolve/main/TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf' },
 ];
 const chatModelDir = () => path.dirname(DEFAULT_CFG.kobold.model);
+// ----- chat add-ons: better samplers, banned phrases, memory search, draft model (Settings → Chat AI) -----
+const SLOP = ['shivers down', 'shiver down', 'a mix of', 'a mixture of', 'barely above a whisper', 'ministrations', 'testament to', 'tapestry', 'maybe, just maybe', 'mischievous glint', 'eyes sparkling with mischief', 'with reckless abandon',
+  'send shivers', 'sends shivers', 'claim you as', 'ruin you for', 'audible pop', 'pang of', 'searing kiss', 'a dance of', 'little did', 'can\'t help but', 'couldn\'t help but', 'electricity coursing', 'jolt of electricity', 'breath hitches', 'breath hitched', 'smirks knowingly', 'the air thick with', 'palpable', 'unspoken promise', 'the world falls away', 'nestled', 'in this moment', 'bond between', 'stark contrast', 'delve', 'whispers in your ear'];
+function chatFx() { const d = { dry: true, xtc: true, slop: true, memory: true, draft: true, banned: SLOP, dryMul: 0.8, xtcThr: 0.1, xtcProb: 0.5 }; return { ...d, ...(CFG.chatFx || {}) }; }
+function addonPath(id) { const a = typeof ADDONS !== 'undefined' && ADDONS.find(x => x.id === id); return a && addonInstalled(a) ? a.files[0].dest() : null; }
+function creativeBody(b) {   // a creative reply (chat, texts): add the samplers + banned phrases the chat add-ons call for
+  const fx = chatFx(); delete b.nd_creative;
+  if (fx.dry && b.dry_multiplier == null) Object.assign(b, { dry_multiplier: fx.dryMul, dry_base: 1.75, dry_allowed_length: 2, dry_penalty_last_n: 0 });   // no repeated phrases / sentence patterns
+  if (fx.xtc && b.xtc_threshold == null) Object.assign(b, { xtc_threshold: fx.xtcThr, xtc_probability: fx.xtcProb });   // fewer of the most predictable words
+  if (fx.dry && b.rep_pen > 1.05) b.rep_pen = 1.03;   // DRY does this job better; strong rep pen hurts names and grammar
+  if (fx.slop && fx.banned?.length) b.banned_tokens = [...new Set([...(b.banned_tokens || []), ...fx.banned.filter(x => typeof x === 'string' && x.trim()).map(x => x.slice(0, 60))])].slice(0, 120);
+  return b;
+}
 const activeChatModel = () => { const m = CHAT_MODELS.find(x => x.id === CFG.chatModel); return m && fs.existsSync(path.join(chatModelDir(), m.file)) ? m : CHAT_MODELS[0]; };
 let brainOverride = null;   // model id the Writers' Room is using right now (null = your chat brain)
 const runningModel = () => { const m = brainOverride && CHAT_MODELS.find(x => x.id === brainOverride); return m && (m.builtin || fs.existsSync(path.join(chatModelDir(), m.file))) ? m : activeChatModel(); };
@@ -234,6 +254,9 @@ function commandFor(n) {
       const fi = args.indexOf('--flashattention'); if (fi >= 0) args.splice(fi, 1);
       const bi = args.indexOf('--blasbatchsize'); if (bi >= 0) args.splice(bi, 2); args.push('--blasbatchsize', '256');
     }
+    const fx = chatFx(), emb = addonPath('memory'), dr = addonPath('draft');
+    if (fx.memory && emb) args.push('--embeddingsmodel', emb);   // memory search (runs on the processor)
+    if (fx.draft && dr && m.draft === 'mistral-small') args.push('--draftmodel', dr, '--draftamount', '8', '--draftgpulayers', '999');   // speculative decoding for the Smart brain
     return { cmd: c.exe, args: ['--model', path.join(chatModelDir(), m.file), '--port', String(c.port), ...args], cwd: path.dirname(c.exe), env: koboldTemp() };
   }
   if (n === 'vision') {
@@ -373,7 +396,7 @@ const NODE_PHASE = { UNETLoader: 'Loading video model', CLIPLoader: 'Loading tex
 
 async function comfyFree() { try { await req(CFG.comfy.port, '/free', { method: 'POST', body: { unload_models: true, free_memory: true } }); await sleep(1200); } catch (e) {} }
 const LIVE = ['running', 'starting', 'external'];
-const VRAM_OF = { vision: () => 3.3, kobold: () => (runningModel().vram || CFG.koboldVramGB) + (CFG.gpuSafe !== false ? 1.3 : 0) /* full-size KV cache without flash attention */, tts: () => ((engine().py || CFG.tts.gpu || engine().gpu) ? engine().vramGB : 0) };
+const VRAM_OF = { vision: () => 3.3, kobold: () => (runningModel().vram || CFG.koboldVramGB) + (CFG.gpuSafe !== false ? 1.3 : 0) + (runningModel().draft && chatFx().draft && addonPath('draft') ? 0.7 : 0) /* full-size KV cache without flash attention */, tts: () => ((engine().py || CFG.tts.gpu || engine().gpu) ? engine().vramGB : 0) };
 const PAUSE_ORDER = ['vision', 'tts', 'kobold'];   // cheapest to reload first
 function budgetGB(excluding = []) { return CFG.gpuVramGB - CFG.reserveGB - Object.keys(VRAM_OF).filter(n => LIVE.includes(svc[n].state) && !excluding.includes(n)).reduce((a, n) => a + VRAM_OF[n](), 0); }
 
@@ -1169,6 +1192,8 @@ async function proxy(r, res, n, prefix) {
   // every text generation takes a ticket in the one queue. Yours (chat, texts, ⚡) jump to the top and run next, right after the step that is running now;
   // background work (she texts first, Glimmer) waits behind the stories unless you move it up. Nothing that is running gets cut off.
   const isGen = n === 'kobold' && r.method === 'POST' && /generate|completions/.test(r.url) && !/abort|check|tokencount/.test(r.url);
+  let raw = null;
+  if (isGen) { raw = await readBody(r); try { const b = JSON.parse(raw); if (b.nd_creative) raw = JSON.stringify(creativeBody(b)); } catch (e) {} }
   if (isGen) {
     const bg = !!r.headers['x-nd-bg'];
     ticket = { id: 'a' + (++LQ.seq), label: (() => { try { return decodeURIComponent(r.headers['x-nd-label'] || ''); } catch (e) { return ''; } })().slice(0, 80) || (bg ? 'Background AI work' : 'Your request'), fg: !bg, ahead: !bg, state: 'waiting', since: Date.now() };
@@ -1192,9 +1217,10 @@ async function proxy(r, res, n, prefix) {
     if (!ok) return json(res, 502, { error: 'offline', service: n, message: `${s.name} could not start. See logs\\${n}.log` });
   }
   const headers = { ...r.headers, host: `127.0.0.1:${portOf(n)}` }; delete headers.origin; delete headers.referer;
+  if (raw != null) { headers['content-length'] = Buffer.byteLength(raw); delete headers['transfer-encoding']; }
   const up = http.request({ host: '127.0.0.1', port: portOf(n), path: r.url.slice(prefix.length) || '/', method: r.method, headers }, pr => { res.writeHead(pr.statusCode, pr.headers); pr.pipe(res); });
   up.on('error', e => json(res, 502, { error: 'offline', service: n, detail: e.message }));
-  r.pipe(up);
+  if (raw != null) up.end(raw); else r.pipe(up);
 }
 
 // one-time cleanup (v20): rarely used models/files are MOVED (not deleted) to E:\OII\_to_delete. Empty that folder yourself when happy.
@@ -1305,7 +1331,7 @@ const server = http.createServer(async (r, res) => {
     }
     if (p === '/api/done' && r.method === 'GET') return json(res, 200, { done: DONE });
     if (p === '/api/done' && r.method === 'DELETE') { const id = u.searchParams.get('id'); DONE = id ? DONE.filter(x => x.id !== id) : []; doneSave(); return json(res, 200, { ok: true, n: DONE.length }); }
-    if (p === '/api/allpics' && r.method === 'GET') return json(res, 200, { items: allPictures() });
+    if (p === '/api/allpics' && r.method === 'GET') { const dk = loadDeleted(); galleryAdd(allPictures().filter(x => !dk.has(galKey(x.url)))); return json(res, 200, { items: galleryList() }); }   // found pictures join the gallery for real (with ids), so they can be deleted
     if (p === '/api/cleanup' && r.method === 'GET') return json(res, 200, await cleanupScan());
     if (p === '/api/cleanup' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, await cleanupRun([].concat(b.ids || []))); }
     if (p === '/api/jobs' && r.method === 'POST') {
@@ -1415,6 +1441,17 @@ const server = http.createServer(async (r, res) => {
       const b = JSON.parse(await readBody(r)); saveCfgPatch({ gpuSafe: !!b.on }); log(`GPU-safe mode ${b.on ? 'on' : 'off'}`);
       if (svc.kobold.state !== 'paused') { await stop('kobold'); ensure('kobold', 'GPU-safe mode changed'); }
       return json(res, 200, { ok: true, on: !!b.on });
+    }
+    if (p === '/api/chatfx' && r.method === 'GET') return json(res, 200, { ...chatFx(), defaultBanned: SLOP, memoryReady: !!addonPath('memory'), draftReady: !!addonPath('draft'), draftUsable: !!runningModel().draft, model: runningModel().model });
+    if (p === '/api/chatfx' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r)), cur = chatFx(), next = {};
+      for (const k of ['dry', 'xtc', 'slop', 'memory', 'draft']) if (typeof b[k] === 'boolean') next[k] = b[k];
+      if (Array.isArray(b.banned)) next.banned = b.banned.map(x => String(x).trim()).filter(Boolean).slice(0, 120);
+      for (const [k, lo, hi] of [['dryMul', 0, 3], ['xtcThr', 0, 0.5], ['xtcProb', 0, 1]]) if (typeof b[k] === 'number' && b[k] >= lo && b[k] <= hi) next[k] = b[k];
+      const relaunch = (next.memory !== undefined && next.memory !== cur.memory) || (next.draft !== undefined && next.draft !== cur.draft);
+      saveCfgPatch({ chatFx: { ...(CFG.chatFx || {}), ...next } });
+      if (relaunch && ['running', 'external'].includes(svc.kobold.state)) { await stop('kobold'); ensure('kobold', 'chat add-ons changed'); }
+      return json(res, 200, { ok: true, ...chatFx() });
     }
     if (p === '/api/chatmodels/use' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r)); const m = CHAT_MODELS.find(x => x.id === b.id);

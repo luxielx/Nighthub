@@ -57,7 +57,7 @@ function textSystem(c, dev) {   // (never write times or timestamps: the app add
       : `You are ${c.name}, sending messages to ${S.user} through your ${dev.name} (${dev.how}). In your world this is how people talk at a distance: always call it your ${dev.name}, never a phone. You are NOT together right now.`,
     `Write like real messages from ${c.name}: 1-3 short messages, each on its own line, in her own way of writing${dev.modern ? ' (her emoji habits, slang, punctuation)' : ' (the manners of her world)'}. Never *actions*, never narration.${media}`,
     `It is ${typeof nowText === 'function' ? nowText() : new Date().toString()}.${act ? ` Around now she is usually: ${act.doing} (${act.place}).` : ''}`,
-    `\n[${c.name}]\n${(d.description || '').slice(0, 1200)}`, d.personality ? `\n[Personality]\n${d.personality.slice(0, 600)}` : '',
+    `\n[${c.name}]\n${(d.description || '').slice(0, 1200)}`, d.scenario ? `\n[Your life with ${S.user}]\n${d.scenario.slice(0, 500)}` : '', d.personality ? `\n[Personality]\n${d.personality.slice(0, 600)}` : '',
     stage ? `\n[How she feels about ${S.user}] ${stage[1]}: ${stage[2]} (affection ${a}/100)` : '',
     typeof sharedBlock === 'function' ? sharedBlock(c) || '' : '', typeof socialNote === 'function' ? socialNote(c) : '',
     `\nYou remember everything that happened between you in person too, and can refer to it. Both are adults.`,
@@ -76,6 +76,7 @@ function parseTexts(t, c, dev) {
   for (let l of String(t || '').replace(new RegExp('^' + c.name + '\\s*:\\s*', 'gim'), '').replace(/\*([^*]+)\*/g, (x, a) => /\b(sends?|sent|attaches?|shares?)\b.*\b(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\b/i.test(a) ? '\n(' + a + ')\n' : '').split(/\n+/)) {
     l = l.trim().replace(/^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?\s*[-–:]?\s*/i, '').replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), '').replace(/^\(\s*([^\w\s]{1,6})\s*\)$/u, '$1').trim();   // timestamps the model imitates, "(😏)" -> "😏"
     if (STRAY_TAG.test(l) && !/^\[(photo|selfie|video)/i.test(l)) continue;
+    if (/^\[[^\]]{3,}\]$/.test(l) && !/^\[(photo|selfie|video)/i.test(l)) continue;   // "[i can hear you typing]": a stage direction, not a text
     if (/^\((?!\s*(she\s+)?(sends?|sent|attaches?|shares?)\b).{3,}\)$/i.test(l)) l = l.slice(1, -1).trim();   // "(You know I was joking)" -> a plain text   // a stray mood tag like [annoyed]
     l = l.replace(/^["“]|["”]$/g, ''); if (!l || l.length > 400 || /^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?$/i.test(l)) continue;
     const said = l.match(/^[\[(*]?\s*(?:she\s+|\w+\s+)?(?:sends?|sent|attaches?|shares?)\s+(?:you\s+)?(?:a|an|another)?\s*(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\s*(?:of|showing|:)?\s*(.*?)[\])*.]*$/i);   // "(She sends a gif of ...)" is a picture too
@@ -88,7 +89,7 @@ function parseTexts(t, c, dev) {
 }
 async function llmTurns(messages, max = 160, temp = 0.85) {   // multi-turn chat call (texts): same pacing as llmOnce
   if (window.GPU_SAFE !== false && typeof llmLastEnd !== 'undefined') { const wait = llmLastEnd + 2500 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait)); }
-  try { const r = await fetch('/kobold/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, max_tokens: max, temperature: temp }) });
+  try { const r = await fetch('/kobold/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, max_tokens: max, temperature: temp, min_p: 0.05, nd_creative: true }) });
     if (!r.ok) throw new Error('The chat AI is not running'); const j = await r.json(); return stripThink(j.choices?.[0]?.message?.content || '').trim(); }
   finally { if (typeof llmLastEnd !== 'undefined') llmLastEnd = Date.now(); }
 }
@@ -99,7 +100,7 @@ async function herReply(c, opener = false) {
     ? `(She messages ${S.user} first${gap ? `; the last message was ${typeof gapText === 'function' ? gapText(gap) : Math.round(gap / 36e5) + ' hours'} ago` : ' for the first time'}. Something fitting her day, mood and feelings for him. Thread so far:\n${threadText(msgs, c) || '(none)'}\nWrite only her messages.)`
     : `(Thread so far:\n${threadText(msgs, c)}\n\nWrite ${c.name}'s next message(s) only.)`;
   let raw;
-  if (opener) raw = await llmOnce(textSystem(c, dev), ask, 160, 0.9);
+  if (opener) raw = await llmTurns([{ role: 'system', content: textSystem(c, dev) }, { role: 'user', content: ask }], 160, 0.9);
   else {   // a real conversation: his texts are his turns, hers are hers, so she answers what he JUST said
     const turns = []; for (const m of msgs.slice(-20)) { if (!m.media && STRAY_TAG.test((m.text || '').trim())) continue; const role = m.from === 'me' ? 'user' : 'assistant', txt = m.media ? `[${m.media.kind}: ${m.media.desc}]` : `${m.img ? '[photo] ' : ''}${m.text || ''}`; if (!txt.trim()) continue;
       if (turns.length && turns[turns.length - 1].role === role) turns[turns.length - 1].content += '\n' + txt; else turns.push({ role, content: txt }); }
