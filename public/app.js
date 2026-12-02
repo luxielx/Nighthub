@@ -109,10 +109,20 @@ function cardMenu(c) {
     <div class="pwrlist">
       <button class="pwr" id="cmOpen"><b>💬 Open</b></button>
       ${kind === 'character' ? '<button class="pwr" id="cmEdit"><b>✏ Edit card</b></button>' : kind === 'group' ? '<button class="pwr" id="cmEdit"><b>✏ Edit group</b></button>' : ''}
+      ${kind === 'character' ? '<button class="pwr" id="cmClone"><b>📄 Clone card</b><small>A fresh copy of her: same card and picture, but no chats, affection, mood, memories, texts or Glimmer history. The original stays as it is.</small></button>' : ''}
       <button class="pwr danger" id="cmDel"><b>🗑 Delete ${n}</b><small>The card${kind === 'character' ? ', all chats with her and her mood avatars' : ' and all its chats'} go to the trash folder (data\\trash), so it can be recovered.</small></button>
     </div>`);
   $('#cmOpen').onclick = () => { closeSheet(); openChar(c); };
   const ed = $('#cmEdit'); if (ed) ed.onclick = () => { closeSheet(); if (kind === 'group') { openChar(c).then?.(() => openGroupSheet(c)); } else if (window.editCharacter) { show('create'); if (typeof crType === 'function') crType('char'); window.editCharacter(c); } };
+  const cl = $('#cmClone'); if (cl) cl.onclick = async () => {
+    cl.disabled = true; const data = JSON.parse(JSON.stringify(c.data || {})), nd = data.extensions?.nightdeck || {};
+    delete nd.persona; nd.cloneOf = c.file; nd.clonedAt = Date.now();
+    data.tags = ['fresh copy', ...(data.tags || []).filter(t => t !== 'fresh copy')];
+    const r = await fetch('/api/cards/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, avatar: c.avatar, cover: nd.cover || undefined }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (r.error) { cl.disabled = false; return toast('⚠️ ' + r.error); }
+    try { const ex = await loadExpressions(c.file); if (ex?.body) await fetch('/api/expressions/' + encodeURIComponent(r.file), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood: 'body', url: ex.body.split('?')[0] }) }); } catch (e) {}   // her full body too
+    closeSheet(); await loadChars(); toast(`📄 ${c.name} cloned: a fresh start (marked "fresh copy" in your list)`);
+  };
   $('#cmDel').onclick = async () => { const b = $('#cmDel'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.querySelector('b').textContent = `Really delete ${c.name}? Tap again`; return; }
     const r = await fetch('/api/characters?file=' + encodeURIComponent(c.file), { method: 'DELETE' }).then(r => r.json()).catch(e => ({ error: e.message }));
     if (r.error) return toast('⚠️ ' + r.error);
@@ -533,6 +543,8 @@ async function loadStyles() {
   renderStyles(); return STY;
 }
 const styleById = (id) => STY.find(x => x.id === id && x.installed) || STY[0];
+// the picked model's own prompting guide (from its model page), handed to the AI whenever it writes picture tags
+const modelGuide = (id) => { const st = STY.find(x => x.id === (id || S.style)); return st?.guide ? `\nPICTURE MODEL: ${st.model}. ${st.guide}` : ''; };
 const stylePos = (id) => id === 'anime' ? S.imgPos : (S.styleP?.[id]?.pos ?? STY.find(x => x.id === id)?.pos ?? S.imgPos);
 const styleNeg = (id) => id === 'anime' ? S.imgNeg : (S.styleP?.[id]?.neg ?? STY.find(x => x.id === id)?.neg ?? S.imgNeg);
 function setStyleP(id, key, v) { if (id === 'anime') S[key === 'pos' ? 'imgPos' : 'imgNeg'] = v; else { S.styleP = S.styleP || {}; S.styleP[id] = { pos: stylePos(id), neg: styleNeg(id), ...(S.styleP[id] || {}), [key]: v }; } saveSettings(); }
@@ -710,7 +722,7 @@ async function aiOptions(kind, ctx, base) {
   else if (ctx === 'chat') ask = `Character: ${pc.name}\nAppearance: ${appearance}\n${extra ? 'Her usual tags: ' + extra + '\n' : ''}${outfitT ? 'She is currently wearing (use these clothing tags unless the scene says otherwise): ' + outfitT + '\n' : ''}Recent scene:\n${sceneText()}\n\nSuggest 4 different pictures of ${pc.name} in THIS exact moment of the story: e.g. a close-up portrait, a full-body shot, a point-of-view shot, a wide shot with the setting. Return JSON: {"options":[{"title":"2-4 words","prompt":"25-40 Danbooru tags: 1girl, solo, hair, eyes, outfit, expression, pose, setting, lighting, camera angle"}]}`;
   else ask = `${pc && ctx !== 'studio' ? `Character: ${pc.name}\nAppearance: ${appearance}\n` : ''}Base prompt: ${base || '(none: invent)'}\n\nSuggest 4 distinct variations (different poses, framing, mood, lighting or setting) for an anime image model. Return JSON: {"options":[{"title":"2-4 words","prompt":"25-40 Danbooru tags"}]}`;
   const r = await fetch('/kobold/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-    messages: [{ role: 'system', content: 'You are a visual director for an anime image and video generator. All characters are adults. Reply with one valid JSON object only.' }, { role: 'user', content: ask }], max_tokens: 900, temperature: 0.8 }) });
+    messages: [{ role: 'system', content: 'You are a visual director for an anime image and video generator. All characters are adults. Reply with one valid JSON object only.' + (kind === 'video' ? '' : modelGuide(preferredStyle(ctx))) }, { role: 'user', content: ask }], max_tokens: 900, temperature: 0.8 }) });
   if (r.status === 503) throw new Error('Chat AI is paused for a GPU job');
   if (!r.ok) throw new Error('Chat AI unavailable');
   const t = (await r.json()).choices?.[0]?.message?.content || '';
