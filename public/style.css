@@ -1225,3 +1225,5 @@ textarea.tp-hidden{display:none!important}
 #sheet .stcpick{display:flex!important;flex-direction:row!important;flex-wrap:wrap;align-items:center!important;gap:8px;width:100%;flex-basis:100%}
 #sheet .stcpick .switch{flex-direction:row!important}
 .gdtop{display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line,#ffffff14)}
+.tpill.near{outline:1px dashed #8be9fd99}
+.tpclean{background:#3a2a10;border:1px solid #ffb86b80;border-radius:8px;color:#ffd7a8;font-size:11.5px;padding:2px 8px;cursor:pointer}

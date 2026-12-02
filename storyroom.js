@@ -507,13 +507,22 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
     applyVae(wf, ready, AF.vaefix ?? st.fx?.vaefix ?? true);
     return wf;
   }
+  function dedupeTags(text) {   // exact repeats (any case / weight: the stronger one stays), commas inside (weights:1.2) respected
+    const out = [], at = new Map(); let cur = '', d = 0; const parts = [];
+    for (const ch of String(text || '')) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d = Math.max(0, d - 1); if ((ch === ',' || ch === '\n') && d === 0) { if (cur.trim()) parts.push(cur.trim()); cur = ''; } else cur += ch; }
+    if (cur.trim()) parts.push(cur.trim());
+    const key = (t) => t.toLowerCase().replace(/^\(+|\)+$/g, '').replace(/:[\d.]+$/, '').trim(), w = (t) => { const m = t.match(/:([\d.]+)\)$/); return m ? +m[1] : 1; };
+    for (const t of parts) { const k = key(t); if (at.has(k)) { const i = at.get(k); if (w(t) > w(out[i])) out[i] = t; continue; } at.set(k, out.length); out.push(t); }
+    return out.join(', ');
+  }
   let curAsset = null;   // the picture job being painted (its last prompt is kept so you can edit it before a redo)
   async function paint(s, kind, wf) {
     if (curAsset) {
       if (curAsset.editPos != null && wf['6']) wf['6'].inputs.text = curAsset.editPos;
       if (curAsset.editNeg != null && wf['7']) wf['7'].inputs.text = curAsset.editNeg;
-      curAsset.lastPos = wf['6']?.inputs?.text || ''; curAsset.lastNeg = wf['7']?.inputs?.text || '';
     }
+    for (const id of ['6', '7']) if (wf[id]?.inputs?.text) wf[id].inputs.text = dedupeTags(wf[id].inputs.text);   // the same tag twice only wastes the model's attention
+    if (curAsset) { curAsset.lastPos = wf['6']?.inputs?.text || ''; curAsset.lastNeg = wf['7']?.inputs?.text || ''; }
     if (cur?.yieldTo && cur.yieldTo !== cur.id) throw Object.assign(new Error('yield'), { pause: true, yield: true });
     while (userBusy()) { setLabel(cur, chatWait()); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
     if (svc.kobold.state === 'running') await ctx.stop('kobold', 'story-art').catch(() => {});   // hand the GPU to the painter (comes back the moment you chat)
