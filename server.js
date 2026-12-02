@@ -771,7 +771,7 @@ function embedCard(png, data) {
 }
 // ----- item photos: search free image libraries once, keep the file -----
 const ITEMIMG_BUSY = new Map();
-async function findItemPhoto(q, base) {
+async function findItemPhoto(q, base, skip = 0) {
   if (ITEMIMG_BUSY.has(base)) return ITEMIMG_BUSY.get(base);
   const job = (async () => {
     const H = { 'User-Agent': 'NIGHTDECK/1.0 (private local app)' }, urls = [];
@@ -779,7 +779,7 @@ async function findItemPhoto(q, base) {
       for (const x of j.results || []) if (x.id) urls.push(`https://api.openverse.org/v1/images/${x.id}/thumb/`); } catch (e) {}
     try { const j = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=8&gsrsearch=${encodeURIComponent('filetype:bitmap ' + q)}&prop=imageinfo&iiprop=url|mime&iiurlwidth=512`, { headers: H, signal: AbortSignal.timeout(12000) }).then(r => r.json());
       for (const pg of Object.values(j.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0))) { const ii = pg.imageinfo?.[0]; if (ii?.thumburl && /jpe?g|png|webp/.test(ii.mime || '')) urls.push(ii.thumburl); } } catch (e) {}
-    for (const url of urls.slice(0, 6)) {
+    for (const url of urls.slice(skip % Math.max(1, urls.length), skip % Math.max(1, urls.length) + 6)) {
       try { const r = await fetch(url, { headers: H, redirect: 'follow', signal: AbortSignal.timeout(15000) }); if (!r.ok) continue;
         const ct = r.headers.get('content-type') || '', buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 4000 || !/image\/(jpeg|png|webp)/.test(ct)) continue;
         const f = base + '.' + (ct.includes('png') ? 'png' : ct.includes('webp') ? 'webp' : 'jpg'); fs.writeFileSync(f, buf); return f; } catch (e) {}
@@ -1343,9 +1343,12 @@ const server = http.createServer(async (r, res) => {
       const id = safe(decodeURIComponent(p.slice(9))).replace(/[^\w:-]/g, '_').replace(/:/g, '_').slice(0, 60), q = String(u.searchParams.get('q') || '').slice(0, 80);
       const dir = path.join(ROOT, 'data', 'itemimg'); fs.mkdirSync(dir, { recursive: true });
       const have = ['jpg', 'png', 'webp'].map(e => path.join(dir, id + '.' + e)).find(f => fs.existsSync(f));
+      if (r.method === 'DELETE') {   // "another photo": drop this one and take the next search result
+        const sk = path.join(dir, id + '.skip'), n = (+(fs.existsSync(sk) ? fs.readFileSync(sk, 'utf8') : 0) || 0) + 1; fs.writeFileSync(sk, String(n % 12));
+        if (have) fs.unlinkSync(have); try { fs.unlinkSync(path.join(dir, id + '.miss')); } catch (e) {} return json(res, 200, { ok: true }); }
       if (have) return serveFile(res, have);
       const miss = path.join(dir, id + '.miss'); if (!q || (fs.existsSync(miss) && Date.now() - fs.statSync(miss).mtimeMs < 864e5)) { res.writeHead(404); return res.end(); }
-      try { const f = await findItemPhoto(q, path.join(dir, id)); if (f) return serveFile(res, f); } catch (e) { log('Item photo "' + q + '": ' + e.message); }
+      try { const sk = path.join(dir, id + '.skip'); const f = await findItemPhoto(q, path.join(dir, id), fs.existsSync(sk) ? +fs.readFileSync(sk, 'utf8') || 0 : 0); if (f) return serveFile(res, f); } catch (e) { log('Item photo "' + q + '": ' + e.message); }
       fs.writeFileSync(miss, ''); res.writeHead(404); return res.end();
     }
     if (p.startsWith('/expr/')) { const [f, m] = p.slice(6).split('/').map(x => safe(decodeURIComponent(x))); return serveFile(res, path.join(CHARS, 'expressions', f, m)); }

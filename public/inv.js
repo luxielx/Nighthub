@@ -15,9 +15,10 @@ const ITEM_Q = { rose: 'red rose bouquet', choco: 'box of chocolate truffles', c
   plush: 'plush bunny toy', hairpin: 'cherry blossom hair pin', wine: 'vintage red wine bottle', poetry: 'old poetry book', tickets: 'concert tickets', blade: 'whetstone knife sharpening', scarf: 'silk scarf',
   tonic: 'potion bottle glowing', charm: 'protective amulet charm', feather: 'red phoenix feather', film: 'instant camera film photo', date: 'romantic dinner invitation card', outfit: 'dress on mannequin boutique',
   box: 'wrapped gift box ribbon', pouch: 'small drawstring pouch', credits: 'gold coins pile', books: 'stack of old books', passes: 'golden ticket' };
+const ITEM_V = {};   // photo version (after "Other photo")
 const itemPicQ = (x) => { const id = String(x.itemId || x.id || '').replace(/^i:/, ''); if (/^m:/.test(id)) return null; return { id, q: ITEM_Q[id] || x.name || id }; };
 const itemIcon = (x) => { const g = itemGlyph(x), p = S.itemPhotos === false ? null : itemPicQ(x); if (!p?.q) return g;
-  return `<img class="itpic" loading="lazy" src="/itemimg/${encodeURIComponent(p.id)}?q=${encodeURIComponent(p.q)}" alt="" onerror="this.outerHTML=this.dataset.g" data-g="${esc(g)}">`; };
+  return `<img class="itpic" loading="lazy" src="/itemimg/${encodeURIComponent(p.id)}?q=${encodeURIComponent(p.q)}${ITEM_V[p.id] ? '&v=' + ITEM_V[p.id] : ''}" alt="" onerror="this.outerHTML=this.dataset.g" data-g="${esc(g)}">`; };
 function itemTile(x, extra = '') {
   return `<button class="itile r${RAR_STAR[x.rar] || 3}" data-item="${esc(x.id)}" ${extra}><span class="iico">${itemIcon(x)}</span><b>${esc(x.name)}</b><small>${'★'.repeat(RAR_STAR[x.rar] || 3)}</small>${x.n > 1 ? `<em>×${x.n}</em>` : ''}</button>`;
 }
@@ -41,6 +42,9 @@ function itemSheet(x, scope, buying) {
     <p>${esc(x.desc || '')}</p>${how ? `<p class="hint">${how}</p>` : ''}
     <div class="row end">${buying ? `<button class="ghost" data-q="1">Buy 1 · 🪙 ${fmtJ(x.price)}</button><button class="primary" data-q="5">Buy 5 · 🪙 ${fmtJ(x.price * 5)}</button>` : ['use', 'box'].includes(x.kind) ? `<button class="primary" id="iUse">${x.kind === 'box' ? 'Open' : 'Use for the next battle'}</button>` : ''}</div>`);
   document.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { const r = await iApi('/buy', { scope, id: x.id, qty: +b.dataset.q }); if (r.error) return toast('⚠️ ' + r.error); toast(`Bought ${b.dataset.q} × ${x.name}`); closeSheet(); renderWarp(); });
+  const pq = S.itemPhotos === false ? null : itemPicQ(x), hd = document.querySelector('#sheet .ihead');
+  if (pq?.q && hd) { hd.insertAdjacentHTML('beforeend', '<button class="ghost sm iphoto" title="Find a different photo online">🔄 Other photo</button>');
+    hd.querySelector('.iphoto').onclick = async () => { await fetch(`/itemimg/${encodeURIComponent(pq.id)}`, { method: 'DELETE' }); ITEM_V[pq.id] = Date.now(); const im = hd.querySelector('.itpic'); if (im) im.src = `/itemimg/${encodeURIComponent(pq.id)}?q=${encodeURIComponent(pq.q)}&v=${ITEM_V[pq.id]}`; if (WARP) renderWarp(); }; }
   const u = $('#iUse'); if (u) u.onclick = async () => { const r = await iApi('/use', { scope, id: x.id }); if (r.error) return toast('⚠️ ' + r.error); toast((x.kind === 'box' ? 'You got: ' : '') + r.got.join(', ')); closeSheet(); renderWarp(); };
 }
 const _renderWarpI = renderWarp;
