@@ -979,3 +979,17 @@ body .app{padding-top:26px!important;box-sizing:border-box}
 .gprof .ini.big{display:grid;place-items:center;font-size:30px}.gprof small{color:var(--dim)}.gprof p{font-size:13px;margin:6px 0}
 .gcompose{padding:10px;border-radius:14px;background:var(--card);border:1px solid var(--line);margin-bottom:12px}.gcompose textarea{width:100%}
 .gset{padding:10px}.gempty{padding:20px;text-align:center}
+/* Glimmer = feed + chats + profile (Instagram-style) */
+.glogo{font-family:"Segoe Script","Brush Script MT",cursive;font-weight:700;font-size:24px!important;background:linear-gradient(90deg,#c4a1ff,#f472b6);-webkit-background-clip:text;color:transparent}
+.gtop .gset-btn{margin-left:auto;font-size:18px}
+.gnav{display:flex;border-top:1px solid var(--line);background:#0c0c0f}
+.gnav button{position:relative;flex:1;background:none;border:0;color:var(--dim);display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;font-size:10px;cursor:pointer}
+.gnav button .ic{width:20px;height:20px;margin:0}.gnav button.on{color:var(--txt)}
+.gnav em{position:absolute;top:4px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:var(--bad);color:#fff;font:700 9.5px/16px sans-serif;font-style:normal}
+.gdms{padding:0!important}
+.gstories{display:flex;gap:12px;overflow-x:auto;padding:12px 14px;border-bottom:1px solid var(--line)}
+.gstory{background:none;border:0;color:var(--txt);display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;flex:none}
+.gstory span{padding:2px;border-radius:50%;background:var(--line2)}.gstory.new span{background:linear-gradient(135deg,#f5d08a,#f472b6,#b98cff)}
+.gstory span img,.gstory span .ini{width:54px;height:54px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid #0c0c0f;display:block}
+.gstory small{font-size:10.5px;color:var(--dim);max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pwho{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0}.pwho img,.pwho .ini{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}

@@ -85,7 +85,7 @@ async function socPhoto(p) {
   socSave(); renderSocialIf();
 }
 // ----- UI (inside the phone) -----
-function openSocial() { PHONE.view = 'social'; SOC.view = 'feed'; socLoad().then(() => { renderPhone(); if (!SOC.doc.posts.length && socIdle()) socRefresh(2); else ensureProfiles().then(renderSocialIf); }); }
+function openSocial(view = 'feed') { PHONE.view = 'social'; SOC.view = view; socLoad().then(() => { renderPhone(); if (!SOC.doc.posts.length && socIdle()) socRefresh(2); else ensureProfiles().then(renderSocialIf); }); }
 function renderSocialIf() { if (PHONE.open && PHONE.view === 'social') renderPhone(); }
 function postHtml(p) {
   const d = SOC.doc, c = p.by === 'me' ? null : byFile(p.by), prof = p.by === 'me' ? d.me : d.profiles[p.by] || {};
@@ -100,10 +100,19 @@ function postHtml(p) {
 }
 function renderSocial(scr) {
   const d = SOC.doc; if (!d) { scr.innerHTML = '<p class="hint">Loading…</p>'; return; }
-  const v = SOC.view, top = `<div class="phead"><button class="pback" id="gBack">‹</button><h3>Glimmer</h3><div class="gtabs2"><button class="${v === 'feed' ? 'on' : ''}" data-gv="feed">Feed</button><button class="${v === 'me' ? 'on' : ''}" data-gv="me">Me</button><button data-gv="settings" class="${v === 'settings' ? 'on' : ''}">⚙</button></div></div>`;
+  const v = SOC.view, unread = typeof unreadTotal === 'function' ? unreadTotal() : 0;
+  const top = `<div class="phead gtop"><button class="pback" id="gBack">‹</button><h3 class="glogo">Glimmer</h3>${v === 'me' ? '<button class="pback gset-btn" data-gv="settings" title="Settings">⚙</button>' : ''}</div>`;
+  const tabs = `<div class="gnav"><button class="${v === 'feed' ? 'on' : ''}" data-gv="feed">🏠<span>Feed</span></button><button class="${v === 'dms' ? 'on' : ''}" data-gv="dms">💬<span>Chats</span>${unread ? `<em>${unread}</em>` : ''}</button><button class="${v === 'me' || v === 'settings' ? 'on' : ''}" data-gv="me">👤<span>Profile</span></button></div>`;
   let body = '';
   if (v === 'feed') body = `<div class="gbar"><button class="ghost sm" id="gRefresh" ${SOC.busy ? 'disabled' : ''}>${SOC.busy ? 'Loading new posts…' : '↻ New posts'}</button>${!socIdle() ? '<small class="hint">The PC is busy; new posts wait</small>' : ''}</div>` +
     (d.posts.length ? d.posts.slice(0, 60).map(postHtml).join('') : `<p class="hint gempty">${socGirls().length ? 'Nothing yet. Tap New posts.' : 'Nobody you know is on Glimmer yet: only girls from worlds with phones use it.'}</p>`);
+  else if (v === 'dms') {
+    const ppl = contacts().map(c => ({ c, t: PHONE.threads[c.file] })).sort((a, b) => (b.t?.last?.t || 0) - (a.t?.last?.t || 0));
+    const posted = new Set(d.posts.filter(p => p.by !== 'me' && Date.now() - p.t < 864e5).map(p => p.by));
+    const ring = socGirls().sort((a, b) => posted.has(b.file) - posted.has(a.file));
+    body = (ring.length ? `<div class="gstories">${ring.map(c => `<button class="gstory ${posted.has(c.file) ? 'new' : ''}" data-prof="${esc(c.file)}"><span>${avatarHtml(c)}</span><small>${esc(c.name.split(' ')[0])}</small></button>`).join('')}</div>` : '') +
+      `<div class="plist">${ppl.map(({ c, t }) => { const dev = PHONE.dev[c.file]; return `<button class="pcontact" data-pc="${esc(c.file)}">${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${t?.last ? esc((t.last.from === 'me' ? 'You: ' : '') + (t.last.media ? (t.last.media.kind === 'video' ? '🎬 Video' : '📷 Photo') : t.last.img ? '📷 Photo' : t.last.text)).slice(0, 60) : phoneWorld(c) ? 'Say hi' : 'Write to her'}${!phoneWorld(c) ? ` · via ${esc(dev?.name || 'her world\'s way')}` : ''}</small></div><span>${t?.last ? timeLbl(t.last.t) : ''}${t?.unread ? `<em>${t.unread}</em>` : ''}</span></button>`; }).join('') || '<p class="hint gempty">No one to message yet. Meet someone first.</p>'}</div>`;
+  }
   else if (v === 'me') body = `<div class="gprof"><div class="ini big">${esc((S.user || '?')[0])}</div><b>${esc(S.user)}</b><small>${esc(d.me.handle)}</small><p>${esc(d.me.bio || 'No bio yet.')}</p></div>
     <div class="gcompose"><textarea id="gText" rows="3" placeholder="What's on your mind?"></textarea><div class="row end"><button class="primary sm" id="gPost">Post</button></div></div>` + d.posts.filter(p => p.by === 'me').map(postHtml).join('');
   else if (v === 'settings') body = `<div class="gset"><label class="glabel">Your handle<input id="gHandle" value="${esc(d.me.handle)}"></label><label class="glabel">Your bio<input id="gBio" value="${esc(d.me.bio || '')}"></label>
@@ -111,7 +120,8 @@ function renderSocial(scr) {
     <div class="row end"><button class="primary sm" id="gSaveSet">Save</button></div></div>`;
   else if (v.startsWith('prof:')) { const f = v.slice(5), c = byFile(f), p = d.profiles[f] || {};
     body = `<div class="gprof">${c ? avatarHtml(c) : ''}<b>${esc(c?.name || '')}</b><small>${esc(p.handle || '')} · ${(p.followers || 0).toLocaleString()} followers</small><p>${esc(p.bio || '')}</p><button class="ghost sm" id="gDm">Message</button></div>` + d.posts.filter(x => x.by === f).map(postHtml).join(''); }
-  scr.innerHTML = top + `<div class="gfeed">${body}</div>`;
+  scr.innerHTML = top + `<div class="gfeed ${v === 'dms' ? 'gdms' : ''}">${body}</div>` + tabs;
+  scr.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => openThread(b.dataset.pc));
   scr.querySelector('#gBack').onclick = () => { PHONE.view = 'home'; renderPhone(); };
   scr.querySelectorAll('[data-gv]').forEach(b => b.onclick = () => { SOC.view = b.dataset.gv; renderPhone(); });
   scr.querySelectorAll('[data-prof]').forEach(b => b.onclick = () => { SOC.view = 'prof:' + b.dataset.prof; renderPhone(); });

@@ -122,10 +122,11 @@ function renderPhone() {
   if (PHONE.view === 'home') {
     const n = unreadTotal();
     scr.innerHTML = `<div class="phomescr"><div class="pclock">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<small>${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</small></div>
-      <div class="papps"><button data-app="list"><span class="pappi msg">💬${n ? `<em>${n}</em>` : ''}</span>Messages</button><button data-app="social"><span class="pappi soc">✨</span>Glimmer</button></div></div>`;
-    scr.querySelectorAll('[data-app]').forEach(b => b.onclick = () => { PHONE.view = b.dataset.app; b.dataset.app === 'social' ? (typeof openSocial === 'function' ? openSocial() : renderPhone()) : phoneRefresh().then(renderPhone); });
+      <div class="papps"><button data-app="social"><span class="pappi soc">✨${n ? `<em>${n}</em>` : ''}</span>Glimmer</button></div></div>`;
+    scr.querySelectorAll('[data-app]').forEach(b => b.onclick = () => openSocial(n ? 'dms' : 'feed'));
   } else if (PHONE.view === 'social') { if (typeof renderSocial === 'function') renderSocial(scr); }
-  else if (PHONE.view === 'list') {
+  else if (PHONE.view === 'list') { PHONE.view = 'social'; SOC.view = 'dms'; return renderPhone(); }
+  else if (PHONE.view === '__oldlist') {
     const list = contacts().map(c => ({ c, t: PHONE.threads[c.file] })).sort((a, b) => (b.t?.last?.t || 0) - (a.t?.last?.t || 0));
     scr.innerHTML = `<div class="phead"><button class="pback" id="phBack">‹</button><h3>Messages</h3></div><div class="plist">${list.map(({ c, t }) => `<button class="pcontact" data-pc="${esc(c.file)}">${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${t?.last ? esc((t.last.from === 'me' ? 'You: ' : '') + (t.last.media ? (t.last.media.kind === 'video' ? '🎬 Video' : '📷 Photo') : t.last.img ? '📷 Photo' : t.last.text)).slice(0, 60) : (phoneWorld(c) ? 'Say hi' : 'Write to her')}</small></div><span>${t?.last ? timeLbl(t.last.t) : ''}${t?.unread ? `<em>${t.unread}</em>` : ''}</span></button>`).join('') || '<p class="hint">No contacts yet. Meet someone first.</p>'}</div>`;
     $('#phBack').onclick = () => { PHONE.view = 'home'; renderPhone(); };
@@ -134,13 +135,14 @@ function renderPhone() {
     const c = chars.find(x => x.file === PHONE.file); if (!c) { PHONE.view = 'list'; return renderPhone(); }
     const msgs = PHONE.cache[c.file] || [], dev = PHONE.dev[c.file] || { name: 'phone', modern: true };
     const lastMine = msgs.map((m, i) => m.from === 'me' ? i : -1).filter(i => i >= 0).pop(), seenMine = lastMine != null && msgs.slice(lastMine + 1).some(m => m.from === 'her');
-    scr.innerHTML = `<div class="phead thread"><button class="pback" id="phBack">‹</button>${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${PHONE.busy ? 'typing…' : dev.modern ? 'text messages' : 'via ' + esc(dev.name)}</small></div><button class="ghost sm" id="phMeet" title="Go see her (in-person chat)">Meet</button></div>
+    scr.innerHTML = `<div class="phead thread"><button class="pback" id="phBack">‹</button><span class="pwho" id="phWho" title="${phoneWorld(c) ? 'View her profile' : ''}">${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${PHONE.busy ? 'typing…' : dev.modern ? (SOC?.doc?.profiles?.[c.file]?.handle || 'Glimmer') : 'via ' + esc(dev.name)}</small></div></span><button class="ghost sm" id="phMeet" title="Go see her (in-person chat)">Meet</button></div>
       <div class="pmsgs" id="phMsgs">${msgs.map((m, i) => { const day = i === 0 || new Date(m.t).toDateString() !== new Date(msgs[i - 1].t).toDateString();
         return `${day ? `<div class="pday">${new Date(m.t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</div>` : ''}<div class="pb ${m.from} ${m.media ? 'pm' : ''}">${m.media ? mediaBubble(c, m, i) : m.img ? `<img src="${m.img}" class="pimg">` : ''}${m.text ? esc(m.text) : ''}<i>${new Date(m.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${m.media?.seen ? ' · opened' : ''}</i></div>${i === lastMine ? `<div class="pseen">${seenMine ? 'Seen' : 'Delivered'}</div>` : ''}`; }).join('')}
       ${PHONE.busy ? '<div class="pb her typing"><span></span><span></span><span></span></div>' : ''}</div>
       <div class="pin"><input id="phIn" placeholder="${dev.modern ? 'Text' : 'Write to'} ${esc(c.name)}…" autocomplete="off"><button id="phSend">➤</button></div>`;
     const box = $('#phMsgs'); box.scrollTop = box.scrollHeight;
-    $('#phBack').onclick = () => { PHONE.view = 'list'; phoneRefresh().then(renderPhone); };
+    $('#phBack').onclick = () => { PHONE.view = 'social'; SOC.view = 'dms'; phoneRefresh().then(renderPhone); };
+    $('#phWho').onclick = () => { if (!phoneWorld(c)) return; PHONE.view = 'social'; SOC.view = 'prof:' + c.file; socLoad().then(() => { ensureProfiles().then(renderSocialIf); renderPhone(); }); };
     $('#phMeet').onclick = () => { closePhone(); openChar(c); };
     box.querySelectorAll('[data-unveil]').forEach(b => b.onclick = () => unveil(c, +b.dataset.unveil));
     box.querySelectorAll('img.pimg').forEach(i => i.onclick = () => window.open(i.src, '_blank'));
