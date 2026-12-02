@@ -23,10 +23,10 @@ function itemTile(x, extra = '') {
   return `<button class="itile r${RAR_STAR[x.rar] || 3}" data-item="${esc(x.id)}" ${extra}><span class="iico">${itemIcon(x)}</span><b>${esc(x.name)}</b><small>${'★'.repeat(RAR_STAR[x.rar] || 3)}</small>${x.n > 1 ? `<em>×${x.n}</em>` : ''}</button>`;
 }
 // ----- the Bag tab in the Warp screen -----
-async function bagTab() {
-  const v = await iApi('?scope=' + encodeURIComponent(WARP.scope)).catch(e => ({ error: e.message })); if (v.error) return `<p class="hint">⚠️ ${esc(v.error)}</p>`;
-  WARP.inv = v; const groups = {}; for (const x of v.items) (groups[x.kind] ||= []).push(x);
-  const sub = WARP.bagSub || 'items';
+async function bagTab(ctx = WARP) {
+  const v = await iApi('?scope=' + encodeURIComponent(ctx.scope)).catch(e => ({ error: e.message })); if (v.error) return `<p class="hint">⚠️ ${esc(v.error)}</p>`;
+  ctx.inv = v; const groups = {}; for (const x of v.items) (groups[x.kind] ||= []).push(x);
+  const sub = ctx.bagSub || 'items';
   const switcher = `<div class="bagsw"><button class="${sub === 'items' ? 'on' : ''}" data-bsub="items">Items</button><button class="${sub === 'keep' ? 'on' : ''}" data-bsub="keep">Keepsakes${v.keepsakes?.length ? ` · ${v.keepsakes.length}` : ''}</button></div>`;
   if (sub === 'keep') return switcher + keepsakesHtml(v.keepsakes || []);
   const order = ['gift', 'ticket', 'use', 'box', 'memento', 'misc'];
@@ -36,16 +36,16 @@ async function bagTab() {
     <div class="igrid">${v.shop.map(x => itemTile(x, `data-buy="${esc(x.id)}"`).replace('</button>', `<i class="iprice${x.deal ? ' deal' : ''}">🪙 ${fmtJ(x.price)}</i></button>`)).join('')}</div>`;
 }
 function itemSheet(x, scope, buying) {
-  const v = WARP?.inv, owned = v?.items.find(i => i.id === x.id)?.n || 0;
+  const v = (INVT.open && INVT.scope === scope ? INVT : WARP)?.inv, owned = v?.items.find(i => i.id === x.id)?.n || 0;
   const how = x.kind === 'gift' ? 'Give it to her in a 1:1 chat (the gift button next to Picture). Some girls love it, some do not.' : x.kind === 'ticket' ? 'Use it in a 1:1 chat with her (the gift button).' : x.kind === 'memento' ? 'A keepsake from your story.' : '';
   sheet(`<div class="ihead"><span class="iico big r${RAR_STAR[x.rar] || 3}">${itemIcon(x)}</span><div><h3>${esc(x.name)}</h3><small>${'★'.repeat(RAR_STAR[x.rar] || 3)} · ${KIND_NAME[x.kind] || ''}${x.cat ? ' · ' + x.cat : ''}${owned ? ` · you have ${owned}` : ''}</small></div></div>
     <p>${esc(x.desc || '')}</p>${how ? `<p class="hint">${how}</p>` : ''}
     <div class="row end">${buying ? `<button class="ghost" data-q="1">Buy 1 · 🪙 ${fmtJ(x.price)}</button><button class="primary" data-q="5">Buy 5 · 🪙 ${fmtJ(x.price * 5)}</button>` : ['use', 'box'].includes(x.kind) ? `<button class="primary" id="iUse">${x.kind === 'box' ? 'Open' : 'Use for the next battle'}</button>` : ''}</div>`);
-  document.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { const r = await iApi('/buy', { scope, id: x.id, qty: +b.dataset.q }); if (r.error) return toast('⚠️ ' + r.error); toast(`Bought ${b.dataset.q} × ${x.name}`); closeSheet(); renderWarp(); });
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { const r = await iApi('/buy', { scope, id: x.id, qty: +b.dataset.q }); if (r.error) return toast('⚠️ ' + r.error); toast(`Bought ${b.dataset.q} × ${x.name}`); closeSheet(); bagRefresh(); });
   const pq = S.itemPhotos === false ? null : itemPicQ(x), hd = document.querySelector('#sheet .ihead');
   if (pq?.q && hd) { hd.insertAdjacentHTML('beforeend', '<button class="ghost sm iphoto" title="Find a different photo online">🔄 Other photo</button>');
-    hd.querySelector('.iphoto').onclick = async () => { await fetch(`/itemimg/${encodeURIComponent(pq.id)}`, { method: 'DELETE' }); ITEM_V[pq.id] = Date.now(); const im = hd.querySelector('.itpic'); if (im) im.src = `/itemimg/${encodeURIComponent(pq.id)}?q=${encodeURIComponent(pq.q)}&v=${ITEM_V[pq.id]}`; if (WARP) renderWarp(); }; }
-  const u = $('#iUse'); if (u) u.onclick = async () => { const r = await iApi('/use', { scope, id: x.id }); if (r.error) return toast('⚠️ ' + r.error); toast((x.kind === 'box' ? 'You got: ' : '') + r.got.join(', ')); closeSheet(); renderWarp(); };
+    hd.querySelector('.iphoto').onclick = async () => { await fetch(`/itemimg/${encodeURIComponent(pq.id)}`, { method: 'DELETE' }); ITEM_V[pq.id] = Date.now(); const im = hd.querySelector('.itpic'); if (im) im.src = `/itemimg/${encodeURIComponent(pq.id)}?q=${encodeURIComponent(pq.q)}&v=${ITEM_V[pq.id]}`; if (WARP) bagRefresh(); }; }
+  const u = $('#iUse'); if (u) u.onclick = async () => { const r = await iApi('/use', { scope, id: x.id }); if (r.error) return toast('⚠️ ' + r.error); toast((x.kind === 'box' ? 'You got: ' : '') + r.got.join(', ')); closeSheet(); bagRefresh(); };
 }
 const _renderWarpI = renderWarp;
 renderWarp = function () {
@@ -148,4 +148,22 @@ function keepsakeSheet(k) {
   if (!k) return;
   sheet(`<div class="ihead"><span class="iico big r5">${typeof ico === 'function' && ICONS_READY ? ico(k.icon || 'heart') : '🎀'}</span><div><h3>${esc(k.name)}</h3><small>${k.kind === 'memento' ? 'Memento' : k.kind === 'date' ? 'From a date' : 'A gift'} · from ${esc(k.from || '')} · ${new Date(k.t).toLocaleDateString()}</small></div></div>
     ${k.desc ? `<blockquote class="knote">${esc(k.desc)}</blockquote>` : ''}`);
+}
+
+// ---------- 🎒 Inventory tab: the bag of any story / world / home, outside the Warp screen ----------
+const INVT = { open: false, scope: null, bagSub: 'items', inv: null };
+function bagRefresh() { if (WARP && $('#warpScr')) renderWarp(); if (INVT.open) renderInvTab(); }
+async function renderInvTab() {
+  const box = $('#view-inv .invbody'), top = $('#view-inv .invscopes'); if (!box) return;
+  if (typeof WORLDS !== 'undefined' && !WORLDS.length && typeof listWorlds === 'function') await listWorlds();
+  if (typeof listStories === 'function' && !(ST?.list || []).length) await listStories();
+  const scopes = [{ scope: 'home:main', label: '🏠 Home' }, ...(ST?.list || []).filter(s => s.playable || s.status === 'ready').map(s => ({ scope: 'story:' + s.id, label: '📖 ' + s.title })), ...(WORLDS || []).map(w => ({ scope: 'world:' + w.id, label: '🌍 ' + w.name }))];
+  if (!INVT.scope || !scopes.some(x => x.scope === INVT.scope)) { const c = typeof cur !== 'undefined' && cur ? cardScope(cur) : null; INVT.scope = scopes.some(x => x.scope === c) ? c : scopes[0].scope; }
+  top.innerHTML = scopes.map(x => `<button class="${x.scope === INVT.scope ? 'on' : ''}" data-iscope="${esc(x.scope)}">${esc(x.label)}</button>`).join('');
+  top.querySelectorAll('[data-iscope]').forEach(b => b.onclick = () => { INVT.scope = b.dataset.iscope; renderInvTab(); });
+  box.innerHTML = box.innerHTML.trim() ? box.innerHTML : '<p class="hint">Opening your bag…</p>';
+  const html = await bagTab(INVT); if (!INVT.open) return; box.innerHTML = html;
+  box.querySelectorAll('[data-bsub]').forEach(b => b.onclick = () => { INVT.bagSub = b.dataset.bsub; renderInvTab(); });
+  box.querySelectorAll('[data-ks]').forEach(b => b.onclick = () => keepsakeSheet(INVT.inv.keepsakes[+b.dataset.ks]));
+  box.querySelectorAll('[data-item]').forEach(b => b.onclick = () => { const buy = b.dataset.buy; const x = buy ? INVT.inv.shop.find(s => s.id === buy) : INVT.inv.items.find(i => i.id === b.dataset.item); if (x) itemSheet(x, INVT.scope, !!buy); });
 }
