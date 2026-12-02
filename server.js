@@ -702,12 +702,53 @@ function embedCard(png, data) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), ...chunks.map(c => c.raw), textChunk('chara', b64v2), textChunk('ccv3', b64v3), iend.raw]);
 }
 async function fetchLocal(url) {   // /comfy/view?... or /characters/... -> Buffer
+  if (url.startsWith('/import/tmp/')) return fs.readFileSync(path.join(IMPORT_TMP, safe(decodeURIComponent(url.slice(12)))));
   if (url.startsWith('/characters/covers/')) return fs.readFileSync(path.join(COVERS, safe(decodeURIComponent(url.slice(19)))));
   if (url.startsWith('/characters/')) return fs.readFileSync(path.join(CHARS, safe(decodeURIComponent(url.slice(12)))));
   if (url.startsWith('/comfy/')) {
     return new Promise((ok, bad) => http.get({ host: '127.0.0.1', port: CFG.comfy.port, path: url.slice(6) }, res => { const p = []; res.on('data', c => p.push(c)); res.on('end', () => res.statusCode === 200 ? ok(Buffer.concat(p)) : bad(new Error('image not found'))); }).on('error', bad));
   }
   throw new Error('unsupported image url');
+}
+
+// ---------- import cards from the web (chub.ai and friends) or a file: read only, the client decides what it becomes ----------
+const IMPORT_TMP = path.join(ROOT, 'data', 'import_tmp');
+function cardFromPng(buf) {
+  const t = {}; for (const c of pngChunks(buf)) if (c.type === 'tEXt') { const d = c.raw.slice(8, c.raw.length - 4), z = d.indexOf(0); t[d.slice(0, z).toString('latin1')] = d.slice(z + 1).toString('latin1'); }
+  const raw = t.ccv3 || t.chara; if (!raw) return null;
+  const j = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); return j.data || j;
+}
+function keepImportImage(buf) {
+  fs.mkdirSync(IMPORT_TMP, { recursive: true });
+  for (const f of fs.readdirSync(IMPORT_TMP)) try { if (Date.now() - fs.statSync(path.join(IMPORT_TMP, f)).mtimeMs > 864e5) fs.unlinkSync(path.join(IMPORT_TMP, f)); } catch (e) {}
+  const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + '.png'; fs.writeFileSync(path.join(IMPORT_TMP, id), buf); return '/import/tmp/' + id;
+}
+async function webBuf(url) { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 NIGHTDECK' }, redirect: 'follow' }); if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`); return Buffer.from(await r.arrayBuffer()); }
+const isPng = (b) => b.slice(0, 8).toString('hex') === '89504e470d0a1a0a';
+async function importFromUrl(url) {
+  const u = new URL(url.trim());
+  const chub = /(^|\.)(chub\.ai|characterhub\.org)$/i.test(u.hostname) && u.pathname.match(/^\/(characters|lorebooks)\/([^/]+\/[^/?#]+)/);
+  if (chub) {
+    const kind = chub[1], full = decodeURIComponent(chub[2]);
+    const meta = await fetch(`https://api.chub.ai/api/${kind}/${full}?full=true`, { headers: { 'User-Agent': 'Mozilla/5.0 NIGHTDECK' } }).then(r => r.ok ? r.json() : null).catch(() => null);
+    const node = meta?.node || meta || {}, def = node.definition || {};
+    let card = null, image = null;
+    if (kind === 'characters') {   // the card PNG carries the full V2 data; the API definition is the fallback
+      for (const src of [`https://avatars.charhub.io/avatars/${full}/chara_card_v2.png`, node.max_res_url, node.avatar_url].filter(Boolean)) {
+        try { const b = await webBuf(src); if (!isPng(b)) continue; const c = cardFromPng(b); image ||= b; if (c) { card = c; image = b; break; } } catch (e) {}
+      }
+    } else if (node.avatar_url) try { image = await webBuf(node.avatar_url); } catch (e) {}
+    if (!card && (def.personality || def.description || def.embedded_lorebook || node.name)) card = {
+      name: def.name || node.name, description: def.personality || def.description || '', personality: def.tavern_personality || '', scenario: def.scenario || '', first_mes: def.first_message || '',
+      mes_example: def.example_dialogs || '', alternate_greetings: def.alternate_greetings || [], system_prompt: def.system_prompt || '', post_history_instructions: def.post_history_instructions || '',
+      character_book: def.embedded_lorebook || null, tags: node.topics || [], creator: (full.split('/')[0] || ''), creator_notes: node.tagline || '' };
+    if (!card) throw new Error('Chub did not give the card. The page may be private or removed: download the PNG there and import the file.');
+    return { card, image: image && isPng(image) ? keepImportImage(image) : null, meta: { source: 'chub', url: `https://chub.ai/${kind}/${full}`, kind, tags: node.topics || card.tags || [], tagline: node.tagline || '', creator: full.split('/')[0] } };
+  }
+  const b = await webBuf(u.href);   // a direct link to a .png or .json card
+  if (isPng(b)) { const card = cardFromPng(b); if (!card) throw new Error('That picture has no character data inside'); return { card, image: keepImportImage(b), meta: { source: u.hostname, url: u.href, tags: card.tags || [] } }; }
+  try { const j = JSON.parse(b.toString('utf8')); const card = j.data || j; if (!card.name) throw 0; return { card, image: null, meta: { source: u.hostname, url: u.href, tags: card.tags || [] } }; }
+  catch (e) { throw new Error(`${u.hostname} is not supported yet. Download the card there (PNG or JSON) and import the file instead.`); }
 }
 async function saveCard(b) {
   const data = b.data || {};
@@ -1105,6 +1146,13 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'POST') { const b = JSON.parse(await readBody(r)); const mood = safe(b.mood).replace(/\W/g, ''); if (!mood) return json(res, 400, { error: 'mood' });
         const buf = await fetchLocal(b.url); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, mood + '.png'), buf); return json(res, 200, { ok: true }); }
     }
+    if (p === '/api/import/url' && r.method === 'POST') { try { const b = JSON.parse(await readBody(r)); return json(res, 200, await importFromUrl(String(b.url || ''))); } catch (e) { return json(res, 400, { error: e.message }); } }
+    if (p === '/api/import/file' && r.method === 'POST') {
+      try { const buf = await new Promise((ok, bad) => { const a = []; let n = 0; r.on('data', c => { n += c.length; if (n > 40e6) bad(new Error('too big')); else a.push(c); }); r.on('end', () => ok(Buffer.concat(a))); r.on('error', bad); });
+        if (isPng(buf)) { const card = cardFromPng(buf); if (!card) throw new Error('That picture has no character data inside'); return json(res, 200, { card, image: keepImportImage(buf), meta: { source: 'file', tags: card.tags || [] } }); }
+        const j = JSON.parse(buf.toString('utf8')); const card = j.data || j; if (!card.name && !card.entries) throw new Error('Not a character card'); return json(res, 200, { card, image: null, meta: { source: 'file', tags: card.tags || [] } });
+      } catch (e) { return json(res, 400, { error: e.message }); } }
+    if (p.startsWith('/import/tmp/')) return serveFile(res, path.join(IMPORT_TMP, safe(decodeURIComponent(p.slice(12)))));
     if (p.startsWith('/expr/')) { const [f, m] = p.slice(6).split('/').map(x => safe(decodeURIComponent(x))); return serveFile(res, path.join(CHARS, 'expressions', f, m)); }
     if (p === '/api/backups' && r.method === 'GET') return json(res, 200, { dir: BACKUP_DIR, list: listBackups(), busy: !!backupBusy });
     if (p === '/api/backups' && r.method === 'POST') { try { return json(res, 200, { name: await makeBackup('manual') }); } catch (e) { return json(res, 500, { error: e.message }); } }

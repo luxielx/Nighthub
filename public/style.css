@@ -1007,3 +1007,13 @@ body .app{padding-top:26px!important;box-sizing:border-box}
 .fillrow{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line,#222);border-radius:10px;cursor:pointer}
 .fillrow input{margin-top:3px;width:auto;flex:none;order:-1}.fillrow>div{flex:1;min-width:0}.fillrow b{display:block;font-size:13.5px}.fillrow small{display:block;color:var(--dim,#888);font-size:12px}
 .fillrow .fwho{margin-top:3px;opacity:.8}
+
+/* v31 import */
+.imphead{display:flex;gap:12px;align-items:flex-start}.imphead img,.imphead .ini{width:84px;height:112px;object-fit:cover;border-radius:10px;flex:none;background:var(--card)}
+.imphead h3{margin:0 0 2px}.impkinds{display:grid;gap:6px;margin:8px 0}
+.impk{text-align:left;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--txt)}
+.impk.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}.impk b{display:block;font-size:13.5px}.impk small{color:var(--dim);font-size:12px}
+.impopts{display:grid;gap:8px;margin:10px 0}.impopts label{display:flex;gap:8px;align-items:flex-start;font-size:13px}.impopts input{width:auto;flex:none;margin-top:3px}
+.warnbox{border:1px solid var(--bad);border-radius:10px;padding:9px 11px;color:var(--txt);font-size:13px}
+.implog{display:grid;gap:4px;font-size:13px;max-height:55vh;overflow:auto}.implog div:last-child{color:var(--acc)}
+label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px solid var(--line);border-radius:9px;cursor:pointer}
