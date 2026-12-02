@@ -1145,3 +1145,29 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 /* gacha card with no art yet: a calm placeholder instead of an empty box */
 .gcard .gart:not([style]){background:radial-gradient(circle at 30% 20%,#3b2a5a,#15121f 70%);display:flex;align-items:center;justify-content:center}
 .gcard .gart:not([style])::after{content:'✦';font-size:34px;opacity:.35;color:#d9c2ff}
+/* the phone is a tab now: it must not sit above dialogs (a flex child keeps its z-index even when static) */
+#phoneScr.intab{z-index:auto!important}
+#view-phone .phone{z-index:auto!important}
+/* 💌 invitations + 💞 Short Dates */
+.pb.pinv{background:none!important;padding:0!important;max-width:86%!important}
+.invcard{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,#3a1f4d,#24152f);border:1px solid #c77dff55;min-width:220px}
+.invcard small{opacity:.8;font-size:11.5px;letter-spacing:.02em}
+.invcard b{font-size:15px}
+.invcard span{font-size:13px;opacity:.85}
+.invcard b.ok{color:#8be9a8;font-size:12.5px}.invcard b.no{color:#ff8a8a;font-size:12.5px}
+.invbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+#phInv{background:none;border:0;font-size:19px;padding:0 6px;cursor:pointer}
+#view-dates .dtbody{padding:0 16px 16px;display:flex;flex-direction:column;gap:10px;height:calc(100% - 90px);min-height:0}
+.dtlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.dtcard{display:flex;gap:10px;align-items:center;text-align:left;padding:10px;border-radius:14px;background:var(--card,#17141f);border:1px solid var(--line,#ffffff14);cursor:pointer}
+.dtcard div{display:flex;flex-direction:column;gap:2px;min-width:0}.dtcard small{opacity:.75;font-size:12px}
+.dthead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dthead div{display:flex;flex-direction:column;flex:1;min-width:160px}.dthead small{opacity:.75}
+.dtprog{font-size:12.5px;opacity:.85}
+.dtlog{flex:1;min-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:8px 2px}
+.dtm{display:flex;gap:8px;align-items:flex-start;max-width:820px}
+.dtm>div{padding:10px 13px;border-radius:14px;background:var(--card,#17141f);line-height:1.5}
+.dtm.me{align-self:flex-end}.dtm.me>div{background:#3a2357}
+.dtm.narr>div{background:none;border:1px dashed #c77dff55;font-style:italic;opacity:.9;white-space:pre-line}
+.dtpic{max-width:min(360px,90%);border-radius:14px;cursor:zoom-in;align-self:center}
+.dtin{display:flex;gap:8px}.dtin textarea{flex:1;resize:vertical}
+.dtm .typing span{display:inline-block;width:6px;height:6px;margin:0 2px;border-radius:50%;background:currentColor;opacity:.5;animation:blink 1.2s infinite}
