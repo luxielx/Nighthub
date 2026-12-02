@@ -1128,3 +1128,11 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 #galTabs .gtools select{padding:5px 8px;border-radius:10px;font-size:12.5px;max-width:100%}
 #view-gallery .gallery{padding:12px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 #view-gallery{overflow-y:auto}
+/* picture dialog: fine-tune numbers */
+.gdtune{margin-top:10px;border-top:1px solid var(--line,#ffffff1a);padding-top:8px}
+.gdtune summary{cursor:pointer;font-weight:600}
+.gdtune .tunegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px 10px;margin-top:8px}
+.gdtune .tunegrid label{display:flex;flex-direction:column;gap:3px;font-size:12.5px}
+.gdtune .tunegrid label.switch{flex-direction:row;align-items:center;gap:6px}
+.gdtune .tunegrid input[type=number],.gdtune .tunegrid select{width:100%;padding:5px 7px;border-radius:9px;font-size:12.5px}
+.lbbar{flex-wrap:wrap;gap:6px}

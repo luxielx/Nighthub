@@ -615,11 +615,21 @@ function applyFx(wf, st, x, ready) {
     wf['61'] = { class_type: 'DWPreprocessor', inputs: { image: ['60', 0], detect_hand: 'enable', detect_body: 'enable', detect_face: 'enable', resolution: 1024, bbox_detector: 'yolox_l.onnx', pose_estimator: 'dw-ll_ucoco_384_bs5.torchscript.pt' } };
     wf['62'] = { class_type: 'ControlNetLoader', inputs: { control_net_name: 'controlnet-union-sdxl-promax.safetensors' } };
     wf['63'] = { class_type: 'SetUnionControlNetType', inputs: { control_net: ['62', 0], type: 'openpose' } };
-    wf['64'] = { class_type: 'ControlNetApplyAdvanced', inputs: { positive: wf['3'].inputs.positive, negative: wf['3'].inputs.negative, control_net: ['63', 0], image: ['61', 0], strength: 0.85, start_percent: 0, end_percent: 0.8, vae: ['4', 2] } };
+    wf['64'] = { class_type: 'ControlNetApplyAdvanced', inputs: { positive: wf['3'].inputs.positive, negative: wf['3'].inputs.negative, control_net: ['63', 0], image: ['61', 0], strength: x.poseW ?? 0.85, start_percent: 0, end_percent: 0.8, vae: ['4', 2] } };
     wf['3'].inputs.positive = ['64', 0]; wf['3'].inputs.negative = ['64', 1];
   }
   if ((x.negemb ?? st.fx?.negemb ?? true) && ready('negemb') && wf['7']) wf['7'].inputs.text = `embedding:${ILL_FAMILY(st) ? 'aidxlv05_neg' : 'negativeXL_D'}, ` + wf['7'].inputs.text;   // negative embeddings: anime / photo
   return speed;
+}
+function userTune(wf, x = {}) {   // your own numbers from the picture dialog: blank = the model's recommendation
+  const k = wf['3']?.inputs; if (!k || !x) return;
+  if (+x.steps > 0) k.steps = Math.min(80, Math.round(+x.steps));
+  if (+x.cfg > 0) k.cfg = Math.min(20, +x.cfg);
+  if (x.sampler) k.sampler_name = x.sampler; if (x.scheduler) k.scheduler = x.scheduler;
+  if (x.seed !== undefined && x.seed !== null && String(x.seed).trim() !== '' && !isNaN(+x.seed)) k.seed = Math.abs(Math.floor(+x.seed)) % 1e15;
+  const f = wf['32']?.inputs; if (f) { if (x.sampler) f.sampler_name = x.sampler; if (x.scheduler) f.scheduler = x.scheduler; if (+x.cfg > 0) f.cfg = k.cfg; if (+x.fixDenoise > 0) f.denoise = Math.min(0.8, +x.fixDenoise); }
+  if (x.faceFix === false && wf['34']) { for (const id of ['30', '31', '32', '33', '34']) delete wf[id]; wf['9'].inputs.images = ['8', 0]; }
+  if (wf['23'] && +x.faceWeight > 0) wf['23'].inputs.weight = Math.min(1.2, +x.faceWeight);
 }
 function applyVae(wf, ready, on = true) {   // the fixed SDXL VAE: no black / NaN pictures in half precision, less VRAM (AMD)
   if (!on || !ready('vaefix')) return;
@@ -668,9 +678,11 @@ function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
     if (extra.faceDetailOnly && wf['23']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }
   }
   const ready = (id) => typeof addonOk === 'function' && addonOk(id);
-  const fast = applyFx(wf, st, { speed: extra.speed ?? PICSPEED, styleRef: extra.styleRef, styleWeight: extra.styleWeight, pose: extra.pose, detail: extra.detail, negemb: extra.negemb }, ready);
+  const fast = applyFx(wf, st, { speed: extra.speed ?? PICSPEED, styleRef: extra.styleRef, styleWeight: extra.styleWeight, pose: extra.pose, poseW: extra.poseW, detail: extra.detail, detailW: extra.detailW, negemb: extra.negemb }, ready);
   const shot = shotOf(pos); if (!fast) tuneShot(wf, shot); portraitLight(wf, shot);
-  if (extra.hires !== false && (PICQ === 'high' || (PICQ === 'auto' && shot !== 'place'))) hiresPass(wf, false);
+  userTune(wf, extra);
+  const q = extra.quality || PICQ;
+  if (extra.hires !== false && (q === 'high' || (q === 'auto' && shot !== 'place'))) hiresPass(wf, false);
   applyVae(wf, ready, extra.vaefix ?? st.fx?.vaefix ?? true);
   return wf;
 }
@@ -816,10 +828,26 @@ async function aiOptions(kind, ctx, base) {
   return (j.options || []).filter(o => o?.prompt).slice(0, 4).map(o => ({ title: String(o.title || 'Option'), prompt: String(o.prompt).replace(/_/g, ' ').trim() }));
 }
 // ---------- 🧩 the add-on panel: used by every picture dialog (new picture, redo, Glimmer / phone photos) ----------
+const SAMPLERS = ['euler', 'euler_ancestral', 'dpmpp_2m', 'dpmpp_2m_sde', 'dpmpp_sde', 'dpmpp_3m_sde', 'dpmpp_2s_ancestral', 'uni_pc', 'ddim', 'lcm'];
+const SCHEDULERS = ['normal', 'karras', 'exponential', 'sgm_uniform', 'simple', 'beta'];
 function fxPanelHtml(id = 'fxP') {
   return `<details class="gdfx" id="${id}"><summary>🧩 Add-ons for this picture <small class="hint fxsum"></small></summary><div class="fxbox"></div>
     <div class="gdrefs"><div><b>🕺 Pose from</b> <small class="hint">${addonOk('pose') ? 'tap a picture' : '(install "Pose from a picture" in Settings)'}</small><div class="gdpick" data-ref="pose"></div></div>
-    <div><b>🎨 Style from</b> <small class="hint">${addonOk('styleref') ? 'tap a picture' : '(install "Style from a picture" in Settings)'}</small><div class="gdpick" data-ref="style"></div></div></div></details>`;
+    <div><b>🎨 Style from</b> <small class="hint">${addonOk('styleref') ? 'tap a picture' : '(install "Style from a picture" in Settings)'}</small><div class="gdpick" data-ref="style"></div></div></div>
+    <details class="gdtune"><summary>⚙️ Fine-tune <small class="hint">(blank = recommended for this model)</small></summary><div class="tunegrid">
+      <label>Quality <select data-t="quality"><option value="">Your setting (${PICQ})</option><option value="high">High: hi-res pass</option><option value="auto">Auto</option><option value="fast">Fast: one pass</option></select></label>
+      <label>Steps <input type="number" data-t="steps" min="1" max="80" step="1"></label>
+      <label>CFG <input type="number" data-t="cfg" min="0.5" max="20" step="0.5"></label>
+      <label>Sampler <select data-t="sampler"><option value="">Recommended</option>${SAMPLERS.map(x => `<option>${x}</option>`).join('')}</select></label>
+      <label>Scheduler <select data-t="scheduler"><option value="">Recommended</option>${SCHEDULERS.map(x => `<option>${x}</option>`).join('')}</select></label>
+      <label>Seed <input type="number" data-t="seed" min="0" placeholder="random"></label>
+      <label>Detail strength <input type="number" data-t="detailW" min="-3" max="3" step="0.1"></label>
+      <label>Face-lock strength <input type="number" data-t="faceWeight" min="0" max="1.2" step="0.05" placeholder="0.6"></label>
+      <label>Face redraw <input type="number" data-t="fixDenoise" min="0" max="0.8" step="0.02" placeholder="0.38"></label>
+      <label>Pose strength <input type="number" data-t="poseW" min="0" max="2" step="0.05" placeholder="0.85"></label>
+      <label>Style strength <input type="number" data-t="styleWeight" min="0" max="2" step="0.05" placeholder="0.8"></label>
+      <label class="switch"><input type="checkbox" data-t="faceFix" checked><span></span> Face fix pass</label>
+    </div><p class="hint">Same seed + same settings = the same picture, so you can change one thing at a time. Face redraw: higher = a cleaner face that may drift from the body's style.</p></details></details>`;
 }
 function fxPanel(root, getStyle) {
   const FXL = [['speed', '⚡ Speed LoRA', 'speed'], ['detail', '✨ Detail LoRA', 'detail'], ['negemb', '🧹 Negative embeddings', 'negemb'], ['vaefix', '🧩 Fixed VAE', 'vaefix']];
@@ -829,18 +857,23 @@ function fxPanel(root, getStyle) {
   const render = () => { const st = styleById(getStyle()), rec = { ...(st.fx || {}), speed: PICSPEED && (st.steps || 28) > 12 };
     root.querySelector('.fxbox').innerHTML = FXL.map(([k, label, add]) => `<label class="switch"><input type="checkbox" data-gfx="${k}" ${addonOk(add) ? '' : 'disabled'} ${addonOk(add) && (rec[k] ?? (k !== 'speed')) ? 'checked' : ''}><span></span> ${label}${addonOk(add) ? '' : ' <small>(not installed)</small>'}</label>`).join('') +
       `<p class="hint">Ticked = recommended for ${esc(st.name)}${st.fxNote ? ': ' + esc(st.fxNote) : ''}. Changes apply to this picture only.</p>`;
+    const t = (k) => root.querySelector(`[data-t="${k}"]`);   // show this model's own numbers as the blank defaults
+    if (t('steps')) { t('steps').placeholder = st.steps || 28; t('cfg').placeholder = st.cfg || 5; t('detailW').placeholder = st.fx?.detailW ?? (st.realism ? 1 : 0.5);
+      t('sampler').options[0].text = `Recommended (${st.sampler || 'euler_ancestral'})`; t('scheduler').options[0].text = `Recommended (${st.scheduler || 'normal'})`; }
     root.querySelectorAll('.fxbox input').forEach(i => i.onchange = sum); sum(); };
   const pics = (typeof gallery !== 'undefined' ? gallery : []).filter(x => x.kind === 'img' && x.url).slice(0, 12);
   root.querySelectorAll('.gdpick').forEach(p => { const k = p.dataset.ref, ok = addonOk(k === 'pose' ? 'pose' : 'styleref');
     p.innerHTML = ok ? (pics.length ? pics.map((x, i) => `<img src="${x.url}" data-pi="${i}" data-nozoom>`).join('') : '<small class="hint">No pictures in your gallery yet.</small>') : '';
     p.querySelectorAll('img').forEach(im => im.onclick = () => { const on = refs[k] === pics[+im.dataset.pi].url; refs[k] = on ? null : pics[+im.dataset.pi].url; p.querySelectorAll('img').forEach(x => x.classList.toggle('on', !on && x === im)); }); });
   render();
-  return { render, refs, fx: () => Object.fromEntries(FXL.map(([k]) => [k, !!q(k)?.checked])) };
+  const tune = () => { const o = {}; root.querySelectorAll('[data-t]').forEach(el => { const k = el.dataset.t;
+    if (el.type === 'checkbox') { if (!el.checked) o[k] = false; } else if (el.value !== '') o[k] = el.type === 'number' ? +el.value : el.value; }); return o; };
+  return { render, refs, fx: () => ({ ...Object.fromEntries(FXL.map(([k]) => [k, !!q(k)?.checked])), ...tune() }) };
 }
-function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '832x1216', count = 1, char = null, go = null }) {
+function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '832x1216', count = 1, char = null, go = null, neg = '', ideas = true, style = null }) {
   return new Promise((resolve) => {
     const isVid = kind === 'video';
-    let styleId = isVid ? null : (char && S.charStyle?.[char.file] && STY.find(x => x.id === S.charStyle[char.file] && x.installed) ? S.charStyle[char.file] : preferredStyle(ctx));
+    let styleId = isVid ? null : style && STY.find(x => x.id === style && x.installed) ? style : (char && S.charStyle?.[char.file] && STY.find(x => x.id === S.charStyle[char.file] && x.installed) ? S.charStyle[char.file] : preferredStyle(ctx));
     const fullPos = (p) => isVid ? `${p}${p && !/[.,]\s*$/.test(p) ? ', ' : ''}${S.vidPos}` : `${stylePos(styleId)}, ${p}`;
     sheet(`<h3>${esc(title || (isVid ? '🎬 Make a video' : '🎨 Make a picture'))}</h3>
       <div class="optshead"><span class="hint">✨ AI ideas for this ${ctx === 'chat' ? 'scene' : 'prompt'}</span><button class="ghost sm" id="gdMore">↻ More ideas</button></div>
@@ -861,7 +894,7 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
       </div>
       ${isVid ? '' : fxPanelHtml('gdFxD')}
       <div class="row end"><button class="ghost" id="gdCancel">Cancel</button><button class="primary" id="gdGo">${go || (isVid ? '🎬 Animate' : '🎨 Generate')}</button></div>`, 'gen');
-    $('#gdPos').value = fullPos(base); $('#gdNeg').value = isVid ? S.vidNeg : styleNeg(styleId);
+    $('#gdPos').value = fullPos(base); $('#gdNeg').value = isVid ? S.vidNeg : styleNeg(styleId) + (neg ? ', ' + neg : '');
     const FXP = isVid ? null : fxPanel($('#gdFxD'), () => styleId);
     if (!isVid) {
       FXP.render();
@@ -900,7 +933,8 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
       } catch (e) { if (!done) box.innerHTML = `<p class="hint">AI ideas unavailable (${esc(e.message)}). Write your own prompt below.</p>`; }
     };
     $('#gdMore').onclick = load;
-    if (ctx !== 'studio' || base) load(); else $('#gdOpts').innerHTML = '<p class="hint">Write a prompt below, or tap ↻ for ideas.</p>';
+    if (!ideas) $('#gdOpts').innerHTML = '<p class="hint">Tap ↻ for AI ideas, or edit the prompt below.</p>';
+    else if (ctx !== 'studio' || base) load(); else $('#gdOpts').innerHTML = '<p class="hint">Write a prompt below, or tap ↻ for ideas.</p>';
   });
 }
 async function runImages(o, onSlot) {   // queue o.count images, report each slot
@@ -908,7 +942,7 @@ async function runImages(o, onSlot) {   // queue o.count images, report each slo
   if (o.face && !o.faceRef) { try { o.faceRef = await faceRefFor(o.face); } catch (e) { o.faceRef = null; } }
   try { if (o.poseUrl && !o.poseRef) o.poseRef = (await uploadToComfy(o.poseUrl)).name; if (o.styleUrl && !o.styleRefName) o.styleRefName = (await uploadToComfy(o.styleUrl)).name; } catch (e) {}
   return Promise.all(Array.from({ length: o.count || 1 }, (_, i) =>
-    jobRun(o.faceRef ? 'imageface' : 'image', sdxlWF(o.pos, o.neg, o.w, o.h, styleId, { face: o.faceRef, faceWeight: o.faceWeight, pose: o.poseRef, styleRef: o.styleRefName, ...(o.fx || {}) }), l => onSlot(i, { kind: 'job', label: l }))
+    jobRun(o.faceRef ? 'imageface' : 'image', sdxlWF(o.pos, o.neg, o.w, o.h, styleId, { face: o.faceRef, faceWeight: o.faceWeight, faceEnd: o.faceEnd, faceDetailOnly: o.faceDetailOnly, pose: o.poseRef, styleRef: o.styleRefName, ...(o.fx || {}) }), l => onSlot(i, { kind: 'job', label: l }))
       .then(out => { const x = { ...out[0], prompt: o.pos, style: styleId }; onSlot(i, x); return x; })
       .catch(e => { onSlot(i, null, e); return null; })));
 }

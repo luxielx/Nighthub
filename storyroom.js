@@ -444,11 +444,21 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
       wf['61'] = { class_type: 'DWPreprocessor', inputs: { image: ['60', 0], detect_hand: 'enable', detect_body: 'enable', detect_face: 'enable', resolution: 1024, bbox_detector: 'yolox_l.onnx', pose_estimator: 'dw-ll_ucoco_384_bs5.torchscript.pt' } };
       wf['62'] = { class_type: 'ControlNetLoader', inputs: { control_net_name: 'controlnet-union-sdxl-promax.safetensors' } };
       wf['63'] = { class_type: 'SetUnionControlNetType', inputs: { control_net: ['62', 0], type: 'openpose' } };
-      wf['64'] = { class_type: 'ControlNetApplyAdvanced', inputs: { positive: wf['3'].inputs.positive, negative: wf['3'].inputs.negative, control_net: ['63', 0], image: ['61', 0], strength: 0.85, start_percent: 0, end_percent: 0.8, vae: ['4', 2] } };
+      wf['64'] = { class_type: 'ControlNetApplyAdvanced', inputs: { positive: wf['3'].inputs.positive, negative: wf['3'].inputs.negative, control_net: ['63', 0], image: ['61', 0], strength: x.poseW ?? 0.85, start_percent: 0, end_percent: 0.8, vae: ['4', 2] } };
       wf['3'].inputs.positive = ['64', 0]; wf['3'].inputs.negative = ['64', 1];
     }
     if ((x.negemb ?? st.fx?.negemb ?? true) && ready('negemb') && wf['7']) wf['7'].inputs.text = `embedding:${ILL_FAMILY(st) ? 'aidxlv05_neg' : 'negativeXL_D'}, ` + wf['7'].inputs.text;   // negative embeddings: anime / photo
     return speed;
+  }
+  function userTune(wf, x = {}) {   // your own numbers from the picture dialog: blank = the model's recommendation
+    const k = wf['3']?.inputs; if (!k || !x) return;
+    if (+x.steps > 0) k.steps = Math.min(80, Math.round(+x.steps));
+    if (+x.cfg > 0) k.cfg = Math.min(20, +x.cfg);
+    if (x.sampler) k.sampler_name = x.sampler; if (x.scheduler) k.scheduler = x.scheduler;
+    if (x.seed !== undefined && x.seed !== null && String(x.seed).trim() !== '' && !isNaN(+x.seed)) k.seed = Math.abs(Math.floor(+x.seed)) % 1e15;
+    const f = wf['32']?.inputs; if (f) { if (x.sampler) f.sampler_name = x.sampler; if (x.scheduler) f.scheduler = x.scheduler; if (+x.cfg > 0) f.cfg = k.cfg; if (+x.fixDenoise > 0) f.denoise = Math.min(0.8, +x.fixDenoise); }
+    if (x.faceFix === false && wf['34']) { for (const id of ['30', '31', '32', '33', '34']) delete wf[id]; wf['9'].inputs.images = ['8', 0]; }
+    if (wf['23'] && +x.faceWeight > 0) wf['23'].inputs.weight = Math.min(1.2, +x.faceWeight);
   }
   function applyVae(wf, ready) {   // the fixed SDXL VAE: no black / NaN pictures in half precision, less VRAM (AMD)
     if (!ready('vaefix')) return;
@@ -490,8 +500,9 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
     if (opt.faceDetailOnly && wf['23'] && wf['32']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }   // full body: face lock only in the face pass
     const ready = (id) => !!ctx.addonReady?.(id);
     const AF = curAsset?.fx || {};   // add-ons picked for this picture's redo (else the model's recommendation)
-    const fast = applyFx(wf, st, { speed: AF.speed ?? !!ctx.CFG?.picSpeed, detail: AF.detail, negemb: AF.negemb, pose: AF.pose, styleRef: AF.styleRef }, ready);
-    const shot = shotOf(pos), q = ctx.CFG?.picQuality || 'auto'; if (!fast) tuneShot(wf, shot); portraitLight(wf, shot);
+    const fast = applyFx(wf, st, { speed: AF.speed ?? !!ctx.CFG?.picSpeed, detail: AF.detail, detailW: AF.detailW, negemb: AF.negemb, pose: AF.pose, poseW: AF.poseW, styleRef: AF.styleRef, styleWeight: AF.styleWeight }, ready);
+    const shot = shotOf(pos), q = AF.quality || ctx.CFG?.picQuality || 'auto'; if (!fast) tuneShot(wf, shot); portraitLight(wf, shot);
+    userTune(wf, AF);
     if (opt.hires !== false && (q === 'high' || (q === 'auto' && shot !== 'place'))) hiresPass(wf, false);
     applyVae(wf, ready, AF.vaefix ?? st.fx?.vaefix ?? true);
     return wf;
@@ -703,7 +714,11 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
       const failed = Array.isArray(b.items) ? b.items.map(i => Q[+i]).filter(Boolean) : Q.filter(a => a.failed);   // chosen pictures, or every failed one
       if (!failed.length) { json(res, 200, { ...summary(s), repaint: 0 }); return true; }
       failed.forEach(a => { a.redo = true; delete a.restyle; });
-      for (const [i, fx] of Object.entries(b.fxs || {})) { const a = Q[+i]; if (a && fx && typeof fx === 'object') a.fx = { speed: !!fx.speed, detail: !!fx.detail, negemb: !!fx.negemb, vaefix: !!fx.vaefix, pose: typeof fx.pose === 'string' ? fx.pose.slice(0, 200) : undefined, styleRef: typeof fx.styleRef === 'string' ? fx.styleRef.slice(0, 200) : undefined }; }   // add-ons picked for this redo
+      for (const [i, fx] of Object.entries(b.fxs || {})) { const a = Q[+i]; if (a && fx && typeof fx === 'object') { a.fx = { speed: !!fx.speed, detail: !!fx.detail, negemb: !!fx.negemb, vaefix: !!fx.vaefix, pose: typeof fx.pose === 'string' ? fx.pose.slice(0, 200) : undefined, styleRef: typeof fx.styleRef === 'string' ? fx.styleRef.slice(0, 200) : undefined };
+        const num = (v, lo, hi) => { const n = +v; return v !== '' && v != null && isFinite(n) && n >= lo && n <= hi ? n : undefined; };
+        Object.assign(a.fx, { steps: num(fx.steps, 1, 80), cfg: num(fx.cfg, 0.5, 20), seed: num(fx.seed, 0, 1e15), detailW: num(fx.detailW, -3, 3), poseW: num(fx.poseW, 0, 2), styleWeight: num(fx.styleWeight, 0, 2), faceWeight: num(fx.faceWeight, 0, 1.2), fixDenoise: num(fx.fixDenoise, 0, 0.8),
+          sampler: /^[a-z0-9_]{2,30}$/.test(fx.sampler || '') ? fx.sampler : undefined, scheduler: /^[a-z0-9_]{2,20}$/.test(fx.scheduler || '') ? fx.scheduler : undefined,
+          quality: ['auto', 'high', 'fast'].includes(fx.quality) ? fx.quality : undefined, faceFix: fx.faceFix === false ? false : undefined }); } }   // add-ons picked for this redo
       for (const [i, st] of Object.entries(b.styles || {})) { const a = Q[+i]; if (a && st && typeof st === 'object' && st.model) a.artStyle = { model: String(st.model), preset: st.preset || '', name: String(st.name || '').slice(0, 60), tags: String(st.tags || '').slice(0, 400), neg: String(st.neg || '').slice(0, 300) }; }   // this picture in another style / model
       for (const [i, pr] of Object.entries(b.prompts || {})) { const a = Q[+i]; if (a && pr) { if (typeof pr.pos === 'string' && pr.pos.trim()) a.editPos = pr.pos.slice(0, 4000); if (typeof pr.neg === 'string' && pr.neg.trim()) a.editNeg = pr.neg.slice(0, 4000); } }
       failed.forEach(a => { a.done = false; delete a.failed; });

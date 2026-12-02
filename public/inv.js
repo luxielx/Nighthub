@@ -115,18 +115,19 @@ function outfitVoucher(c, scope) {
     <label class="glabel">Outfit<input id="ovText" placeholder="e.g. black qipao with gold embroidery, thigh-high stockings"></label>
     <div class="row end"><button class="primary" id="ovGo">Commission it</button></div>`);
   $('#ovGo').onclick = async () => {
-    const r = await iApi('/give', { scope, id: 'outfit', who: c.name }); if (r.error) return toast('⚠️ ' + r.error);
     let outfit = $('#ovText').value.trim(); closeSheet();
     if (!outfit) outfit = pickOutfit(c); else outfit = typeof clothTags === 'function' ? clothTags(outfit) : outfit;
     const L = { ...(lookOf(c) || {}), outfit }; const tags = lookTags(L);
-    const styleId = preferredStyle('chat'), face = await faceRefFor(c).catch(() => null);
+    const o = await genDialog({ kind: 'image', ctx: 'chat', char: c, ideas: false, title: `👗 ${c.name}'s new outfit`, go: '👗 Commission it', size: '832x1216',
+      base: `solo, 1girl, ${tags}, (full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), standing, posing, looking at viewer, fashion photo, simple background`,
+      neg: '(elongated body, long torso, unnaturally long legs, stretched body, tiny head:1.3), (head out of frame, cropped head:1.4), bad anatomy, multiple views' });
+    if (!o) return;   // cancelled: the voucher is not used
+    const r = await iApi('/give', { scope, id: 'outfit', who: c.name }); if (r.error) return toast('⚠️ ' + r.error);
+    o.count = 1; o.faceDetailOnly = true;
     const msg = { role: 'char', text: `*${c.name} shows off a new outfit.*`, media: [{ kind: 'job', label: 'Trying it on…' }] }; msgs.push(msg); renderMsgs();
-    try {
-      const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, (full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), standing, posing, looking at viewer, fashion photo, simple background`, styleNeg(styleId) + ', (elongated body, long torso, unnaturally long legs, stretched body, tiny head:1.3), (head out of frame, cropped head:1.4), bad anatomy, multiple views', 832, 1216, styleId, { face, faceDetailOnly: true });
-      const o = await jobRun(face ? 'imageface' : 'image', wf, (t) => { msg.media[0] = { kind: 'job', label: t }; renderMsgs(); });
-      msg.media = [{ kind: 'image', url: o[0].url, prompt: outfit }]; addToGallery?.(msg.media, c.file); renderMsgs(); saveChat();
-      GIFT_NOTE = `${c.name} just put on a new outfit ${S.user} commissioned for her: ${outfit}. React to wearing it.`; toast('New outfit ready');
-    } catch (e) { msg.media = [{ kind: 'job', label: '⚠️ ' + e.message }]; renderMsgs(); }
+    const res = await runImages(o, (i, x, e) => { msg.media[0] = x || { kind: 'job', label: '⚠️ ' + (e?.message || 'failed') }; renderMsgs(); });
+    if (res[0]) { msg.media = [{ ...res[0] }]; addToGallery?.(msg.media, c.file); renderMsgs(); saveChat();
+      GIFT_NOTE = `${c.name} just put on a new outfit ${S.user} commissioned for her: ${outfit}. React to wearing it.`; toast('New outfit ready'); }
   };
 }
 // the gift button in the chat toolbar

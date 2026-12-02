@@ -143,7 +143,7 @@ async function snapMoment(c, key) {
   const out = await jobRun(face ? 'imageface' : 'image', sdxlWF(pos, styleNeg(styleId), 1216, 832, styleId, { face, faceWeight: 0.45, faceEnd: 0.6 }), () => {});
   const d = await momentsLoad(); (d[c.file] ||= []).push({ key, label: MILESTONES?.[key] || key, url: out[0].url, t: Date.now() });
   fetch('/api/kv/moments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: d }) });
-  addToGallery?.([{ kind: 'image', url: out[0].url, prompt: label }], c.file); toast(`📸 A moment to remember: ${label}`);
+  addToGallery?.([{ kind: 'img', url: out[0].url, prompt: pos, style: styleId, label }], c.file); toast(`📸 A moment to remember: ${label}`);
 }
 if (typeof trackTask === 'function') trackTask('snapMoment', (c, k) => `📸 Moment: ${MILESTONES?.[k] || k} with ${c?.name || 'her'}`, true);
 const _onMilestoneI = onMilestone;

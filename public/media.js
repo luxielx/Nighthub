@@ -69,7 +69,7 @@ async function enhanceImage(url, mode) {
 }
 function lightboxExtras(src, tag) {   // called by zoom()
   if (tag === 'VIDEO') return '';
-  return `<button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
+  return `<button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
 }
 function bindLightboxExtras(src) {
   const run = async (mode, b) => {
@@ -80,6 +80,21 @@ function bindLightboxExtras(src) {
   const e = $('#lbEnh'); if (e) e.onclick = () => run('enhance', e);
   const u = $('#lbUp'); if (u) u.onclick = () => run('upscale', u);
   const fx = $('#lbFix'); if (fx) fx.onclick = () => { $('#lightbox').hidden = true; openInpaint(src); };
+  const rm = $('#lbRemake'); if (rm) rm.onclick = () => { $('#lightbox').hidden = true; remakePicture(src); };
+}
+
+// ---------- 🎛 remake: any picture (auto ones too: moments, chat pictures, backgrounds, Glimmer) back through the full picture dialog ----------
+async function remakePicture(src) {
+  const meta = mediaMeta(src), c = meta.char ? chars.find(x => x.file === meta.char) : null;
+  const st = styleById(meta.style || S.style); let base = String(meta.prompt || '').trim(); const q = stylePos(st.id);
+  if (q && base.startsWith(q)) base = base.slice(q.length).replace(/^\s*,\s*/, '');
+  const img = new Image(); img.src = src; try { await img.decode(); } catch (e) {}
+  const w = img.naturalWidth, h = img.naturalHeight, size = !w ? '832x1216' : w > h * 1.15 ? '1216x832' : h > w * 1.15 ? '832x1216' : '1024x1024';
+  const o = await genDialog({ kind: 'image', ctx: c ? 'chat' : 'studio', title: '🎛 Remake this picture', base, size, char: c, style: meta.style, ideas: !base, go: '🎨 Remake' });
+  if (!o) return;
+  toast('Queued: the new version lands in your gallery');
+  const res = await runImages(o, () => {}); const ok = res.filter(Boolean);
+  if (ok.length) { addToGallery(ok, c?.file || null); zoom(ok[0].url, 'IMG'); } else toast('⚠️ The remake failed');
 }
 
 // ---------- 🖌 fix a part: paint over it, describe what it should be, only that part is redrawn (inpainting) ----------

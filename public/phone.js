@@ -44,7 +44,7 @@ async function phoneRefresh() {
   const b = $('#wbPhone'); if (b) { const n = unreadTotal(); b.querySelector('em').textContent = n || ''; b.classList.toggle('has', !!n); }
   document.querySelectorAll('[data-view="phone"]').forEach(x => { let e = x.querySelector('.tbadge'); if (!e) { e = document.createElement('b'); e.className = 'tbadge'; x.appendChild(e); } const n = unreadTotal(); e.textContent = n || ''; e.hidden = !n; });
 }
-async function threadOf(file) { const j = await pApi('/t?file=' + encodeURIComponent(file)).catch(() => ({ msgs: [] })); PHONE.cache[file] = j.msgs || []; return PHONE.cache[file]; }
+async function threadOf(file) { const j = await pApi('/t?file=' + encodeURIComponent(file)).catch(() => ({ msgs: [] })); PHONE.cache[file] = (j.msgs || []).filter(m => m.media || !/^\[\s*(mood\s*:)?\s*[a-z ]{2,20}\]$/i.test((m.text || '').trim())); return PHONE.cache[file]; }
 const saveThread = (file) => pApi('/save', { file, msgs: PHONE.cache[file] || [] });
 const timeLbl = (t) => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 
@@ -70,11 +70,13 @@ function threadText(msgs, c) {
     return `${m.from === 'her' ? c.name : S.user}: ${m.img ? '[photo] ' : ''}${m.text}${read}`;
   }).join('\n');
 }
+const STRAY_TAG = /^\[\s*(mood\s*:)?\s*[a-z ]{2,20}\]$/i;
 function parseTexts(t, c, dev) {
   const out = [];
   for (let l of String(t || '').replace(new RegExp('^' + c.name + '\\s*:\\s*', 'gim'), '').replace(/\*([^*]+)\*/g, (x, a) => /\b(sends?|sent|attaches?|shares?)\b.*\b(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\b/i.test(a) ? '\n(' + a + ')\n' : '').split(/\n+/)) {
     l = l.trim().replace(/^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?\s*[-–:]?\s*/i, '').replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), '').replace(/^\(\s*([^\w\s]{1,6})\s*\)$/u, '$1').trim();   // timestamps the model imitates, "(😏)" -> "😏"
-    if (/^\[\s*(mood\s*:)?\s*[a-z ]{2,20}\]$/i.test(l) && !/^\[(photo|selfie|video)/i.test(l)) continue;   // a stray mood tag like [annoyed]
+    if (STRAY_TAG.test(l) && !/^\[(photo|selfie|video)/i.test(l)) continue;
+    if (/^\((?!\s*(she\s+)?(sends?|sent|attaches?|shares?)\b).{3,}\)$/i.test(l)) l = l.slice(1, -1).trim();   // "(You know I was joking)" -> a plain text   // a stray mood tag like [annoyed]
     l = l.replace(/^["“]|["”]$/g, ''); if (!l || l.length > 400 || /^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?$/i.test(l)) continue;
     const said = l.match(/^[\[(*]?\s*(?:she\s+|\w+\s+)?(?:sends?|sent|attaches?|shares?)\s+(?:you\s+)?(?:a|an|another)?\s*(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\s*(?:of|showing|:)?\s*(.*?)[\])*.]*$/i);   // "(She sends a gif of ...)" is a picture too
     if (said) { const kind = /video|clip|gif/i.test(said[1]) && dev.video ? 'video' : 'photo'; if (dev.images) out.push({ from: 'her', text: '', media: { kind, desc: (said[2] || 'a selfie').trim(), state: 'locked', seen: false } }); continue; }
@@ -99,12 +101,17 @@ async function herReply(c, opener = false) {
   let raw;
   if (opener) raw = await llmOnce(textSystem(c, dev), ask, 160, 0.9);
   else {   // a real conversation: his texts are his turns, hers are hers, so she answers what he JUST said
-    const turns = []; for (const m of msgs.slice(-20)) { const role = m.from === 'me' ? 'user' : 'assistant', txt = m.media ? `[${m.media.kind}: ${m.media.desc}]` : `${m.img ? '[photo] ' : ''}${m.text || ''}`; if (!txt.trim()) continue;
+    const turns = []; for (const m of msgs.slice(-20)) { if (!m.media && STRAY_TAG.test((m.text || '').trim())) continue; const role = m.from === 'me' ? 'user' : 'assistant', txt = m.media ? `[${m.media.kind}: ${m.media.desc}]` : `${m.img ? '[photo] ' : ''}${m.text || ''}`; if (!txt.trim()) continue;
       if (turns.length && turns[turns.length - 1].role === role) turns[turns.length - 1].content += '\n' + txt; else turns.push({ role, content: txt }); }
     while (turns.length && turns[0].role === 'assistant') turns.shift();
-    if (!turns.length || turns[turns.length - 1].role !== 'user') turns.push({ role: 'user', content: '…' });
-    const lastMine = turns[turns.length - 1].content;
-    turns[turns.length - 1] = { role: 'user', content: `${lastMine}\n\n(Reply as ${c.name} to what ${S.user} just texted: "${lastMine.slice(-200)}". React to it directly first; stay on the topic of your conversation. 1-3 short texts, one per line. No narration, no tags except a [photo: …] line if you decided to send one.)` };
+    const rules = `1-3 short texts, one per line. No narration, no stage directions in brackets, no tags except a [photo: …] line if you decided to send one.`;
+    if (turns.length && turns[turns.length - 1].role === 'user') {
+      const lastMine = turns[turns.length - 1].content;
+      turns[turns.length - 1] = { role: 'user', content: `${lastMine}\n\n(Reply as ${c.name} to what ${S.user} just texted: "${lastMine.slice(-200)}". React to it directly first; stay on the topic of your conversation. ${rules})` };
+    } else {   // he hasn't answered her last texts: she follows up, she does not answer her own question
+      const hers = turns.length ? turns[turns.length - 1].content.split('\n').slice(-2).join(' / ') : '';
+      turns.push({ role: 'user', content: `(${S.user} has not replied yet${gap ? ` (${typeof gapText === 'function' ? gapText(gap) : Math.round(gap / 6e4) + ' min'} since your last text)` : ''}. ${hers ? `Your last text was: "${hers.slice(-200)}". ` : ''}Send ${c.name}'s follow-up as ${S.user}'s silence would make her feel; do not answer your own question or speak for him. ${rules})` });
+    }
     raw = await llmTurns([{ role: 'system', content: textSystem(c, dev) }, ...turns], 160, 0.85);
   }
   const out = parseTexts(raw, c, dev).map((m, i) => ({ ...m, t: Date.now() + i, read: PHONE.open && PHONE.file === c.file }));
