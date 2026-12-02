@@ -59,6 +59,8 @@ async function openWarp(scope, tab = 'warp') {
 function closeWarp() { $('#warpScr')?.remove(); WARP = null; renderJadeChip(); }
 function unitCard(u, big = false) {
   const r = RAR[u.rarity] || RAR.R;
+  if (u.item) return `<div class="ucard ${r.cls} ${big ? 'big' : ''} uitem"><div class="uico">${typeof ico === 'function' && typeof ICONS_READY !== 'undefined' && ICONS_READY ? ico(u.icon || 'package') : ({ coins: '🪙', 'book-open': '📘', ticket: '🎫' }[u.icon] || '🎁')}</div>
+    <div class="uinfo"><i>${'★'.repeat(r.stars)}</i><b>${esc(u.name)}</b></div></div>`;   // a goodie from the warp (3★ always, 4★ sometimes)
   return `<div class="ucard ${r.cls} ${big ? 'big' : ''} ${u.owned === false ? 'locked' : ''}" ${u.id ? `data-unit="${esc(u.id)}"` : ''}>
     ${u.portrait ? `<img src="${(big && (u.body || (typeof exprCache !== 'undefined' && exprCache[u.file]?.body))) || u.portrait}">` : `<div class="usil">?</div>`}
     <div class="uinfo"><i>${'★'.repeat(r.stars)}${u.lvl ? ` <span class="ulv">Lv${u.lvl}</span>` : ''}</i><b>${esc(u.owned === false ? '???' : u.name)}</b>${u.eidolon ? `<small>E${u.eidolon}</small>` : ''}</div></div>`;
@@ -71,7 +73,7 @@ function renderWarp() {
       <div class="wbanner" ${v.cover ? `style="background-image:linear-gradient(90deg,rgba(8,4,20,.95) 30%,rgba(8,4,20,.4)),url('${v.cover}')"` : ''}>
         <small>EVENT WARP</small><h2>${esc(v.name)}</h2>
         <div class="wfeat">${v.featured.slice(0, 4).map(f => unitCard({ ...f, rarity: 'SSR' }, true)).join('')}</div>
-        <p class="hint">SSR ${(v.rates.SSR * 100).toFixed(0)}% · SR ${(v.rates.SR * 100).toFixed(0)}% · 10× warps always include an SR or better · SSR guaranteed within <b>${toHard}</b> warps</p></div>
+        <p class="hint">SSR ${(v.rates.SSR * 100).toFixed(0)}% · SR ${(v.rates.SR * 100).toFixed(0)}% · 3★ pulls are credits, training books and gifts; a 4★ is a girl or a 4★ goodie · 10× warps always include a 4★ or better · SSR guaranteed within <b>${toHard}</b> warps</p></div>
       <div class="row wrap end wbtns">${v.daily ? '<button class="ghost" id="wDaily">🎁 Daily 300</button>' : ''}
         <button class="wbtn" data-warp="1">Warp ×1<span>${v.inv?.passes ? '🎫 1' : '💠 ' + v.cost}</span></button><button class="wbtn ten" data-warp="10">Warp ×10<span>${v.inv?.passes ? `🎫 ${Math.min(10, v.inv.passes)} + 💠 ${v.cost * (10 - Math.min(10, v.inv.passes))}` : '💠 ' + v.cost * 10}</span></button></div>
       <h3 class="wh">Who can be found here</h3><div class="ugrid">${v.pool.map(u => unitCard(u)).join('')}</div>`

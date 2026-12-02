@@ -260,14 +260,28 @@ module.exports = function economy(ctx) {
     out.forEach(x => { x.isFeatured = x === feat; x.past = x.unlocked && x.kind !== 'standard' && x !== feat; x.guaranteed = !!w.guar?.[x.id]; });
     return out;
   }
+  // 3★ pulls are always goodies (like HSR's 3★ light cones); 4★ pulls are a 4★ girl or a 4★ goodie; 5★ are girls only
+  const FILL = {
+    R: [{ w: 5, kind: 'credits', n: 2500, name: 'Credits', icon: 'coins' }, { w: 4, kind: 'books', n: 1, name: 'Training book', icon: 'book-open' }, { w: 2, kind: 'item', rar: 'R' }],
+    SR: [{ w: 3, kind: 'credits', n: 12000, name: 'Credit pouch', icon: 'coins' }, { w: 3, kind: 'books', n: 4, name: 'Training books', icon: 'book-open' }, { w: 1, kind: 'passes', n: 1, name: 'Warp pass', icon: 'ticket' }, { w: 3, kind: 'item', rar: 'SR' }],
+  };
+  function fillReward(rar) {
+    const L = FILL[rar] || FILL.R, tot = L.reduce((a, x) => a + x.w, 0); let r = Math.random() * tot, f = L[0];
+    for (const x of L) { if ((r -= x.w) < 0) { f = x; break; } }
+    if (f.kind === 'item') { const ids = Object.entries(ITEMS).filter(([, x]) => x.rar === f.rar && x.kind !== 'box').map(([id]) => id); const id = ids[Math.floor(Math.random() * ids.length)];
+      return { item: true, id: 'i:' + id, itemId: id, kind: 'item', n: 1, rarity: rar, name: ITEMS[id].name, icon: ITEMS[id].icon }; }
+    return { item: true, id: 'i:' + f.kind, kind: f.kind, n: f.n, rarity: rar, name: f.n > 1 && f.kind !== 'credits' ? `${f.n}× ${f.name}` : f.kind === 'credits' ? `${f.n.toLocaleString()} ${f.name}` : f.name, icon: f.icon };
+  }
   function rollOne(b, w, forceSR, bn = null) {
     const p = w.pity; p.since = (p.since || 0) + 1;
     const ssr = w.nextSSR || p.since >= HARD ? 1 : p.since > SOFT ? RATES.SSR + (p.since - SOFT) * 0.05 : RATES.SSR;
     const r = Math.random();
     let rar = r < ssr ? 'SSR' : (r < ssr + RATES.SR || forceSR) ? 'SR' : 'R';
     const has = (k) => b.units.some(u => u.rarity === k);
-    if (!has(rar)) rar = rar === 'R' ? (['SR', 'SSR'].find(has)) : (['SSR', 'SR', 'R'].find(has));
+    if (rar === 'SSR' && !has('SSR')) rar = 'SR';
     if (rar === 'SSR') { p.since = 0; w.nextSSR = false; }
+    if (rar === 'R') return fillReward('R');
+    if (rar === 'SR' && (!has('SR') || Math.random() < 0.5)) return fillReward('SR');   // a 4★ is a girl half the time, a 4★ goodie otherwise
     let list = b.units.filter(u => u.rarity === rar);
     const feat = bn ? list.filter(u => bn.featured.includes(u.id)) : [];
     if (feat.length) {   // rate-up: featured wins 50%; losing a 5★ 50/50 guarantees the next 5★ on this banner
@@ -290,14 +304,18 @@ module.exports = function economy(ctx) {
     w.jade -= cost; w.inv.passes -= usePass; const res = [];
     for (let i = 0; i < n; i++) {
       const u = rollOne(b, w, n === 10 && i === n - 1 && !res.some(x => x.rarity !== 'R'), bn); if (!u) continue;
+      if (u.item) {   // goodies go straight to the bag
+        if (u.kind === 'item') addItem(w, u.itemId, u.n); else w.inv[u.kind] = (w.inv[u.kind] || 0) + u.n;
+        res.push(u); continue;
+      }
       const own = w.roster[u.id], isNew = !own;
       if (own) { if ((own.eidolon || 0) < 6) own.eidolon = (own.eidolon || 0) + 1; else { const back = { SSR: 480, SR: 120, R: 30 }[u.rarity]; w.jade += back; } }
       else w.roster[u.id] = { id: u.id, name: u.name, file: u.file, rarity: u.rarity, eidolon: 0, lvl: 1, got: Date.now() };
       res.push({ ...u, isNew, eidolon: w.roster[u.id].eidolon });
     }
     w.log.push({ t: Date.now(), d: -cost, why: `${n}× warp` });
-    if (w.team.length < 4) for (const x of res) if (x.isNew && !w.team.includes(x.id) && w.team.length < 4) w.team.push(x.id);
-    persist(); log(`Warp ${n}× on ${b.name}${bn ? ' / ' + bn.name : ''}: ${res.map(x => x.rarity + ' ' + x.name).join(', ')}`);
+    if (w.team.length < 4) for (const x of res) if (x.isNew && !x.item && !w.team.includes(x.id) && w.team.length < 4) w.team.push(x.id);
+    persist(); log(`Warp ${n}× on ${b.name}${bn ? ' / ' + bn.name : ''}: ${res.map(x => x.rarity + ' ' + x.name).join(', ')}`);   // goodies included
     return { results: res, jade: w.jade, pity: w.pity.since };
   }
   function earn(scope, { key, amount, reason, kind }) {
