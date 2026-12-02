@@ -42,7 +42,7 @@ async function saveStyleCard(src) {
     <div class="row end"><button class="ghost" onclick="closeSheet()">Cancel</button><button class="primary" id="stcGo">Save style card</button></div>`);
   $('#stcGo').onclick = async () => {
     await stcLoad(); const card = { ...x, id: 'sc' + Date.now().toString(36), name: $('#stcName').value.trim() || 'My style', tags: $('#stcTags').value.trim(), neg: $('#stcNeg').value.trim(), useRef: $('#stcRef').checked, created: Date.now() };
-    STC.doc.list.unshift(card); await stcSave(); closeSheet(); toast(`🎨 Style card saved: ${card.name}`);
+    STC.doc.list.unshift(card); await stcSave(); closeSheet(); toast(`🎨 Style card saved: ${card.name}`); if (typeof INVT !== 'undefined' && INVT.open) renderInvTab();
   };
 }
 // ----- in every picture window: pick a style card -----
@@ -88,4 +88,83 @@ async function openStyleCards() {
   box.querySelectorAll('[data-stn]').forEach(i => i.onchange = () => { const s = STC.doc.list.find(x => x.id === i.dataset.stn); if (s) { s.name = i.value.trim() || s.name; stcSave(); } });
   box.querySelectorAll('[data-std]').forEach(b => b.onclick = async () => { if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Sure?'; return; } STC.doc.list = STC.doc.list.filter(x => x.id !== b.dataset.std); await stcSave(); b.closest('.stcrow').remove(); });
   $('#stcClose').onclick = () => box.remove(); box.onclick = (e) => { if (e.target === box) box.remove(); };
+}
+
+// ----- style cards in every art-style picker (default style, story, world, character, restyle, redo, import…) -----
+stcLoad();
+function stcFxApply(root, card) {   // the add-on switches + fine-tune numbers of a picture window, when it has them
+  if (!root || !card) return;
+  const set = (k, v) => { const el = root.querySelector(`[data-t="${k}"]`); if (!el) return; if (el.type === 'checkbox') el.checked = v !== false; else el.value = v ?? ''; };
+  set('steps', card.steps); set('cfg', card.cfg); set('sampler', card.sampler || ''); set('scheduler', card.scheduler || ''); set('detailW', card.fx?.detailW ?? ''); set('quality', card.quality || '');
+  for (const k of ['detail', 'vaefix', 'negemb', 'speed']) { const el = root.querySelector(`[data-gfx="${k}"]`); if (el && !el.disabled) { el.checked = !!card.fx?.[k]; el.dispatchEvent(new Event('change')); } }
+}
+const _artPickerSC = artPicker;
+artPicker = function (el, v, opts = {}) {
+  const wrapOn = (vv) => { opts.onChange?.(vv); };
+  const addCards = () => {
+    if (!el || !STC.doc?.list?.length || el.querySelector('.stcchips')) return;
+    const box = el.querySelector('.artpick'); if (!box) return;
+    const row = document.createElement('div'); row.className = 'achips stcchips';
+    row.innerHTML = `<span class="hint">🎨 Your style cards:</span>${STC.doc.list.map(s => `<button class="achip ${v.card === s.id ? 'on' : ''}" data-stc="${esc(s.id)}" title="${esc(s.tags)}">${esc(s.name)}</button>`).join('')}`;
+    box.querySelector('.achips')?.before(row);
+    row.querySelectorAll('[data-stc]').forEach(b => b.onclick = (e) => { e.preventDefault(); const s = STC.doc.list.find(x => x.id === b.dataset.stc); if (!s) return;
+      Object.assign(v, { model: s.styleId || v.model, preset: null, name: s.name, tags: s.tags, neg: s.neg, card: s.id });
+      stcFxApply(el.closest('#sheet') || document, s);
+      _artPickerSC(el, v, { ...opts, onChange: (vv) => { if (vv.card && vv.name !== STC.doc.list.find(x => x.id === vv.card)?.name) delete vv.card; wrapOn(vv); setTimeout(addCards); } }); addCards(); wrapOn(v); });
+  };
+  _artPickerSC(el, v, { ...opts, onChange: (vv) => { if (vv.card && vv.name !== STC.doc?.list?.find(x => x.id === vv.card)?.name) delete vv.card; wrapOn(vv); setTimeout(addCards); } });
+  if (STC.doc) addCards(); else stcLoad().then(addCards);
+  // chips inside the picker re-render it: put the card row back each time
+  if (el && !el.__stcObs) { el.__stcObs = new MutationObserver(() => { if (!el.querySelector('.stcchips')) addCards(); }); el.__stcObs.observe(el, { childList: true }); }
+};
+
+// ----- 🎒 Inventory → 🎨 Style cards: see, edit, make -----
+const _renderInvTabSC = renderInvTab;
+renderInvTab = async function () {
+  const top = $('#view-inv .invscopes'), box = $('#view-inv .invbody');
+  if (INVT.scope !== 'stylecards') { await _renderInvTabSC(); }
+  if (!top || !box) return;
+  if (!top.querySelector('[data-iscope="stylecards"]')) { const b = document.createElement('button'); b.dataset.iscope = 'stylecards'; b.textContent = '🎨 Style cards'; b.onclick = () => { INVT.scope = 'stylecards'; renderInvTab(); }; top.appendChild(b); }
+  top.querySelectorAll('[data-iscope]').forEach(b => b.classList.toggle('on', b.dataset.iscope === INVT.scope));
+  if (INVT.scope !== 'stylecards') return;
+  top.querySelectorAll('[data-iscope]:not([data-iscope="stylecards"])').forEach(b => b.onclick = () => { INVT.scope = b.dataset.iscope; renderInvTab(); });
+  await stcLoad();
+  box.innerHTML = `<p class="hint">A style card keeps the LOOK of a picture (model, settings, add-ons, style words), never the girl in it. Use them in any picture window or art-style picker.</p>
+    <div class="row"><button class="primary" id="stcNew">＋ From a picture</button><button class="ghost" id="stcBlank">＋ Write one</button></div>
+    <div class="stcgrid">${STC.doc.list.map(s => `<button class="stccard" data-stce="${esc(s.id)}"><img src="${s.src || ''}" onerror="this.style.visibility='hidden'"><b>${esc(s.name)}</b><small>${esc(s.styleName || modelName?.(s.styleId) || '')}</small><small class="stctags">${esc(s.tags || '')}</small></button>`).join('') || '<p class="hint">No style cards yet.</p>'}</div>`;
+  box.querySelectorAll('[data-stce]').forEach(b => b.onclick = () => editStyleCard(b.dataset.stce));
+  $('#stcNew').onclick = () => pickPictureForCard();
+  $('#stcBlank').onclick = async () => { const s = { id: 'sc' + Date.now().toString(36), name: 'My style', styleId: S.style || 'anime', styleName: modelName?.(S.style) || '', tags: '', neg: '', fx: {}, quality: '', created: Date.now() }; STC.doc.list.unshift(s); await stcSave(); editStyleCard(s.id); };
+};
+async function pickPictureForCard() {
+  const j = await fetch('/api/allpics').then(r => r.json()).catch(() => ({ items: [] }));
+  const pics = (j.items || []).filter(x => x.kind === 'img').slice(0, 60);
+  sheet(`<h3>🎨 Pick the picture whose look you want</h3><div class="stcpicks">${pics.map(x => `<img src="${x.url}" data-stp="${esc(x.url)}" loading="lazy">`).join('') || '<p class="hint">No pictures yet.</p>'}</div><div class="row end"><button class="ghost" onclick="closeSheet()">Cancel</button></div>`);
+  document.querySelectorAll('[data-stp]').forEach(i => i.onclick = () => { closeSheet(); saveStyleCard(i.dataset.stp).then(() => {}); });
+}
+function editStyleCard(id) {
+  const s = STC.doc.list.find(x => x.id === id); if (!s) return;
+  const opt = (arr, v) => `<option value="">Recommended</option>${arr.map(x => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('')}`;
+  const sw = (k, label) => `<label class="switch"><input type="checkbox" data-sfx="${k}" ${s.fx?.[k] ? 'checked' : ''}><span></span> ${label}</label>`;
+  sheet(`<h3>🎨 ${esc(s.name)}</h3>
+    <div class="stcprev">${s.src ? `<img src="${s.src}">` : ''}<div><label class="glabel">Name<input id="seName" maxlength="40" value="${esc(s.name)}"></label>
+      <label class="glabel">Model<select id="seModel">${STY.map(x => `<option value="${x.id}" ${x.id === s.styleId ? 'selected' : ''}>${esc(x.name)}${x.installed ? '' : ' (not downloaded)'}</option>`).join('')}</select></label></div></div>
+    <label class="glabel">Style words<textarea id="seTags" rows="3">${esc(s.tags || '')}</textarea></label>
+    <label class="glabel">Negative prompt<textarea id="seNeg" rows="3">${esc(s.neg || '')}</textarea></label>
+    <div class="tunegrid">
+      <label>Steps <input type="number" id="seSteps" min="1" max="80" value="${s.steps ?? ''}"></label><label>CFG <input type="number" id="seCfg" min="0.5" max="20" step="0.5" value="${s.cfg ?? ''}"></label>
+      <label>Sampler <select id="seSampler">${opt(SAMPLERS, s.sampler)}</select></label><label>Scheduler <select id="seSched">${opt(SCHEDULERS, s.scheduler)}</select></label>
+      <label>Quality <select id="seQ"><option value="">Your setting</option><option value="high" ${s.quality === 'high' ? 'selected' : ''}>High: hi-res pass</option><option value="fast" ${s.quality === 'fast' ? 'selected' : ''}>Fast: one pass</option></select></label>
+      <label>Detail strength <input type="number" id="seDW" min="-3" max="3" step="0.1" value="${s.fx?.detailW ?? ''}"></label></div>
+    <div class="fxbox">${sw('detail', '✨ Detail LoRA')}${sw('negemb', '🧹 Negative embeddings')}${sw('vaefix', '🧩 Fixed VAE')}${sw('speed', '⚡ Speed LoRA')}</div>
+    ${s.src ? `<label class="switch"><input type="checkbox" id="seRef" ${s.useRef ? 'checked' : ''}><span></span> Also copy the look from its picture (Style from a picture)</label>` : ''}
+    <div class="row end"><button class="ghost danger-b" id="seDel">Delete</button><button class="ghost" onclick="closeSheet()">Cancel</button><button class="primary" id="seSave">Save</button></div>`);
+  $('#seSave').onclick = async () => {
+    const n = (id) => { const v = $(id).value; return v === '' ? undefined : +v; };
+    Object.assign(s, { name: $('#seName').value.trim() || s.name, styleId: $('#seModel').value, styleName: modelName?.($('#seModel').value) || s.styleName, tags: $('#seTags').value.trim(), neg: $('#seNeg').value.trim(),
+      steps: n('#seSteps'), cfg: n('#seCfg'), sampler: $('#seSampler').value || undefined, scheduler: $('#seSched').value || undefined, quality: $('#seQ').value, useRef: !!$('#seRef')?.checked,
+      fx: { ...Object.fromEntries([...document.querySelectorAll('[data-sfx]')].map(i => [i.dataset.sfx, i.checked])), detailW: n('#seDW') } });
+    await stcSave(); closeSheet(); toast('Style card saved'); if (INVT.open) renderInvTab();
+  };
+  $('#seDel').onclick = async () => { const b = $('#seDel'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Delete for good?'; return; } STC.doc.list = STC.doc.list.filter(x => x.id !== s.id); await stcSave(); closeSheet(); if (INVT.open) renderInvTab(); };
 }
