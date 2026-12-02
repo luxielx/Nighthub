@@ -1091,3 +1091,5 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .ucard.uitem .uico{flex:1;display:grid;place-items:center;font-size:42px;min-height:110px;background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.12),transparent 70%)}
 .ucard.uitem .uico svg{width:46px;height:46px}
 .ucard.uitem.big .uico{min-height:220px;font-size:72px}.ucard.uitem.big .uico svg{width:80px;height:80px}
+
+.rswhat{margin:12px 0 4px}.rswhat>b{margin-right:6px}.rsk,.rsg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px}.rsk label,.rsg label{display:flex;align-items:center;gap:5px;font-size:13px}.rsg.off{opacity:.4;pointer-events:none}

@@ -536,8 +536,11 @@ function cleanTags(t, gender) {
     s.artStyle = b.artStyle || null;
     s.art = { ...(s.art || {}), style: b.model || s.art?.style, ...(b.pos != null ? { pos: b.pos } : {}), ...(b.neg != null ? { neg: b.neg } : {}), skip: false };
     if (s.bible) delete s.bible.art;
-    for (const a of s.assets?.queue || []) { a.done = false; a.redo = true; a.restyle = true; delete a.failed; delete a.editPos; delete a.editNeg; }   // restyle: a whole redraw, not picture redos
-    if (s.assets) { s.assets.faces = {}; s.assets.bodies = {}; }
+    // b.only: { kinds: ['cover','portrait','card','location','foe','cg'], who: [girl names] } = redraw just those; nothing given = everything
+    const O = b.only && Array.isArray(b.only.kinds) ? b.only : null;
+    const pick = (a) => !O || (O.kinds.includes(a.k) && (a.k !== 'portrait' || !Array.isArray(O.who) || O.who.includes(a.who)));
+    for (const a of s.assets?.queue || []) if (pick(a)) { a.done = false; a.redo = true; a.restyle = true; delete a.failed; delete a.editPos; delete a.editNeg; }   // restyle: a redraw, not picture redos
+    if (s.assets) { if (!O) s.assets.faces = {}; else for (const a of s.assets.queue || []) if (a.k === 'portrait' && pick(a) && s.assets.faces) delete s.assets.faces[a.who]; s.assets.bodies = {}; }
     s.job = { ...(s.job || {}), stage: STAGES.indexOf(s.job?.stage || 'concept') >= STAGES.indexOf('artdir') ? 'artdir' : s.job?.stage || 'concept' };
     s.repainting = true;
   }
@@ -663,7 +666,7 @@ function cleanTags(t, gender) {
       json(res, 200, { ok: true, queued: n }); return true;
     }
     if (act === 'restyle' && r.method === 'POST') {
-      const b = await body(); const n = (s.assets?.queue || []).length;
+      const b = await body(); const n = (s.assets?.queue || []).filter(a => !b.only?.kinds || (b.only.kinds.includes(a.k) && (a.k !== 'portrait' || !b.only.who || b.only.who.includes(a.who)))).length;
       if (cur?.id === s.id) { cur.restyle = b; cur.stop = true; for (const j of jobs.values()) if (j.story === s.id && !j.finishedAt) j.cancel = true; }
       else { restyleApply(s, b); s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id); }
       log(`Writers' room: "${s.title}" gets a new art style (${b.artStyle?.name || b.model || 'default'}), ${n} pictures to redraw`);

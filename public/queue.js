@@ -133,16 +133,32 @@ ctlRender = function (d) {
 async function openRestyle(x) {
   const full = await fetch('/api/stories/' + x.id).then(r => r.json()).catch(() => ({})), w = x.worldId ? await getWorld(x.worldId) : null;
   const v = JSON.parse(JSON.stringify(full.artStyle || w?.artStyle || S.artStyle || { model: full.art?.style || S.style || 'anime' })); v.model ||= full.art?.style || 'anime';
-  sheet(`<h3>🎨 Art style: ${esc(x.title)}</h3><p class="hint">Now: <b>${esc(typeof artLabel === 'function' ? artLabel(full.artStyle || { model: full.art?.style }) : full.art?.style || 'default')}</b>. Pick the new look; the art director redoes the story's look and every picture is redrawn.</p><div id="rsPick"></div>
+  sheet(`<h3>🎨 Art style: ${esc(x.title)}</h3><p class="hint">Now: <b>${esc(typeof artLabel === 'function' ? artLabel(full.artStyle || { model: full.art?.style }) : full.art?.style || 'default')}</b>. Pick the new look, then tick what to redraw.</p><div id="rsPick"></div>
     <div class="row end"><button class="ghost" id="rsNo">Cancel</button><button class="primary" id="rsGo">Change and redraw</button></div>`);
   artPicker($('#rsPick'), v, { title: 'New art style' });
   $('#rsNo').onclick = closeSheet;
+  // what to redraw: keep the pictures that are fine
+  const bib = await fetch(`/api/stories/${x.id}/bible`).then(r => r.json()).catch(() => ({})), Q = bib?.assets?.queue || [];
+  const KINDS = [['cover', 'Cover'], ['portrait', 'Portraits'], ['card', 'Episode title cards'], ['location', 'Locations'], ['foe', 'Enemies'], ['cg', 'Scene art']].filter(([k]) => Q.some(a => a.k === k));
+  const girls = [...new Set(Q.filter(a => a.k === 'portrait').map(a => a.who))];
+  $('#rsPick').insertAdjacentHTML('afterend', `<div class="rswhat"><b>Redraw</b> <button class="ghost sm" id="rsAll">all</button><button class="ghost sm" id="rsNone">none</button>
+    <div class="rsk">${KINDS.map(([k, l]) => `<label><input type="checkbox" data-rk="${k}" checked> ${l} <small>(${Q.filter(a => a.k === k).length})</small></label>`).join('')}</div>
+    ${girls.length ? `<div class="rsg"><small class="hint">Portraits of:</small> ${girls.map(g => `<label><input type="checkbox" data-rg="${esc(g)}" checked> ${esc(g)}</label>`).join('')}</div>` : ''}
+    <p class="hint">Unticked pictures stay as they are. A redrawn portrait changes her face in every later picture of her.</p></div>`);
+  const sel = () => { const kinds = [...document.querySelectorAll('[data-rk]:checked')].map(i => i.dataset.rk), who = [...document.querySelectorAll('[data-rg]:checked')].map(i => i.dataset.rg);
+    return { kinds, who, n: Q.filter(a => kinds.includes(a.k) && (a.k !== 'portrait' || who.includes(a.who))).length }; };
+  const upd = () => { const s = sel(); $('#rsGo').textContent = s.n ? `Change and redraw ${s.n}` : 'Change style only'; document.querySelector('.rsg')?.classList.toggle('off', !s.kinds.includes('portrait')); };
+  document.querySelectorAll('[data-rk],[data-rg]').forEach(i => i.onchange = upd);
+  $('#rsAll').onclick = () => { document.querySelectorAll('[data-rk],[data-rg]').forEach(i => i.checked = true); upd(); };
+  $('#rsNone').onclick = () => { document.querySelectorAll('[data-rk],[data-rg]').forEach(i => i.checked = false); upd(); };
+  upd();
   $('#rsGo').onclick = async () => {
     if (!modelOk(v.model)) return toast(`${modelName(v.model)} is not downloaded yet (Settings → Picture styles)`);
-    const n = (await fetch(`/api/stories/${x.id}/bible`).then(r => r.json()).catch(() => ({})))?.assets?.queue?.length || 0;
-    if (!(await warnFirst(`Redraw "${x.title}" in ${v.name || modelName(v.model)}?`, [`All ${n || 'its'} pictures are drawn again: cover, faces, full bodies, sprites, expressions, places, enemies, scenes, title cards (roughly ${Math.max(1, Math.round(n * 0.7))} min of GPU).`, 'Her faces will change: the new style draws new faces, and everything after follows them.', 'The cast cards are updated, not duplicated. The story stays playable meanwhile.', 'It goes first in the queue; a story being written steps aside.'], 'Change and redraw'))) return;
-    const r = await fetch(`/api/stories/${x.id}/restyle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artStyle: v, model: v.model, pos: stylePos(v.model), neg: styleNeg(v.model) }) }).then(r => r.json()).catch(e => ({ error: e.message }));
-    toast(r.error ? '⚠️ ' + r.error : `🎨 "${x.title}": redrawing ${r.pictures} pictures in the new style`); ctlRefresh?.();
+    const s = sel(), all = s.n === Q.length;
+    if (!(await warnFirst(`${s.n ? 'Redraw' : 'Change the style of'} "${x.title}" in ${v.name || modelName(v.model)}?`, [s.n ? `${s.n} picture${s.n > 1 ? 's' : ''} drawn again (roughly ${Math.max(1, Math.round(s.n * 0.7))} min of GPU); the rest stay as they are.` : 'No picture is redrawn now: new pictures and later redos use the new style.', s.kinds.includes('portrait') && s.who.length ? 'The redrawn girls\' faces will change.' : 'Her faces stay the same.']))) return;
+    closeSheet();
+    const r = await fetch(`/api/stories/${x.id}/restyle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artStyle: v, model: v.model, pos: stylePos(v.model), neg: styleNeg(v.model), ...(all ? {} : { only: { kinds: s.kinds, who: s.who } }) }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    toast(r.error ? '⚠️ ' + r.error : r.pictures ? `🎨 "${x.title}": redrawing ${r.pictures} pictures in the new style` : `🎨 "${x.title}": new art style saved`); ctlRefresh?.();
   };
 }
 // ----- delete with everything that belongs to it -----
