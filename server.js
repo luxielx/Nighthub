@@ -859,6 +859,18 @@ async function cleanupScan() {
   const free = await diskFreeGB(ROOT).catch(() => null);
   return { items, freeGB: free, total: items.reduce((a, x) => a + x.n, 0) };
 }
+// every picture / video that exists and is used somewhere, with whose it is: for the Gallery tab
+function allPictures() {
+  const out = new Map(), add = (name, sub, char, place) => { if (!name || out.has(name)) return; const f = path.join(SHARED, 'output', safe(sub || ''), safe(name)); let t = 0; try { t = fs.statSync(f).mtimeMs; } catch (e) { return; }
+    out.set(name, { url: `/comfy/view?filename=${encodeURIComponent(name)}&subfolder=${encodeURIComponent(sub || '')}&type=output`, kind: /\.(mp4|webm|mov)$/i.test(name) ? 'vid' : 'img', t, char: char || null, place }); };
+  const scan = (text, char, place) => { for (const m of String(text).matchAll(/filename=([^&"'\\\s)]+)&(?:amp;)?subfolder=([^&"'\\\s)]*)/g)) add(decodeURIComponent(m[1]), decodeURIComponent(m[2]), char, place); };
+  try { for (const d of fs.readdirSync(CHATS)) { const dir = path.join(CHATS, d); try { for (const f of fs.readdirSync(dir)) scan(fs.readFileSync(path.join(dir, f), 'utf8'), d, 'chat'); } catch (e) {} } } catch (e) {}
+  try { const P = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'phone.json'), 'utf8')); for (const [c, t] of Object.entries(P.threads || {})) scan(JSON.stringify(t), c, 'phone'); } catch (e) {}
+  try { const G = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'kv_social.json'), 'utf8')); for (const p of G.posts || []) scan(JSON.stringify(p), p.by === 'me' ? null : p.by, 'glimmer'); } catch (e) {}
+  try { const SD = path.join(ROOT, 'data', 'stories'); for (const f of fs.readdirSync(SD)) if (/\.json$/.test(f)) { try { const st = JSON.parse(fs.readFileSync(path.join(SD, f), 'utf8')); for (const c of st.bible?.cast || []) if (c.file) scan(JSON.stringify([c.portrait, c.body, c.sprite]), c.file, 'story'); scan(JSON.stringify(st.assets || {}), null, 'story'); } catch (e) {} } } catch (e) {}
+  try { for (const f of fs.readdirSync(path.join(ROOT, 'data'))) if (/\.json$/i.test(f) && !/phone|done/.test(f)) scan(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'), null, 'other'); } catch (e) {}
+  return [...out.values()].sort((a, b) => b.t - a.t).slice(0, 2000);
+}
 function rmQuiet(f) { try { fs.rmSync(f, { recursive: true, force: true }); return true; } catch (e) { return false; } }
 async function cleanupRun(ids) {
   const D = CLEAN_DIRS(), before = await cleanupScan(); let freed = 0;
@@ -1293,6 +1305,7 @@ const server = http.createServer(async (r, res) => {
     }
     if (p === '/api/done' && r.method === 'GET') return json(res, 200, { done: DONE });
     if (p === '/api/done' && r.method === 'DELETE') { const id = u.searchParams.get('id'); DONE = id ? DONE.filter(x => x.id !== id) : []; doneSave(); return json(res, 200, { ok: true, n: DONE.length }); }
+    if (p === '/api/allpics' && r.method === 'GET') return json(res, 200, { items: allPictures() });
     if (p === '/api/cleanup' && r.method === 'GET') return json(res, 200, await cleanupScan());
     if (p === '/api/cleanup' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, await cleanupRun([].concat(b.ids || []))); }
     if (p === '/api/jobs' && r.method === 'POST') {

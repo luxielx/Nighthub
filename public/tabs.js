@@ -30,7 +30,8 @@ show = function (v, keep) {
   if (v === 'gacha') renderGacha();
   // the gallery lives in its own tab, and inside the picture studio when that is open
   const host = v === 'gallery' ? $('#view-gallery .galhost') : v === 'studio' ? $('#view-studio') : null;
-  if (host) { const gt = $('#galTabs'), g = $('#gallery'); if (gt && g && gt.parentElement !== host) { host.appendChild(gt); host.appendChild(g); } if (typeof renderGallery === 'function') renderGallery(); }
+  if (host) { const gt = $('#galTabs'), g = $('#gallery'); if (gt && g && gt.parentElement !== host) { host.appendChild(gt); host.appendChild(g); } if (v === 'gallery' && !window.__allPics) { window.__allPics = true; fetch('/api/allpics').then(r => r.json()).then(j => { const have = new Set(gallery.map(x => String(x.url || '').split('?')[1])); for (const x of j.items || []) if (!have.has(x.url.split('?')[1])) gallery.push({ ...x, id: null }); renderGallery(); }).catch(() => {}); }
+    if (typeof renderGallery === 'function') renderGallery(); }
   if (typeof INVT !== 'undefined') { INVT.open = v === 'inv'; if (v === 'inv') renderInvTab(); }
 };
 // the hub lives in its tab now
