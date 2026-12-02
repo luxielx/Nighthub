@@ -84,14 +84,28 @@ function bindLightboxExtras(src) {
 }
 
 // ---------- 🎛 remake: any picture (auto ones too: moments, chat pictures, backgrounds, Glimmer) back through the full picture dialog ----------
+async function pngPrompt(src) {   // read the 'prompt' text chunk ComfyUI writes into its PNGs
+  try { const b = new Uint8Array(await (await fetch(src)).arrayBuffer()); if (b[1] !== 0x50) return null; const dv = new DataView(b.buffer); let i = 8;
+    while (i < b.length - 12) { const len = dv.getUint32(i), type = String.fromCharCode(...b.slice(i + 4, i + 8));
+      if (type === 'tEXt') { const d = b.slice(i + 8, i + 8 + len), z = d.indexOf(0), key = new TextDecoder().decode(d.slice(0, z)); if (key === 'prompt') return JSON.parse(new TextDecoder().decode(d.slice(z + 1))); }
+      if (type === 'IEND') break; i += 12 + len; } } catch (e) {}
+  return null;
+}
 async function remakePicture(src) {
   const meta = mediaMeta(src), c = meta.char ? chars.find(x => x.file === meta.char) : null;
-  const st = styleById(meta.style || S.style); let base = String(meta.prompt || '').trim(); const q = stylePos(st.id);
+  const png = await pngPrompt(src);   // ComfyUI keeps the whole recipe inside every picture it saves
+  const ck = png?.['4']?.inputs?.ckpt_name, fromPng = ck && STY.find(x => x.file === ck);
+  const st = styleById(meta.style || fromPng?.id || S.style); let base = String(meta.prompt || png?.['6']?.inputs?.text || '').trim(); const q = stylePos(st.id);
   if (q && base.startsWith(q)) base = base.slice(q.length).replace(/^\s*,\s*/, '');
+  base = base.replace(/,\s*\((soft even lighting|clear face)[^)]*\)(,\s*\([^)]*\))*(,\s*centered composition)?/gi, '').replace(/,\s*adult\s*$/i, '').trim();   // our automatic additions come back on their own
+  if (!base && c) base = `solo, 1girl, ${await charTags(c)}, upper body, looking at viewer`;
+  const seed = png?.['3']?.inputs?.seed;
   const img = new Image(); img.src = src; try { await img.decode(); } catch (e) {}
   const w = img.naturalWidth, h = img.naturalHeight, size = !w ? '832x1216' : w > h * 1.15 ? '1216x832' : h > w * 1.15 ? '832x1216' : '1024x1024';
-  const o = await genDialog({ kind: 'image', ctx: c ? 'chat' : 'studio', title: '🎛 Remake this picture', base, size, char: c, style: meta.style, ideas: !base, go: '🎨 Remake' });
-  if (!o) return;
+  const wait = genDialog({ kind: 'image', ctx: c ? 'chat' : 'studio', title: '🎛 Remake this picture', base, size, char: c, style: st.id, ideas: !base, go: '🎨 Remake' });
+  const sd = document.querySelector('#gdFxD [data-t="seed"]'); if (sd && seed != null) { sd.placeholder = `random`; sd.title = `This picture's seed was ${seed}`;
+    const b = document.createElement('button'); b.className = 'ghost sm'; b.type = 'button'; b.textContent = `Use its seed`; b.onclick = () => { sd.value = seed; }; sd.after(b); }
+  const o = await wait; if (!o) return;
   toast('Queued: the new version lands in your gallery');
   const res = await runImages(o, () => {}); const ok = res.filter(Boolean);
   if (ok.length) { addToGallery(ok, c?.file || null); zoom(ok[0].url, 'IMG'); } else toast('⚠️ The remake failed');
