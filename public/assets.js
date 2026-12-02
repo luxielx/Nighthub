@@ -110,7 +110,7 @@ function askRedo(qi) {
     const items = [qi, ...($('#redoRel')?.checked ? rel : [])];
     const pos = $('#redoPos')?.value || '', neg = $('#redoNeg')?.value || '', changed = pos.trim() && pos !== (a.lastPos || '') || neg.trim() && neg !== (a.lastNeg || '');
     const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, prompts: changed ? { [qi]: { pos, neg } } : undefined }) }).then(r => r.json()).catch(() => ({}));
-    closeSheet(); toast(j.repaint ? `🔁 ${j.repaint} picture${j.repaint > 1 ? 's' : ''} queued. I'll tell you when they are done.` : 'Could not queue it');
+    closeSheet(); toast(j.repaint ? `🔁 ${j.repaint} picture${j.repaint > 1 ? 's' : ''} queued next in the Control hub (a story being written steps aside). I'll tell you when they are done.` : 'Could not queue it');
     REDO_WATCH[id] = s.title; openStoryAssets(id);
   };
 }

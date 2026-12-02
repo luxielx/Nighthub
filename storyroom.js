@@ -29,6 +29,7 @@ module.exports = function storyRoom(ctx) {
     for (;;) {   // retried when you start chatting mid-way: the answer would come from the wrong model
       for (;;) {
         if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true });
+        if (cur?.yieldTo && cur.yieldTo !== cur.id) throw Object.assign(new Error('yield'), { pause: true, yield: true });
         const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
         if (ctx.queuePaused?.()) { setLabel(cur, '⏸ Paused (whole queue)'); await sleep(3000); continue; }
         if (!userBusy() && !imagesBusy) break;
@@ -384,6 +385,7 @@ function cleanTags(t, gender) {
       if (curAsset.editNeg != null && wf['7']) wf['7'].inputs.text = curAsset.editNeg;
       curAsset.lastPos = wf['6']?.inputs?.text || ''; curAsset.lastNeg = wf['7']?.inputs?.text || '';
     }
+    if (cur?.yieldTo && cur.yieldTo !== cur.id) throw Object.assign(new Error('yield'), { pause: true, yield: true });
     while (userBusy()) { setLabel(cur, chatWait()); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
     if (svc.kobold.state === 'running') await ctx.stop('kobold', 'story-art').catch(() => {});   // hand the GPU to the painter (comes back the moment you chat)
     const job = addJob(kind, wf); job.storyRoom = true; job.story = s.id; job.title = s.title; job.label = curAsset?.label || null;
@@ -498,6 +500,12 @@ function cleanTags(t, gender) {
   // ---------------- the job runner (one story at a time, others wait in line) ----------------
   const line = [];
   let startFails = 0;
+  function runSoon(id) {   // picture redos only need the painter: they go next, and a story being written steps aside after its current step
+    if (!cur || cur.id === id) return run(id);
+    const i = line.indexOf(id); if (i >= 0) line.splice(i, 1); line.unshift(id);
+    const q = load(id); if (q) { q.status = 'queued'; q.progress = { ...(q.progress || {}), label: 'Next: redoing pictures' }; save(q); }
+    cur.yieldTo = id; log(`Writers' room: pictures to redo for "${q?.title || id}" go next`);
+  }
   async function run(id) {
     if (cur) { if (!line.includes(id) && cur.id !== id) { line.push(id); const q = load(id); if (q && q.status !== 'queued') { q.status = 'queued'; save(q); } } return; }
     cur = { id, stop: false };
@@ -521,7 +529,8 @@ function cleanTags(t, gender) {
       if (svc.kobold.state === 'paused' && svc.kobold.pausedBy === 'story-art') ensure('kobold', 'story art finished');
     } catch (e) {
       s = load(id) || s;
-      if (e.pause) { s.status = 'paused'; s.progress = { ...(s.progress || {}), label: 'Paused' }; }
+      if (e.yield) { s.status = 'queued'; s.progress = { ...(s.progress || {}), label: 'Waiting: your picture redo goes first' }; if (!line.includes(id)) line.splice(Math.min(1, line.length), 0, id); log(`Writers' room: "${s.title}" steps aside for a picture redo`); }
+      else if (e.pause) { s.status = 'paused'; s.progress = { ...(s.progress || {}), label: 'Paused' }; }
       else { s.status = 'error'; s.error = String(e.message).slice(0, 200); log(`Story room error: ${e.message}`); }
       save(s);
     } finally {
@@ -535,7 +544,8 @@ function cleanTags(t, gender) {
   }, 20e3);
 
   const summary = (s) => ({ id: s.id, title: s.title, logline: s.logline, worldId: s.worldId, episodes: s.episodes, status: s.status, playable: !!s.playable, cover: s.assets?.cover || null,
-    progress: { ...(s.progress || {}), pct: pct(s) }, updated: s.updated, created: s.created, error: s.error || null });
+    progress: { ...(s.progress || {}), pct: pct(s) }, updated: s.updated, created: s.created, error: s.error || null,
+    redo: (s.assets?.queue || []).filter(a => a.redo && !a.done).map(a => a.label || a.k).slice(0, 30) });
   const spoilerFree = (s) => ({ ...summary(s), idea: s.idea || '', premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, protagonist: s.protagonist, art: s.art, log: (s.log || []).slice(-30),
     review: s.bible?.review || null });
 
@@ -570,7 +580,7 @@ function cleanTags(t, gender) {
       failed.forEach(a => { a.redo = true; });
       for (const [i, pr] of Object.entries(b.prompts || {})) { const a = Q[+i]; if (a && pr) { if (typeof pr.pos === 'string' && pr.pos.trim()) a.editPos = pr.pos.slice(0, 4000); if (typeof pr.neg === 'string' && pr.neg.trim()) a.editNeg = pr.neg.slice(0, 4000); } }
       failed.forEach(a => { a.done = false; delete a.failed; });
-      s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); run(s.id);
+      s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id);
       json(res, 200, { ...summary(s), repaint: failed.length }); return true;
     }
     if (act === 'fill') {   // older stories: what newer features are missing (look profiles, full-body art, sprites cut from it) and queue just those
@@ -585,7 +595,7 @@ function cleanTags(t, gender) {
         Q.push({ k: 'body', who: c.name, label: `Full body: ${c.name}`, done: false }, { k: 'sprite', who: c.name, label: `Sprite: ${c.name}`, done: false }); n += 2;
       }
       if (!n && !need.looks) { json(res, 200, { ...need, busy, queued: 0 }); return true; }
-      s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); run(s.id);
+      s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id);
       json(res, 200, { ...need, busy, queued: n }); return true;
     }
     if (act === 'start' && r.method === 'POST') { if (s.status === 'ready') { json(res, 200, summary(s)); return true; } s.status = cur ? 'queued' : 'writing'; save(s); run(s.id); json(res, 200, summary(s)); return true; }
