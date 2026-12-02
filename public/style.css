@@ -1117,3 +1117,7 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .stylemore summary{cursor:pointer;font-size:12px;color:var(--acc);margin-top:2px}.stylemore p{margin:4px 0}
 
 .ipwrap{max-height:62vh;overflow:auto;border-radius:12px;background:#000;text-align:center}.ipwrap canvas{max-width:100%;max-height:60vh;touch-action:none;cursor:crosshair}
+
+.uqdone h3{display:flex;align-items:center;gap:8px}.uqdone h3 button{margin-left:auto}.uqd{display:flex;align-items:center;gap:10px}.uqd .uqth{width:40px;height:52px;border-radius:8px;object-fit:cover;display:grid;place-items:center;background:var(--card2);flex:none;cursor:pointer}.uqd.fail{opacity:.75}
+
+.clrow{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:12px;background:var(--card2);cursor:pointer}.clrow small{display:block;color:var(--mut,#999);margin-top:2px}

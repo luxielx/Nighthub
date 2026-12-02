@@ -24,7 +24,7 @@ let cur = null;          // current character
 let msgs = [];           // {role:'char'|'user', text, media:[{kind,url,prompt}]}
 let busy = false, abortCtl = null;
 let gallery = [];            // server items {id,kind,url,prompt,style,char,t} + local job placeholders {kind:'job'}
-let galFilter = 'all', galSelect = null;   // galSelect: Set of ids while selecting
+let galFilter = 'all', galSelect = null, galSort = 'new', galKind = 'all';   // galSelect: Set of ids while selecting
 async function loadGallery() {
   try {   // one-time move of the old per-browser gallery to the shared server gallery
     const old = JSON.parse(localStorage.getItem('nh_gallery') || '[]').filter(x => x.kind !== 'job');
@@ -517,7 +517,8 @@ async function llmOnce0(system, user, max, temp) {
 // ---------- ComfyUI ----------
 async function jobRun(kind, workflow, onUpdate) {
   if (S.askPrompt && workflow?.['6']?.inputs?.text != null && typeof reviewPrompt === 'function') await reviewPrompt(workflow);   // let me edit it first
-  const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, workflow }) });
+  const where = { char: (typeof PHONE !== 'undefined' && PHONE.open && PHONE.file) || cur?.file || null, chat: typeof curChat !== 'undefined' ? curChat : null, place: typeof PHONE !== 'undefined' && PHONE.open ? (PHONE.view === 'social' ? 'glimmer' : 'phone') : (cur ? 'chat' : 'make') };
+  const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, workflow, where, label: window.JOB_LABEL || null }) });
   let j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not queue job');
   while (true) {
     onUpdate?.(jobLabel(j));
@@ -561,7 +562,15 @@ function currentArt() {
 }
 // ----- picture quality: hi-res pass + settings per kind of shot (shared by chat pictures and story art) -----
 // shot: 'place' | 'close' | 'full' | 'person'. Hi-res: draw, upscale 1.5x (anime upscaler when installed), then a light redraw for real detail.
-function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
+function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body|selfie/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
+// a portrait / selfie of just her: normal, even light on a fully visible face (no dramatic light that hides or tints it); scenes keep their mood
+const HARSH_LIGHT = /\b(cinematic lighting|dramatic lighting|dramatic light|rim ?light(ing)?|back ?light(ing)?|backlit|neon lights?|neon glow|lens flare|chiaroscuro|low[- ]key|silhouette|colou?red (lighting|light)|volumetric lighting|god rays|light rays|harsh shadows?|dark lighting|moody lighting|spotlight|split lighting|ar display glow)\b/i;
+function portraitLight(wf, shot) {
+  const p = wf['6']?.inputs, n = wf['7']?.inputs; if (!p || !n || shot !== 'close') return;
+  if (!/\b(solo|1girl|1woman|a woman|adult woman)\b/i.test(p.text) || /\b(2girls|3girls|multiple girls|couple|1boy|group)\b/i.test(p.text)) return;
+  p.text = p.text.split(',').map(t => t.trim()).filter(t => t && !HARSH_LIGHT.test(t)).join(', ') + ', (soft even lighting, natural light, well-lit face:1.2), (full face visible, face in focus, looking at viewer:1.1), centered composition';
+  n.text += ', (face in shadow, dark face, backlighting, silhouette, harsh shadows, strong colored lighting, lens flare, cropped face, face out of frame, head out of frame, hair over eyes, face covered:1.25)';
+}
 function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch lower CFG (softer skin); full body a few more steps (hands, feet)
   const k = wf['3']?.inputs; if (!k) return;
   if (shot === 'place' && k.steps > 12) k.steps = Math.max(18, Math.round(k.steps * 0.8));
@@ -657,7 +666,7 @@ function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
   }
   const ready = (id) => typeof addonOk === 'function' && addonOk(id);
   const fast = applyFx(wf, st, { speed: extra.speed ?? PICSPEED, styleRef: extra.styleRef, styleWeight: extra.styleWeight, pose: extra.pose, detail: extra.detail, negemb: extra.negemb }, ready);
-  const shot = shotOf(pos); if (!fast) tuneShot(wf, shot);
+  const shot = shotOf(pos); if (!fast) tuneShot(wf, shot); portraitLight(wf, shot);
   if (extra.hires !== false && (PICQ === 'high' || (PICQ === 'auto' && shot !== 'place'))) hiresPass(wf, false);
   applyVae(wf, ready, extra.vaefix ?? st.fx?.vaefix ?? true);
   return wf;
@@ -803,10 +812,32 @@ async function aiOptions(kind, ctx, base) {
   const j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
   return (j.options || []).filter(o => o?.prompt).slice(0, 4).map(o => ({ title: String(o.title || 'Option'), prompt: String(o.prompt).replace(/_/g, ' ').trim() }));
 }
-function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '832x1216', count = 1 }) {
+// ---------- 🧩 the add-on panel: used by every picture dialog (new picture, redo, Glimmer / phone photos) ----------
+function fxPanelHtml(id = 'fxP') {
+  return `<details class="gdfx" id="${id}"><summary>🧩 Add-ons for this picture <small class="hint fxsum"></small></summary><div class="fxbox"></div>
+    <div class="gdrefs"><div><b>🕺 Pose from</b> <small class="hint">${addonOk('pose') ? 'tap a picture' : '(install "Pose from a picture" in Settings)'}</small><div class="gdpick" data-ref="pose"></div></div>
+    <div><b>🎨 Style from</b> <small class="hint">${addonOk('styleref') ? 'tap a picture' : '(install "Style from a picture" in Settings)'}</small><div class="gdpick" data-ref="style"></div></div></div></details>`;
+}
+function fxPanel(root, getStyle) {
+  const FXL = [['speed', '⚡ Speed LoRA', 'speed'], ['detail', '✨ Detail LoRA', 'detail'], ['negemb', '🧹 Negative embeddings', 'negemb'], ['vaefix', '🧩 Fixed VAE', 'vaefix']];
+  const refs = { pose: null, style: null }; if (!root) return { render() {}, fx: () => ({}), refs };
+  const q = (k) => root.querySelector(`[data-gfx="${k}"]`);
+  const sum = () => { root.querySelector('.fxsum').textContent = FXL.filter(([k, , a]) => addonOk(a) && q(k)?.checked).map(([, l]) => l.split(' ')[0]).join(' ') || 'none'; };
+  const render = () => { const st = styleById(getStyle()), rec = { ...(st.fx || {}), speed: PICSPEED && (st.steps || 28) > 12 };
+    root.querySelector('.fxbox').innerHTML = FXL.map(([k, label, add]) => `<label class="switch"><input type="checkbox" data-gfx="${k}" ${addonOk(add) ? '' : 'disabled'} ${addonOk(add) && (rec[k] ?? (k !== 'speed')) ? 'checked' : ''}><span></span> ${label}${addonOk(add) ? '' : ' <small>(not installed)</small>'}</label>`).join('') +
+      `<p class="hint">Ticked = recommended for ${esc(st.name)}${st.fxNote ? ': ' + esc(st.fxNote) : ''}. Changes apply to this picture only.</p>`;
+    root.querySelectorAll('.fxbox input').forEach(i => i.onchange = sum); sum(); };
+  const pics = (typeof gallery !== 'undefined' ? gallery : []).filter(x => x.kind === 'img' && x.url).slice(0, 12);
+  root.querySelectorAll('.gdpick').forEach(p => { const k = p.dataset.ref, ok = addonOk(k === 'pose' ? 'pose' : 'styleref');
+    p.innerHTML = ok ? (pics.length ? pics.map((x, i) => `<img src="${x.url}" data-pi="${i}" data-nozoom>`).join('') : '<small class="hint">No pictures in your gallery yet.</small>') : '';
+    p.querySelectorAll('img').forEach(im => im.onclick = () => { const on = refs[k] === pics[+im.dataset.pi].url; refs[k] = on ? null : pics[+im.dataset.pi].url; p.querySelectorAll('img').forEach(x => x.classList.toggle('on', !on && x === im)); }); });
+  render();
+  return { render, refs, fx: () => Object.fromEntries(FXL.map(([k]) => [k, !!q(k)?.checked])) };
+}
+function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '832x1216', count = 1, char = null, go = null }) {
   return new Promise((resolve) => {
     const isVid = kind === 'video';
-    let styleId = isVid ? null : preferredStyle(ctx);
+    let styleId = isVid ? null : (char && S.charStyle?.[char.file] && STY.find(x => x.id === S.charStyle[char.file] && x.installed) ? S.charStyle[char.file] : preferredStyle(ctx));
     const fullPos = (p) => isVid ? `${p}${p && !/[.,]\s*$/.test(p) ? ', ' : ''}${S.vidPos}` : `${stylePos(styleId)}, ${p}`;
     sheet(`<h3>${esc(title || (isVid ? '🎬 Make a video' : '🎨 Make a picture'))}</h3>
       <div class="optshead"><span class="hint">✨ AI ideas for this ${ctx === 'chat' ? 'scene' : 'prompt'}</span><button class="ghost sm" id="gdMore">↻ More ideas</button></div>
@@ -822,32 +853,21 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
         : `<label>Style <select id="gdStyle">${styleOptions(styleId)}</select></label>
           <label>Shape <select id="gdSize"><option value="832x1216">Portrait</option><option value="1216x832">Landscape</option><option value="1024x1024">Square</option></select></label>
           <label>How many <select id="gdCount"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
-          ${ctx === 'chat' && who()?.avatar ? `<label class="switch" title="Uses her avatar as a face reference"><input type="checkbox" id="gdFace" ${addonOk('face') ? 'checked' : 'disabled'}><span></span> Keep her face${addonOk('face') ? '' : ' (install in Settings)'}</label>` : ''}`}
+          ${(char || (ctx === 'chat' && who()))?.avatar ? `<label class="switch" title="Uses her avatar as a face reference"><input type="checkbox" id="gdFace" ${addonOk('face') ? 'checked' : 'disabled'}><span></span> Keep her face${addonOk('face') ? '' : ' (install in Settings)'}</label>` : ''}`}
         <button class="ghost sm" id="gdReset" title="Use your default prompts">Reset to defaults</button>
       </div>
-      ${isVid ? '' : `<details class="gdfx" id="gdFxD"><summary>🧩 Add-ons for this picture <small class="hint" id="gdFxSum"></small></summary><div id="gdFx"></div>
-        <div class="gdrefs"><div><b>🕺 Pose from</b> <small class="hint">${addonOk('pose') ? 'tap a picture' : '(install "Pose from a picture" in Settings)'}</small><div class="gdpick" data-ref="pose"></div></div>
-        <div><b>🎨 Style from</b> <small class="hint">${addonOk('styleref') ? 'tap a picture' : '(install "Style from a picture" in Settings)'}</small><div class="gdpick" data-ref="style"></div></div></div></details>`}
-      <div class="row end"><button class="ghost" id="gdCancel">Cancel</button><button class="primary" id="gdGo">${isVid ? '🎬 Animate' : '🎨 Generate'}</button></div>`, 'gen');
+      ${isVid ? '' : fxPanelHtml('gdFxD')}
+      <div class="row end"><button class="ghost" id="gdCancel">Cancel</button><button class="primary" id="gdGo">${go || (isVid ? '🎬 Animate' : '🎨 Generate')}</button></div>`, 'gen');
     $('#gdPos').value = fullPos(base); $('#gdNeg').value = isVid ? S.vidNeg : styleNeg(styleId);
-    const FXL = [['speed', '⚡ Speed LoRA', 'speed'], ['detail', '✨ Detail LoRA', 'detail'], ['negemb', '🧹 Negative embeddings', 'negemb'], ['vaefix', '🧩 Fixed VAE', 'vaefix']];
-    const fxOf = () => Object.fromEntries(FXL.map(([k]) => [k, !!document.querySelector(`[data-gfx="${k}"]`)?.checked]));
-    const renderFx = () => { const box = $('#gdFx'); if (!box) return; const st = styleById(styleId), rec = { ...(st.fx || {}), speed: PICSPEED && (st.steps || 28) > 12 };
-      box.innerHTML = FXL.map(([k, label, add]) => `<label class="switch" title="${addonOk(add) ? 'Recommended for ' + esc(st.name) + ': ' + (rec[k] ?? true ? 'on' : 'off') : 'Install it in Settings → Add-ons'}"><input type="checkbox" data-gfx="${k}" ${addonOk(add) ? '' : 'disabled'} ${addonOk(add) && (rec[k] ?? (k !== 'speed')) ? 'checked' : ''}><span></span> ${label}${addonOk(add) ? '' : ' <small>(not installed)</small>'}</label>`).join('') + `<p class="hint">Ticked = recommended for ${esc(st.name)}${st.fxNote ? ': ' + esc(st.fxNote) : ''}. Change anything for this picture only.</p>`;
-      $('#gdFxSum').textContent = FXL.filter(([k, , a]) => addonOk(a) && document.querySelector(`[data-gfx="${k}"]`)?.checked).map(([, l]) => l.split(' ')[0]).join(' ') || 'none'; box.querySelectorAll('input').forEach(i => i.onchange = () => { $('#gdFxSum').textContent = FXL.filter(([k, , a]) => addonOk(a) && document.querySelector(`[data-gfx="${k}"]`)?.checked).map(([, l]) => l.split(' ')[0]).join(' ') || 'none'; }); };
-    const REFS = { pose: null, style: null };
-    const pics = (typeof gallery !== 'undefined' ? gallery : []).filter(x => x.kind === 'img' && x.url).slice(0, 12);
-    document.querySelectorAll('.gdpick').forEach(p => { const k = p.dataset.ref, ok = addonOk(k === 'pose' ? 'pose' : 'styleref');
-      p.innerHTML = ok ? (pics.length ? pics.map((x, i) => `<img src="${x.url}" data-pi="${i}" data-nozoom>`).join('') : '<small class="hint">No pictures in your gallery yet.</small>') : '';
-      p.querySelectorAll('img').forEach(im => im.onclick = () => { const on = REFS[k] === pics[+im.dataset.pi].url; REFS[k] = on ? null : pics[+im.dataset.pi].url; p.querySelectorAll('img').forEach(x => x.classList.toggle('on', !on && x === im)); }); });
+    const FXP = isVid ? null : fxPanel($('#gdFxD'), () => styleId);
     if (!isVid) {
-      renderFx();
+      FXP.render();
       $('#gdSize').value = size; $('#gdCount').value = String(count);
       $('#gdStyle').onchange = () => {   // swap the quality prefix / negative for the new style, keep the user's own tags
         const oldPos = stylePos(styleId), oldNeg = styleNeg(styleId); styleId = $('#gdStyle').value;
         const p = $('#gdPos').value; $('#gdPos').value = p.startsWith(oldPos) ? stylePos(styleId) + p.slice(oldPos.length) : `${stylePos(styleId)}, ${p}`;
         if ($('#gdNeg').value.trim() === oldNeg.trim()) $('#gdNeg').value = styleNeg(styleId);
-        renderFx();
+        FXP.render();
       };
     }
     let done = false; const finish = (v) => { if (done) return; done = true; closeSheet(); resolve(v); };
@@ -858,9 +878,9 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
       const o = { pos: $('#gdPos').value.trim(), neg: $('#gdNeg').value.trim() };
       if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number); o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.turbo = $('#gdTurbo').value === '1'; o.hq = $('#gdTurbo').value === 'hq'; o.smooth = $('#gdSmooth').checked; o.fastDecode = $('#gdDec').value === 'fast'; }
       else {
-        [o.w, o.h] = $('#gdSize').value.split('x').map(Number); o.count = +$('#gdCount').value; o.style = styleId; o.fx = fxOf(); o.poseUrl = REFS.pose; o.styleUrl = REFS.style;
-        if ($('#gdFace')?.checked) o.face = who();
-        if (ctx === 'chat' && cur) { S.charStyle = { ...(S.charStyle || {}), [cur.file]: styleId }; } else S.style = styleId;
+        [o.w, o.h] = $('#gdSize').value.split('x').map(Number); o.count = +$('#gdCount').value; o.style = styleId; o.fx = FXP.fx(); o.poseUrl = FXP.refs.pose; o.styleUrl = FXP.refs.style;
+        if ($('#gdFace')?.checked) o.face = char || who();
+        if (ctx === 'chat' && cur) { S.charStyle = { ...(S.charStyle || {}), [cur.file]: styleId }; } else if (char) { S.charStyle = { ...(S.charStyle || {}), [char.file]: styleId }; } else if (ctx === 'studio') S.style = styleId;
         saveSettings(); renderStyles();
       }
       finish(o);
@@ -930,7 +950,12 @@ function alertBar(t) { const g = $('#gallery'); g.insertAdjacentHTML('afterbegin
 
 // ---------- studio ----------
 function galName(f) { if (!f) return 'Studio'; const c = chars.find(x => x.file === f); return c ? c.name : f.replace(/\.(png|json)$/i, ''); }
-function galView() { return gallery.map((x, i) => ({ x, i })).filter(({ x }) => x.kind === 'job' ? galFilter === 'all' || galFilter === '__studio' : galFilter === 'all' || (galFilter === '__studio' ? !x.char : x.char === galFilter)); }
+function galView() {
+  const v = gallery.map((x, i) => ({ x, i })).filter(({ x }) => x.kind === 'job' ? galFilter === 'all' || galFilter === '__studio' : (galFilter === 'all' || (galFilter === '__studio' ? !x.char : x.char === galFilter)) && (galKind === 'all' || x.kind === galKind));
+  const jobs = v.filter(({ x }) => x.kind === 'job'), rest = v.filter(({ x }) => x.kind !== 'job');
+  rest.sort((a, b) => galSort === 'old' ? (a.x.t || 0) - (b.x.t || 0) : galSort === 'girl' ? (galName(a.x.char || '~').localeCompare(galName(b.x.char || '~')) || (b.x.t || 0) - (a.x.t || 0)) : (b.x.t || 0) - (a.x.t || 0));
+  return [...jobs, ...rest];
+}
 function renderGallery() {
   const items = gallery.filter(x => x.kind !== 'job');
   const counts = {}; for (const x of items) { const k = x.char || '__studio'; counts[k] = (counts[k] || 0) + 1; }
@@ -942,10 +967,12 @@ function renderGallery() {
       const av = k !== 'all' && k !== '__studio' ? chars.find(x => x.file === k)?.avatar : null;
       return `<button class="gtab ${galFilter === k ? 'on' : ''}" data-gf="${esc(k)}">${av ? `<img src="${av}">` : ''}${esc(n)} <small>${c}</small></button>`; }).join('')}</div>
       <div class="gtools">${galSelect ? `<span class="hint">${galSelect.size} selected</span><button class="ghost sm" id="galAll">Select all</button><button class="ghost sm danger-b" id="galDel" ${galSelect.size ? '' : 'disabled'}>🗑 Delete</button><button class="ghost sm" id="galCancel">Cancel</button>`
-        : `<button class="ghost sm" id="galSel" ${items.length ? '' : 'disabled'}>☑ Select</button>`}</div>`;
+        : `<select id="galSort" title="Sort"><option value="new" ${galSort === 'new' ? 'selected' : ''}>Newest first</option><option value="old" ${galSort === 'old' ? 'selected' : ''}>Oldest first</option><option value="girl" ${galSort === 'girl' ? 'selected' : ''}>By girl</option></select><select id="galKind" title="Show"><option value="all" ${galKind === 'all' ? 'selected' : ''}>Pictures & videos</option><option value="img" ${galKind === 'img' ? 'selected' : ''}>Pictures</option><option value="vid" ${galKind === 'vid' ? 'selected' : ''}>Videos</option></select><button class="ghost sm" id="galSel" ${items.length ? '' : 'disabled'}>☑ Select</button>`}</div>`;
     tabs.querySelectorAll('[data-gf]').forEach(b => b.onclick = () => { galFilter = b.dataset.gf; if (galSelect) galSelect = new Set(); renderGallery(); });
     const q = (id) => tabs.querySelector('#' + id);
     if (q('galSel')) q('galSel').onclick = () => { galSelect = new Set(); renderGallery(); };
+    if (q('galSort')) q('galSort').onchange = (e) => { galSort = e.target.value; renderGallery(); };
+    if (q('galKind')) q('galKind').onchange = (e) => { galKind = e.target.value; renderGallery(); };
     if (q('galCancel')) q('galCancel').onclick = () => { galSelect = null; renderGallery(); };
     if (q('galAll')) q('galAll').onclick = () => { const v = galView().filter(({ x }) => x.id).map(({ x }) => x.id); galSelect = galSelect.size === v.length ? new Set() : new Set(v); renderGallery(); };
     if (q('galDel')) q('galDel').onclick = (e) => { const b = e.currentTarget; if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = `Delete ${galSelect.size}?`; return; } galleryDelete([...galSelect]); };

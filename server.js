@@ -449,6 +449,7 @@ async function runJob(job) {
   } finally {
     if (job.requeue) { job.requeue = false; lastKind = job.kind; return; }
     job.finishedAt = Date.now(); lastKind = job.kind;
+    if (job.state !== 'cancelled') doneAdd({ kind: job.kind, label: job.storyRoom ? `${job.title || 'Story'}: ${job.label || 'picture'}` : (job.label || (job.kind === 'video' ? 'Your video' : 'Your picture')), ok: job.state === 'done', error: job.error || null, outputs: job.outputs || [], story: job.story || null, where: job.where || null });
     if (job.kind === 'video') await comfyFree();      // give the VRAM back for chat + pictures
   }
 }
@@ -478,8 +479,13 @@ async function worker() {
     }
   } finally { workerBusy = false; }
 }
+// ----- finished work stays listed (✓ Done) until you clear it: what it was, the result, where it belongs -----
+const DONE_FILE = () => path.join(ROOT, 'data', 'done.json');
+let DONE = []; try { DONE = JSON.parse(fs.readFileSync(DONE_FILE(), 'utf8')); } catch (e) {}
+let doneT = 0; const doneSave = () => { clearTimeout(doneT); doneT = setTimeout(() => { try { fs.writeFileSync(DONE_FILE(), JSON.stringify(DONE.slice(0, 200))); } catch (e) {} }, 800); };
+function doneAdd(x) { DONE.unshift({ id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: Date.now(), ...x }); DONE = DONE.slice(0, 200); doneSave(); }
 function addJob(kind, workflow, opt = {}) {
-  const job = { bg: !!opt.bg, id: 'j' + (++jobSeq) + '_' + Date.now().toString(36), kind, workflow, state: 'queued', phase: 'Waiting in queue', createdAt: Date.now(), step: 0, steps: 0 };
+  const job = { where: opt.where || null, label: opt.label || null, bg: !!opt.bg, id: 'j' + (++jobSeq) + '_' + Date.now().toString(36), kind, workflow, state: 'queued', phase: 'Waiting in queue', createdAt: Date.now(), step: 0, steps: 0 };
   jobs.set(job.id, job); queue.push(job); worker();
   for (const [id, j] of jobs) if (j.finishedAt && Date.now() - j.finishedAt > 3600e3) jobs.delete(id);
   return job;
@@ -828,6 +834,42 @@ function embedCard(png, data) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), ...chunks.map(c => c.raw), textChunk('chara', b64v2), textChunk('ccv3', b64v3), iend.raw]);
 }
 try { fs.rmSync(path.join(ROOT, 'data', 'itemimg'), { recursive: true, force: true }); } catch (e) {}   // the old online item photos (replaced by clean item icons)
+// ----- 🧹 cleanup: what takes disk space and can go -----
+function dirSize(dir, filter = () => true, depth = 6) { let n = 0, files = 0; try { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name);
+  if (e.isDirectory()) { if (depth > 0) { const r = dirSize(f, filter, depth - 1); n += r.n; files += r.files; } } else if (filter(e.name, f)) { try { n += fs.statSync(f).size; files++; } catch (x) {} } } } catch (e) {} return { n, files }; }
+function usedPictures() {   // every picture name any chat, story, world, phone, Glimmer post, gallery or card still points to
+  const used = new Set(), grab = (t) => { for (const m of String(t).matchAll(/filename=([^&"'\\\s)]+)/g)) used.add(decodeURIComponent(m[1])); };
+  const walk = (d, depth = 5) => { try { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) { if (depth > 0 && !/trash|import_tmp/.test(e.name)) walk(f, depth - 1); } else if (/\.(json|jsonl|txt)$/i.test(e.name)) { try { grab(fs.readFileSync(f, 'utf8')); } catch (x) {} } } } catch (e) {} };
+  walk(path.join(ROOT, 'data')); walk(CHARS, 3);
+  return used;
+}
+const CLEAN_DIRS = () => ({ out: path.join(SHARED, 'output', 'nighthub'), input: path.join(SHARED, 'input'), trash: path.join(ROOT, 'data', 'trash'), tmp: IMPORT_TMP, logs: LOGS, parked: 'E:\\OII\\_to_delete' });
+async function cleanupScan() {
+  const D = CLEAN_DIRS(), used = usedPictures();
+  const orphan = dirSize(D.out, (name) => /\.(png|jpe?g|webp|mp4|webm)$/i.test(name) && !used.has(name));
+  const ups = dirSize(D.input, (name) => /^(nighthub_|fix_|cut_|story_|face_|\d+_)/i.test(name) || /^nighthub/i.test(name));
+  const items = [
+    { id: 'orphans', name: 'Pictures and videos nothing uses any more', desc: 'Made by NIGHTDECK, but no chat, story, phone text, Glimmer post, card or gallery points to them (old redos, failed tries, deleted chats).', ...orphan },
+    { id: 'uploads', name: 'Temporary uploads to ComfyUI', desc: 'Copies of pictures sent to ComfyUI as face, pose or style references and for enhance / fix. Made again when needed.', ...ups },
+    { id: 'trash', name: 'Trash folder', desc: 'Deleted characters, stories, worlds, pictures and expressions (data\\trash). Clearing it is permanent.', ...dirSize(D.trash) },
+    { id: 'tmp', name: 'Card import leftovers', desc: 'Pictures downloaded while importing cards.', ...dirSize(D.tmp) },
+    { id: 'logs', name: 'Old logs', desc: 'Log files of the AI services (only the old rotated ones; the current logs stay).', ...dirSize(D.logs, (name) => /\.(old|\d+)\.log$|\.log\.\d+$/i.test(name)) },
+    { id: 'parked', name: 'Parked old models (_to_delete)', desc: 'Model files NIGHTDECK moved aside during earlier cleanups (E:\\OII\\_to_delete). Nothing uses them.', ...dirSize(D.parked) },
+  ];
+  const free = await diskFreeGB(ROOT).catch(() => null);
+  return { items, freeGB: free, total: items.reduce((a, x) => a + x.n, 0) };
+}
+function rmQuiet(f) { try { fs.rmSync(f, { recursive: true, force: true }); return true; } catch (e) { return false; } }
+async function cleanupRun(ids) {
+  const D = CLEAN_DIRS(), before = await cleanupScan(); let freed = 0;
+  const each = (dir, filter, depth = 6) => { try { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) { if (depth > 0) each(f, filter, depth - 1); } else if (filter(e.name)) { try { const n = fs.statSync(f).size; fs.unlinkSync(f); freed += n; } catch (x) {} } } } catch (e) {} };
+  if (ids.includes('orphans')) { const used = usedPictures(); each(D.out, (name) => /\.(png|jpe?g|webp|mp4|webm)$/i.test(name) && !used.has(name)); }
+  if (ids.includes('uploads')) each(D.input, (name) => /^(nighthub_|fix_|cut_|story_|face_|\d+_)/i.test(name) || /^nighthub/i.test(name));
+  for (const [id, dir] of [['trash', D.trash], ['tmp', D.tmp], ['parked', D.parked]]) if (ids.includes(id)) { freed += before.items.find(x => x.id === id)?.n || 0; for (const e of (() => { try { return fs.readdirSync(dir); } catch (x) { return []; } })()) rmQuiet(path.join(dir, e)); }
+  if (ids.includes('logs')) each(D.logs, (name) => /\.(old|\d+)\.log$|\.log\.\d+$/i.test(name));
+  log(`Cleanup: ${ids.join(', ')} · freed ${(freed / 1e9).toFixed(2)} GB`);
+  return { freed, ...(await cleanupScan()) };
+}
 async function fetchLocal(url) {   // /comfy/view?... or /characters/... -> Buffer
   if (url.startsWith('/import/tmp/')) return fs.readFileSync(path.join(IMPORT_TMP, safe(decodeURIComponent(url.slice(12)))));
   if (url.startsWith('/characters/covers/')) return fs.readFileSync(path.join(COVERS, safe(decodeURIComponent(url.slice(19)))));
@@ -1127,7 +1169,7 @@ async function proxy(r, res, n, prefix) {
       await sleep(ticket.fg ? 250 : 1000);
     }
     ticket.state = 'running'; LQ.running = ticket; ticket.started = Date.now();
-    const done = () => { if (LQ.running === ticket) LQ.running = null; LQ.list = LQ.list.filter(x => x !== ticket); }; res.on('close', done); res.on('finish', done);
+    let logged = false; const done = () => { if (LQ.running === ticket) LQ.running = null; LQ.list = LQ.list.filter(x => x !== ticket); if (!logged && bg) { logged = true; doneAdd({ kind: 'text', label: ticket.label, ok: true, outputs: [] }); } }; res.on('close', done); res.on('finish', done);
     if (!bg && STORY) STORY.userChatted();
     if (brainOverride) await storyBrain(false);   // chat and texts use the chat model
     if (s.state === 'paused' || !['running', 'external'].includes(s.state)) await ensure('kobold', bg ? 'queued AI work' : 'your request');
@@ -1249,10 +1291,14 @@ const server = http.createServer(async (r, res) => {
       else worker();
       return json(res, 200, { ok: true, paused: QP.on, freeChat: QP.freeChat });
     }
+    if (p === '/api/done' && r.method === 'GET') return json(res, 200, { done: DONE });
+    if (p === '/api/done' && r.method === 'DELETE') { const id = u.searchParams.get('id'); DONE = id ? DONE.filter(x => x.id !== id) : []; doneSave(); return json(res, 200, { ok: true, n: DONE.length }); }
+    if (p === '/api/cleanup' && r.method === 'GET') return json(res, 200, await cleanupScan());
+    if (p === '/api/cleanup' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); return json(res, 200, await cleanupRun([].concat(b.ids || []))); }
     if (p === '/api/jobs' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r));
       if (!['image', 'imageface', 'video'].includes(b.kind) || !b.workflow) return json(res, 400, { error: 'kind and workflow required' });
-      return json(res, 200, publicJob(addJob(b.kind, b.workflow, { bg: !!b.bg })));
+      return json(res, 200, publicJob(addJob(b.kind, b.workflow, { bg: !!b.bg, where: b.where && typeof b.where === 'object' ? { char: String(b.where.char || '').slice(0, 120) || null, chat: String(b.where.chat || '').slice(0, 60) || null, place: String(b.where.place || '').slice(0, 40) || null } : null, label: b.label ? String(b.label).slice(0, 80) : null })));
     }
     if (p.startsWith('/api/jobs/')) {
       const j = jobs.get(p.split('/')[3]);

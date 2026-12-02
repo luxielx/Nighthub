@@ -124,12 +124,14 @@ async function socRefresh(n = 2, now = false) {
   SOC.busy = false; renderSocialIf();
 }
 async function socPhoto(p) {
-  if (!p.photo || p.photo.state !== 'locked') return; p.photo.state = 'loading'; renderSocialIf();
-  try {
-    const c = byFile(p.by), styleId = preferredStyle('chat'), face = c ? await faceRefFor(c).catch(() => null) : null, tags = c ? await charTags(c) : '';
-    const wf = sdxlWF(`${stylePos(styleId)}, ${c ? 'solo, 1girl, ' + tags + ', ' : ''}${p.photo.desc}, social media photo, candid`, styleNeg(styleId), 832, 1216, styleId, { face, faceWeight: 0.45, faceEnd: 0.55 });
-    const o = await jobRun(face ? 'imageface' : 'image', wf, () => {}); p.photo = { ...p.photo, state: 'ready', url: o[0].url };
-  } catch (e) { p.photo.state = 'locked'; toast('⚠️ ' + e.message); }
+  if (!p.photo || p.photo.state !== 'locked') return;
+  const c = byFile(p.by), tags = c ? await charTags(c) : '';
+  // the same picture dialog as everywhere: model, art style, prompt, add-ons, pose / style from a picture
+  const o = await genDialog({ kind: 'image', ctx: 'glimmer', title: `📷 ${c ? c.name + "'s" : 'Glimmer'} photo`, base: `${c ? 'solo, 1girl, ' + tags + ', ' : ''}${p.photo.desc}, social media photo, candid`, char: c, go: '📷 Load the photo' });
+  if (!o) return;
+  p.photo.state = 'loading'; renderSocialIf();
+  try { o.count = 1; o.faceWeight = 0.45; const r = await runImages(o, () => {}); if (!r[0]) throw new Error('The picture failed'); p.photo = { ...p.photo, state: 'ready', url: r[0].url }; }
+  catch (e) { p.photo.state = 'locked'; toast('⚠️ ' + e.message); }
   socSave(); renderSocialIf();
 }
 // ----- UI (inside the phone) -----

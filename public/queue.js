@@ -34,7 +34,7 @@ const _jobRunQ = jobRun;
 jobRun = async function (kind, workflow, onUpdate) {
   if (!(TASKS.bg > 0 && TASKS.fg === 0)) return _jobRunQ(kind, workflow, onUpdate);
   if (S.askPrompt && workflow?.['6']?.inputs?.text != null && typeof reviewPrompt === 'function') await reviewPrompt(workflow);
-  const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, workflow, bg: true }) });
+  const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, workflow, bg: true, label: [...TASKS.list].reverse().find(t => t.bg)?.label || null }) });
   let j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not queue job');
   for (;;) { onUpdate?.(jobLabel(j)); if (j.state === 'done') return j.outputs || []; if (j.state === 'error') throw new Error(j.error); await sleep(1200); j = await fetch('/api/jobs/' + j.id).then(r => r.json()); }
 };
@@ -279,6 +279,25 @@ ctlRender = function (d) {
   const box = document.createElement('div');
   box.innerHTML = `<h3>Queue <small class="hint">top runs first</small></h3>${html}${idle.length ? `<details class="uqidle"><summary class="hint">Not in the queue (${idle.length})</summary>${idle.map(s => `<div class="ctlitem dim" data-sid="${s.id}"><div class="ci"><b>📖 ${esc(s.title)}</b><small>${s.status === 'error' ? '⚠ ' + esc(s.error || 'stopped') : 'Paused'} · ${s.progress?.pct ?? 0}%</small></div><div class="ca"><button class="ghost sm" data-resume2="${s.id}">▶ Resume</button><button class="ghost sm" data-rm2="${s.id}">✕</button><button class="ghost sm danger" data-del2="${s.id}">🗑</button></div></div>`).join('')}</details>` : ''}`;
   svcH.before(box);
+  // ✓ finished work stays here until you clear it: see the result and where it went
+  fetch('/api/done').then(r => r.json()).then(j => { const done = j.done || []; box.querySelector('.uqdone')?.remove(); if (!done.length) return;
+    const ago = (t) => { const m = (Date.now() - t) / 6e4; return m < 1 ? 'just now' : m < 60 ? Math.round(m) + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+    const whereTxt = (x) => x.story ? 'in its story' : x.where?.place === 'glimmer' ? `Glimmer${x.where.char ? ' · ' + (chars.find(c => c.file === x.where.char)?.name || '') : ''}` : x.where?.place === 'phone' ? `Phone · ${chars.find(c => c.file === x.where.char)?.name || ''}` : x.where?.char ? `Chat with ${chars.find(c => c.file === x.where.char)?.name || 'her'}` : x.kind === 'text' ? '' : 'Gallery';
+    const el = document.createElement('div'); el.className = 'uqdone';
+    el.innerHTML = `<h3>✓ Completed <small class="hint">${done.length}</small> <button class="ghost sm" id="uqClear">Clear completed</button></h3>` + done.slice(0, 40).map((x, i) => { const o = (x.outputs || [])[0];
+      return `<div class="ctlitem uqd ${x.ok ? '' : 'fail'}" data-di="${i}">${o ? (o.kind === 'vid' ? '<span class="uqth">🎬</span>' : `<img class="uqth" src="${o.url}" data-nozoom>`) : `<span class="uqth">${x.kind === 'text' ? '💬' : '⚠️'}</span>`}<div class="ci"><b>${x.ok ? '' : '⚠️ '}${esc(x.label || 'Done')}</b><small>${ago(x.t)}${whereTxt(x) ? ' · ' + esc(whereTxt(x)) : ''}${x.error ? ' · ' + esc(x.error.slice(0, 80)) : ''}</small></div>
+        <div class="ca">${o ? '<button class="ghost sm" data-dv="1" title="See it">👁</button>' : ''}${x.story || x.where?.char ? '<button class="ghost sm" data-dw="1" title="Go where it is">📍</button>' : ''}<button class="ghost sm" data-dx="1" title="Remove from this list">✕</button></div></div>`; }).join('');
+    box.appendChild(el);
+    el.querySelector('#uqClear').onclick = async () => { await fetch('/api/done', { method: 'DELETE' }); ctlRefresh(); };
+    el.querySelectorAll('.uqd').forEach(row => { const x = done[+row.dataset.di];
+      row.querySelector('[data-dv]')?.addEventListener('click', () => { const o = x.outputs[0]; zoom(o.url, o.kind === 'vid' ? 'VIDEO' : 'IMG'); });
+      row.querySelector('[data-dw]')?.addEventListener('click', async () => { if (x.story) return openStoryAssets(x.story); const c = chars.find(z => z.file === x.where.char); if (!c) return toast('She is not in your list any more');
+        if (x.where.place === 'glimmer') { show('phone'); PHONE.view = 'social'; SOC.view = 'prof:' + c.file; renderPhone(); }
+        else if (x.where.place === 'phone') { show('phone'); openThread(c.file); }
+        else { await openChar(c); if (x.where.chat && x.where.chat !== curChat && typeof loadChat === 'function') await loadChat(x.where.chat).catch(() => {}); } });
+      row.querySelector('[data-dx]').addEventListener('click', async () => { await fetch('/api/done?id=' + x.id, { method: 'DELETE' }); row.remove(); });
+      row.querySelector('img.uqth')?.addEventListener('click', () => { const o = x.outputs[0]; zoom(o.url, 'IMG'); }); });
+  }).catch(() => {});
   box.querySelectorAll('.uq').forEach(el => { const r = rows[+el.dataset.i]; el.querySelectorAll('[data-u]').forEach(b => b.onclick = async () => {
     const a = b.dataset.u, s = r.s;
     if (a === 'open') { openStudio(s.id); } else if (a === 'assets') openStoryAssets(s.id); else if (a === 'style') openRestyle(s);
@@ -298,3 +317,23 @@ ctlRender = function (d) {
   box.querySelectorAll('[data-rm2]').forEach(b => b.onclick = async () => { await ctlPost(`/api/stories/${b.dataset.rm2}/shelve`); ctlRefresh(); });
   box.querySelectorAll('[data-del2]').forEach(b => b.onclick = async () => { const s = d.list.find(x => x.id === b.dataset.del2); if (s) await deleteStoryAll(s); ctlRefresh(); });
 };
+// ---------- 🧹 disk cleanup: how much space can go, then clear what you pick ----------
+async function openCleanup() {
+  sheet('<h3>🧹 Disk cleanup</h3><p class="hint">Looking at what takes space…</p>');
+  const j = await fetch('/api/cleanup').then(r => r.json()).catch(e => ({ error: e.message })); if (j.error) return toast('⚠️ ' + j.error);
+  const gb = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : (n / 1e6).toFixed(0) + ' MB';
+  const render = (j) => sheet(`<h3>🧹 Disk cleanup</h3><p class="hint">${j.freeGB != null ? `Free on the NIGHTDECK drive: <b>${j.freeGB} GB</b>. ` : ''}Up to <b>${gb(j.total)}</b> can be cleared. Your models, characters, chats and stories are never touched here.</p>
+    <div class="pwrlist">${j.items.map(x => `<label class="clrow"><input type="checkbox" data-cl="${x.id}" ${x.n > 0 && x.id !== 'trash' && x.id !== 'parked' ? 'checked' : ''} ${x.n ? '' : 'disabled'}><div><b>${esc(x.name)} · ${gb(x.n)}</b><small>${x.files} file${x.files === 1 ? '' : 's'} · ${esc(x.desc)}</small></div></label>`).join('')}</div>
+    <p class="hint">Clearing deletes the files for good.</p><div class="row end"><button class="ghost" id="clNo">Close</button><button class="primary" id="clGo">Clear selected</button></div>`);
+  render(j);
+  const bind = () => { $('#clNo').onclick = closeSheet; $('#clGo').onclick = async () => {
+    const ids = [...document.querySelectorAll('[data-cl]:checked')].map(i => i.dataset.cl); if (!ids.length) return toast('Nothing selected');
+    if (!(await warnFirst('Delete the selected files for good?', ids.map(id => j.items.find(x => x.id === id)?.name).filter(Boolean), 'Clear'))) return openCleanup();
+    sheet('<h3>🧹 Clearing…</h3>'); const r = await fetch('/api/cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (r.error) return toast('⚠️ ' + r.error); toast(`🧹 Freed ${gb(r.freed || 0)}`); Object.assign(j, r); render(j); bind(); }; };
+  bind();
+}
+const _ctlRenderCL = ctlRender;
+ctlRender = function (d) { _ctlRenderCL(d); const body = document.querySelector('#view-hub .ctlbody'); if (!body || body.querySelector('#hubClean')) return;
+  const b = document.createElement('div'); b.className = 'pwrlist'; b.style.margin = '10px 0'; b.innerHTML = '<button class="pwr" id="hubClean"><b>🧹 Disk cleanup</b><small>See how much space unused pictures, uploads, trash and old files take, and clear them</small></button>';
+  body.appendChild(b); b.querySelector('#hubClean').onclick = openCleanup; };

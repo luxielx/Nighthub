@@ -103,17 +103,22 @@ function askRedo(qi) {
       <p class="hint">${a.lastPos ? 'This is exactly what was sent last time. Change anything; empty = build it again automatically.' : 'Not painted yet, so there is no saved prompt. Leave empty to build it automatically, or write your own.'}</p>
       <label class="glabel">Positive<textarea id="redoPos" rows="5">${esc(a.lastPos || '')}</textarea></label>
       <label class="glabel">Negative<textarea id="redoNeg" rows="3">${esc(a.lastNeg || '')}</textarea></label></details>
+    ${typeof fxPanelHtml === 'function' ? fxPanelHtml('redoFx') : ''}
     <details class="redoprompt" id="redoArtD"><summary>🎨 Art style / model for this picture</summary><p class="hint">Draw just this picture (and the related ones you keep ticked) in another model or style. The rest of the story keeps its style.</p><div id="redoArt"></div></details>
     ${rel.length ? `<label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="redoRel" checked> Also redo the ${rel.length} related picture${rel.length > 1 ? 's' : ''} so ${a.k === 'body' ? 'it matches' : 'they match her new face'}</label>` : ''}
     <div class="row end"><button class="ghost" onclick="closeSheet()">Keep it</button><button class="primary" id="redoGo">🔁 Make a new one</button></div>`);
   const art0 = JSON.stringify(a.artStyle || s.artStyle || { model: s.art?.style || S.style || 'anime' }), art = JSON.parse(art0);
-  if (typeof artPicker === 'function') artPicker($('#redoArt'), art, { title: 'Art style for this redo' });
+  if (typeof artPicker === 'function') artPicker($('#redoArt'), art, { title: 'Art style for this redo', onChange: () => FXP?.render() });
+  const FXP = typeof fxPanel === 'function' ? fxPanel($('#redoFx'), () => art.model || s.art?.style || 'anime') : null;
   $('#redoGo').onclick = async () => {
     const items = [qi, ...($('#redoRel')?.checked ? rel : [])];
     if (JSON.stringify(art) !== art0 && typeof modelOk === 'function' && !modelOk(art.model)) return toast(`${modelName(art.model)} is not downloaded yet (Settings → Picture styles)`);
     const styles = JSON.stringify(art) !== art0 ? Object.fromEntries(items.map(i => [i, art])) : undefined;
+    const fx = FXP ? FXP.fx() : null, refs = {};
+    try { if (FXP?.refs.pose) refs.pose = (await uploadToComfy(FXP.refs.pose)).name; if (FXP?.refs.style) refs.styleRef = (await uploadToComfy(FXP.refs.style)).name; } catch (e) {}
+    const fxs = fx ? Object.fromEntries(items.map(i => [i, { ...fx, ...refs }])) : undefined;
     const pos = $('#redoPos')?.value || '', neg = $('#redoNeg')?.value || '', changed = pos.trim() && pos !== (a.lastPos || '') || neg.trim() && neg !== (a.lastNeg || '');
-    const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, styles, prompts: changed ? { [qi]: { pos, neg } } : undefined }) }).then(r => r.json()).catch(() => ({}));
+    const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, styles, fxs, prompts: changed ? { [qi]: { pos, neg } } : undefined }) }).then(r => r.json()).catch(() => ({}));
     closeSheet(); toast(j.repaint ? `🔁 ${j.repaint} picture${j.repaint > 1 ? 's' : ''} queued next in the Control hub (a story being written steps aside). I'll tell you when they are done.` : 'Could not queue it');
     REDO_WATCH[id] = s.title; openStoryAssets(id);
   };

@@ -98,12 +98,15 @@ async function herReply(c, opener = false) {
 // ----- tap to open: nothing is drawn until you want to see it -----
 async function unveil(c, i) {
   const list = PHONE.cache[c.file], m = list?.[i]; if (!m?.media || m.media.state === 'loading' || m.media.state === 'ready') return;
+  const tags = await charTags(c);
+  const g = await genDialog({ kind: 'image', ctx: 'phone', title: `📷 ${m.media.kind === 'video' ? 'Her video' : 'Her photo'}${m.media.kind === 'video' ? ' (the first frame, then it moves)' : ''}`, base: `solo, 1girl, ${tags}, ${m.media.desc}, selfie, looking at viewer, upper body, phone photo`, char: c, go: m.media.kind === 'video' ? '🎬 Make it' : '📷 Open it' });
+  if (!g) return;
   m.media.state = 'loading'; renderPhone();
   try {
-    const styleId = preferredStyle('chat'), face = await faceRefFor(c).catch(() => null), tags = await charTags(c);
-    const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, ${m.media.desc}, selfie, looking at viewer, upper body, phone photo`, styleNeg(styleId), 832, 1216, styleId, { face, faceWeight: 0.5, faceEnd: 0.6 });
-    const o = await jobRun(face ? 'imageface' : 'image', wf, (t) => { m.media.label = t; if (PHONE.file === c.file) renderPhone(); });
-    m.media.url = o[0].url;
+    g.count = 1; g.faceWeight = 0.5;
+    const r = await runImages(g, (i, x) => { if (x?.label) { m.media.label = x.label; if (PHONE.file === c.file) renderPhone(); } });
+    if (!r[0]) throw new Error('The picture failed');
+    m.media.url = r[0].url;
     if (m.media.kind === 'video') {
       m.media.label = 'Making the clip…'; renderPhone();
       const vwf = await wanWorkflow(m.media.url, { pos: `${m.media.desc}, natural motion, ${S.vidPos}`, neg: S.vidNeg, frames: 73, res: 480, turbo: true, smooth: true, fastDecode: true });

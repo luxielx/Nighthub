@@ -391,8 +391,16 @@ function cleanTags(t, gender) {
   const avoidTags = (v, kind) => { const a = artList(v).filter(x => x.split(/\s+/).length <= 3 && !(kind === 'person' && /background|lighting|light|landscape|outdoor/i.test(x))); return a.length ? ', ' + a.join(', ') : ''; };
   // ----- picture quality: hi-res pass + settings per kind of shot (shared by chat pictures and story art) -----
   // shot: 'place' | 'close' | 'full' | 'person'. Hi-res: draw, upscale 1.5x (anime upscaler when installed), then a light redraw for real detail.
-  function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
-  function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch lower CFG (softer skin); full body a few more steps (hands, feet)
+  function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body|selfie/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
+  // a portrait / selfie of just her: normal, even light on a fully visible face (no dramatic light that hides or tints it); scenes keep their mood
+const HARSH_LIGHT = /\b(cinematic lighting|dramatic lighting|dramatic light|rim ?light(ing)?|back ?light(ing)?|backlit|neon lights?|neon glow|lens flare|chiaroscuro|low[- ]key|silhouette|colou?red (lighting|light)|volumetric lighting|god rays|light rays|harsh shadows?|dark lighting|moody lighting|spotlight|split lighting|ar display glow)\b/i;
+function portraitLight(wf, shot) {
+  const p = wf['6']?.inputs, n = wf['7']?.inputs; if (!p || !n || shot !== 'close') return;
+  if (!/\b(solo|1girl|1woman|a woman|adult woman)\b/i.test(p.text) || /\b(2girls|3girls|multiple girls|couple|1boy|group)\b/i.test(p.text)) return;
+  p.text = p.text.split(',').map(t => t.trim()).filter(t => t && !HARSH_LIGHT.test(t)).join(', ') + ', (soft even lighting, natural light, well-lit face:1.2), (full face visible, face in focus, looking at viewer:1.1), centered composition';
+  n.text += ', (face in shadow, dark face, backlighting, silhouette, harsh shadows, strong colored lighting, lens flare, cropped face, face out of frame, head out of frame, hair over eyes, face covered:1.25)';
+}
+function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch lower CFG (softer skin); full body a few more steps (hands, feet)
     const k = wf['3']?.inputs; if (!k) return;
     if (shot === 'place' && k.steps > 12) k.steps = Math.max(18, Math.round(k.steps * 0.8));
     else if (shot === 'close' && k.cfg > 4) k.cfg = +(k.cfg - 0.5).toFixed(1);
@@ -478,10 +486,11 @@ function cleanTags(t, gender) {
     if (wf.__fix) { wf['32'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: 20, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 0.38, model: wf.__fix(), positive: ['6', 0], negative: ['7', 0], latent_image: ['31', 0] } }; delete wf.__fix; }
     if (opt.faceDetailOnly && wf['23'] && wf['32']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }   // full body: face lock only in the face pass
     const ready = (id) => !!ctx.addonReady?.(id);
-    const fast = applyFx(wf, st, { speed: !!ctx.CFG?.picSpeed }, ready);
-    const shot = shotOf(pos), q = ctx.CFG?.picQuality || 'auto'; if (!fast) tuneShot(wf, shot);
+    const AF = curAsset?.fx || {};   // add-ons picked for this picture's redo (else the model's recommendation)
+    const fast = applyFx(wf, st, { speed: AF.speed ?? !!ctx.CFG?.picSpeed, detail: AF.detail, negemb: AF.negemb, pose: AF.pose, styleRef: AF.styleRef }, ready);
+    const shot = shotOf(pos), q = ctx.CFG?.picQuality || 'auto'; if (!fast) tuneShot(wf, shot); portraitLight(wf, shot);
     if (opt.hires !== false && (q === 'high' || (q === 'auto' && shot !== 'place'))) hiresPass(wf, false);
-    applyVae(wf, ready);
+    applyVae(wf, ready, AF.vaefix ?? st.fx?.vaefix ?? true);
     return wf;
   }
   let curAsset = null;   // the picture job being painted (its last prompt is kept so you can edit it before a redo)
@@ -605,7 +614,7 @@ function cleanTags(t, gender) {
     // b.only: { kinds: ['cover','portrait','card','location','foe','cg'], who: [girl names] } = redraw just those; nothing given = everything
     const O = b.only && Array.isArray(b.only.kinds) ? b.only : null;
     const pick = (a) => !O || (O.kinds.includes(a.k) && (a.k !== 'portrait' || !Array.isArray(O.who) || O.who.includes(a.who)));
-    for (const a of s.assets?.queue || []) if (pick(a)) { a.done = false; a.redo = true; a.restyle = true; delete a.artStyle; delete a.failed; delete a.editPos; delete a.editNeg; }   // restyle: a redraw, not picture redos
+    for (const a of s.assets?.queue || []) if (pick(a)) { a.done = false; a.redo = true; a.restyle = true; delete a.artStyle; delete a.fx; delete a.failed; delete a.editPos; delete a.editNeg; }   // restyle: a redraw, not picture redos
     if (s.assets) { if (!O) s.assets.faces = {}; else for (const a of s.assets.queue || []) if (a.k === 'portrait' && pick(a) && s.assets.faces) delete s.assets.faces[a.who]; s.assets.bodies = {}; }
     s.job = { ...(s.job || {}), stage: STAGES.indexOf(s.job?.stage || 'concept') >= STAGES.indexOf('artdir') ? 'artdir' : s.job?.stage || 'concept' };
     s.repainting = true;
@@ -691,6 +700,7 @@ function cleanTags(t, gender) {
       const failed = Array.isArray(b.items) ? b.items.map(i => Q[+i]).filter(Boolean) : Q.filter(a => a.failed);   // chosen pictures, or every failed one
       if (!failed.length) { json(res, 200, { ...summary(s), repaint: 0 }); return true; }
       failed.forEach(a => { a.redo = true; delete a.restyle; });
+      for (const [i, fx] of Object.entries(b.fxs || {})) { const a = Q[+i]; if (a && fx && typeof fx === 'object') a.fx = { speed: !!fx.speed, detail: !!fx.detail, negemb: !!fx.negemb, vaefix: !!fx.vaefix, pose: typeof fx.pose === 'string' ? fx.pose.slice(0, 200) : undefined, styleRef: typeof fx.styleRef === 'string' ? fx.styleRef.slice(0, 200) : undefined }; }   // add-ons picked for this redo
       for (const [i, st] of Object.entries(b.styles || {})) { const a = Q[+i]; if (a && st && typeof st === 'object' && st.model) a.artStyle = { model: String(st.model), preset: st.preset || '', name: String(st.name || '').slice(0, 60), tags: String(st.tags || '').slice(0, 400), neg: String(st.neg || '').slice(0, 300) }; }   // this picture in another style / model
       for (const [i, pr] of Object.entries(b.prompts || {})) { const a = Q[+i]; if (a && pr) { if (typeof pr.pos === 'string' && pr.pos.trim()) a.editPos = pr.pos.slice(0, 4000); if (typeof pr.neg === 'string' && pr.neg.trim()) a.editNeg = pr.neg.slice(0, 4000); } }
       failed.forEach(a => { a.done = false; delete a.failed; });
