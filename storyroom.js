@@ -645,6 +645,7 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
     let s = load(id);
     try {
       if (!s) throw new Error('story not found');
+      if (s.retryAt && s.retryAt > Date.now()) { s.status = 'queued'; s.progress = { ...(s.progress || {}), label: 'Retrying shortly after an error' }; save(s); await sleep(Math.min(180e3, s.retryAt - Date.now())); }
       const w = loadWorld(s.worldId);
       s.status = 'writing'; s.bible ||= {}; s.job ||= { stage: 'concept' }; s.error = null; save(s);
       log(`Story room: working on "${s.title}" (${s.job.stage})`);
@@ -666,6 +667,10 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
       else if (e.yield) { s.status = 'queued'; s.progress = { ...(s.progress || {}), label: 'Waiting: your picture redo goes first' }; if (!line.includes(id)) line.splice(Math.min(1, line.length), 0, id); log(`Writers' room: "${s.title}" steps aside for a picture redo`); }
       else if (e.pause && s.shelve) { delete s.shelve; s.status = s.playable && !(s.assets?.queue || []).some(a => !a.done) ? 'ready' : 'shelved'; s.progress = { ...(s.progress || {}), label: 'Taken out of the queue' }; }
       else if (e.pause) { s.status = 'paused'; s.progress = { ...(s.progress || {}), label: 'Paused' }; }
+      else if (s && (s.retries || 0) < 3 && e.message !== 'story not found') {   // overnight: a hiccup (the AI restarting, a cut-off answer) should not end the story
+        s.retries = (s.retries || 0) + 1; s.retryAt = Date.now() + 90e3 * s.retries; s.status = 'queued'; s.progress = { ...(s.progress || {}), label: `Retrying (${s.retries}/3) after: ${String(e.message).slice(0, 80)}` };
+        if (!line.includes(id)) line.push(id); log(`Story room: "${s.title}" hit "${e.message}", retry ${s.retries}/3 in ${90 * s.retries} s`);
+      }
       else { s.status = 'error'; s.error = String(e.message).slice(0, 200); log(`Story room error: ${e.message}`); }
       save(s);
     } finally {
