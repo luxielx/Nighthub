@@ -540,7 +540,8 @@ function cleanTags(t, gender) {
   // resume whatever was interrupted by a restart/crash
   setTimeout(() => {   // the one that was being written goes first, then the queue in the order it was queued
     const all = fs.readdirSync(DIR).filter(f => f.endsWith('.json')).map(f => load(f.replace(/\.json$/, ''))).filter(s => s && ['writing', 'painting', 'queued'].includes(s.status));
-    all.sort((a, b) => (a.status === 'queued') - (b.status === 'queued') || (a.updated || 0) - (b.updated || 0)).forEach(s => run(s.id));
+    const redo = (s) => s.playable && (s.assets?.queue || []).some(a => a.redo && !a.done) ? 0 : 1;   // picture redos first
+    all.sort((a, b) => redo(a) - redo(b) || (a.status === 'queued') - (b.status === 'queued') || (a.updated || 0) - (b.updated || 0)).forEach(s => run(s.id));
   }, 20e3);
 
   const summary = (s) => ({ id: s.id, title: s.title, logline: s.logline, worldId: s.worldId, episodes: s.episodes, status: s.status, playable: !!s.playable, cover: s.assets?.cover || null,
