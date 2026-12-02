@@ -171,7 +171,7 @@ function pickSpeaker(text = '') {
   const lastIdx = (c) => { for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].who === c.file) return i; return -1; };
   return [...ms].sort((a, b) => lastIdx(a) - lastIdx(b))[0];   // whoever has been quiet the longest
 }
-const fill = (t) => String(t || '').replaceAll('{{char}}', who()?.name || '').replaceAll('{{user}}', S.user).replaceAll('<USER>', S.user).replaceAll('<BOT>', who()?.name || '');
+const fill = (t) => String(t || '').replace(/\{+\s*char\s*\}+/gi, who()?.name || '').replace(/\{+\s*user\s*\}+/gi, S.user).replaceAll('<USER>', S.user).replaceAll('<BOT>', who()?.name || '');
 
 async function openChar(c, go = true) {
   cur = c;
@@ -333,7 +333,7 @@ function systemPrompt() {
     d.mes_example ? `\n[Example dialogue]\n${d.mes_example.replace(/<START>/gi, '').trim()}` : '',
     loreFor(),
     isGroup() ? groupBlock(me) : '',
-  ].join('\n')) + storyBlock();
+  ].join('\n')) + storyBlock() + (typeof playBlock === 'function' ? playBlock() : '');
 }
 function loreFor(extraText = '') {
   const entries = (who()?.data?.character_book?.entries || []).filter(e => e.enabled !== false && e.content);
@@ -1282,7 +1282,7 @@ function renderHero() {
   h.innerHTML = `<div class="in"><small>CONTINUE</small><h2>${esc(cur.name)}</h2><p>${esc(fill(last?.text || '').replace(/\*/g, ''))}</p><span class="primary">Open chat →</span></div>`;
   h.onclick = () => show('chat');
 }
-async function renderPhone() {
+async function renderLanPanel() {   // (renamed: phone.js has its own renderPhone)
   const box = $('#phoneInfo'); if (!box) return;
   try {
     const j = await fetch('/api/lan').then(r => r.json());
@@ -1347,7 +1347,7 @@ $('#importCard').onchange = async (e) => {
   let last = null; try { last = localStorage.getItem('nh_last'); } catch (e) {}
   const c = chars.find(x => x.file === last) || chars[0];
   if (c) await openChar(c, false); else renderHero();
-  tick(); setInterval(tick, 10000); renderPhone();
+  tick(); setInterval(tick, 10000); renderLanPanel();
   pollStatus(); setInterval(pollStatus, 2500);
 })();
 

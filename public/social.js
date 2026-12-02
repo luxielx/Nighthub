@@ -71,7 +71,7 @@ function socThread(p, list, people, max = 4) {
   return added.length;
 }
 // the thread a comment sits in, as text for the prompt
-function threadText(p, cm) { const chain = []; for (let x = cm; x && chain.length < 5; x = cmParent(p, x)) chain.unshift(x); return chain.map(x => `${cmName(x.by)}: ${x.text}`).join('\n'); }
+function cmThread(p, cm) { const chain = []; for (let x = cm; x && chain.length < 5; x = cmParent(p, x)) chain.unshift(x); return chain.map(x => `${cmName(x.by)}: ${x.text}`).join('\n'); }
 // who should answer one of your comments: the girl you replied to, or the girl whose post it is
 function answerer(p, cm) { const par = cmParent(p, cm); if (par && par.by !== 'me') return par.by; return p.by !== 'me' ? p.by : null; }
 const answered = (p, cm, who) => cm.ans || (p.comments || []).some(x => x.by === who && x.t > cm.t && (x.replyTo ? x.replyTo === cmId(cm) : true));
@@ -79,7 +79,7 @@ async function answerMe(p, cm) {
   const who = answerer(p, cm), c = who && byFile(who); cm.ans = true; if (!c) return 0;
   const post = `${p.by === 'me' ? S.user : cmName(p.by)} posted: ${p.text}`;
   const r = await llmOnce(`You are ${c.name} replying to ${S.user} in the comments on Glimmer, a social app. One short typed reply in your voice, emoji welcome, no quotes, no name prefix, no *actions*.${typeof moodLine === 'function' ? ` You feel ${moodLine(c)}.` : ''}`,
-    `${post}\nComments:\n${threadText(p, cm)}\n${c.name}'s reply to ${S.user}:`, 70, 0.9);
+    `${post}\nComments:\n${cmThread(p, cm)}\n${c.name}'s reply to ${S.user}:`, 70, 0.9);
   const text = cmClean(r).replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), ''); if (!text) return 0;
   p.comments.push({ id: newCmId(), by: c.file, text, t: Date.now(), replyTo: cmId(cm) });
   // sometimes another girl from her world chimes in under it

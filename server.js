@@ -204,8 +204,8 @@ const CHAT_MODELS = [
     file: 'TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf', url: 'https://huggingface.co/bartowski/TheDrummer_Rocinante-X-12B-v1-GGUF/resolve/main/TheDrummer_Rocinante-X-12B-v1-Q4_K_M.gguf' },
   { id: 'judge', name: 'Critic', model: 'Qwen3.5 9B (Q6)', judge: true, desc: 'Story critic for the Writers\' Room: a different model family than the writers, a reasoning model, so it does not flatter their drafts. Not meant for chatting.', gb: 7.96, vram: 10.5, ctx: 16384, noQuantKV: true,
     file: 'Qwen_Qwen3.5-9B-Q6_K.gguf', url: 'https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF/resolve/main/Qwen_Qwen3.5-9B-Q6_K.gguf' },
-  { id: 'smart', name: 'Smart', model: 'Cydonia 24B v4.3', desc: 'Twice the size: sharper personalities, better memory for details and better at saying no. About 30 tokens/s on this PC (a normal reply in 10-25 s), 8k context. While it is loaded, pictures and videos wait for it (the queue swaps them).',
-    file: 'TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf', gb: 11.5, vram: 12.6, ctx: 8192, noQuantKV: true, draft: 'mistral-small',
+  { id: 'smart', name: 'Smart', model: 'Cydonia 24B v4.3', desc: 'Twice the size: sharper personalities, better memory for details and better at saying no. About 30 tokens/s on this PC (a normal reply in 10-25 s), 12k context. While it is loaded, pictures and videos wait for it (the queue swaps them).',
+    file: 'TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf', gb: 11.5, vram: 13.3, ctx: 12288, noQuantKV: true, draft: 'mistral-small',
     url: 'https://huggingface.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF/resolve/main/TheDrummer_Cydonia-24B-v4.3-Q3_K_M.gguf' },
 ];
 const chatModelDir = () => path.dirname(DEFAULT_CFG.kobold.model);
@@ -322,7 +322,8 @@ async function ensure(n, why = '') {
       setState(n, 'crashed');
       s.crashes = s.crashes.filter(t => Date.now() - t < 5 * 60e3); s.crashes.push(Date.now());
       if (s.crashes.length <= 3) setTimeout(() => ensure(n, 'auto-restart after crash'), 3000);
-      else log(`${s.name} crashed 3 times in 5 minutes, not restarting. Check logs\\${n}.log`);
+      else { log(`${s.name} crashed 3 times in 5 minutes: pausing it for 5 minutes, then one more try. Check logs\\${n}.log`);
+        setTimeout(() => { if (!['running', 'starting', 'external'].includes(s.state)) ensure(n, 'retry after a 5-minute cool-down'); }, 5 * 60e3 + 5000); }   // overnight queues should not stall for good
     });
     const t0 = Date.now();
     while (Date.now() - t0 < s.startTimeout) {
@@ -1637,7 +1638,7 @@ const server = http.createServer(async (r, res) => {
       if (b.action === 'afkPowerRestore') { await afkPowerRestore(); return json(res, 200, { ok: true }); }
       if (b.action === 'afterQueue') {   // shut the PC down once the writers' room has nothing left to do
         const f = path.join(ROOT, 'data', '.shutdown_after_queue');
-        if (b.on) { fs.writeFileSync(f, String(Date.now())); log('PC will shut down when the writers\' room queue is done'); } else { try { fs.unlinkSync(f); } catch (e) {} log('Shutdown-after-queue cancelled'); }
+        if (b.on) { const by = +b.by > Date.now() ? +b.by : 0; fs.writeFileSync(f, JSON.stringify({ t: Date.now(), by })); log(`PC will shut down when the writers' room queue is done${by ? ` (at the latest ${new Date(by).toLocaleTimeString()})` : ''}`); } else { try { fs.unlinkSync(f); } catch (e) {} log('Shutdown-after-queue cancelled'); }
         afterQueueSync(); return json(res, 200, { ok: true, on: !!b.on });
       }
       if (b.action === 'cancel') { execFile('shutdown.exe', ['/a'], { windowsHide: true }, () => {}); pcShutdownAt = 0; log('PC shutdown cancelled'); return json(res, 200, { ok: true }); }
@@ -1766,6 +1767,8 @@ function afterQueueSync() {
     if (!afterQueueOn()) { clearInterval(afterQueueTimer); return; }
     const busy = storyQueueBusy() + [...jobs.values()].filter(j => !j.finishedAt).length;
     idle = busy ? 0 : idle + 1;
+    let by = 0; try { by = +JSON.parse(fs.readFileSync(path.join(ROOT, 'data', '.shutdown_after_queue'), 'utf8')).by || 0; } catch (e) {}
+    if (by && Date.now() > by) { idle = 3; log('Shutdown deadline reached: stopping for the night (unfinished stories stay in the queue)'); }
     if (idle >= 3) {   // quiet for 3 checks in a row (3 minutes): really done
       clearInterval(afterQueueTimer); try { fs.unlinkSync(path.join(ROOT, 'data', '.shutdown_after_queue')); } catch (e) {} afkPowerRestore();
       log('Writers\' room queue is done: shutting the PC down in 2 minutes');

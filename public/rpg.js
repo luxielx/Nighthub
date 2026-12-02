@@ -137,7 +137,7 @@ function rpgSystemPrompt() {
     `Player character: ${S.user}, ${ROLE().name}. ${roleText(ROLE())} Signature move: ${ROLE().move.n}${ROLE().move.desc ? ' (' + ROLE().move.desc + ')' : ''}. Treat this as who he is; people react to it.`,
     `Respect the time of day and season in the [Time] line: light, weather, who is around, what is open.`,
     typeof worldBlock === 'function' ? worldBlock() : '',
-    typeof storyBlock === 'function' ? storyBlock() : '',
+    typeof playBlock === 'function' ? playBlock() : '',
     comps.length ? `Party companions (adults, play them in character with their own opinions and banter, they can disagree with ${S.user}):\n` + comps.map(m => `- ${m.name}: ${m.card ? (m.card.data.personality || m.card.data.description || '') : [m.sketch?.role, m.sketch?.personality, m.sketch?.look].filter(Boolean).join(', ')}`.replace(/\s+/g, ' ').slice(0, 240)).join('\n') : '',
     `Introduce new people with a NAME when it fits; reuse known people instead of inventing duplicates.`,
     `Write every line of dialogue spoken by a named character on its OWN line, exactly like: Lyra: "Stay behind me." *draws her dagger*. Narration goes in separate lines without a name.`,

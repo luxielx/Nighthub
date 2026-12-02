@@ -15,7 +15,7 @@ async function loadStoryPlay(id = storyId()) {
 const curEp = () => storyP()?.episodes?.[SS().ep - 1] || null;
 const PRESSURE_TXT = ['Let the player lead; the beat can wait.', 'Drop a subtle hint toward the beat (a sound, a rumor, a detail).', 'Have a character actively push toward the beat.', 'Make an event bring the beat to the player right now (it still reacts to what he does).'];
 
-function storyBlock() {
+function playBlock() {   // (was a second "storyBlock": it silently replaced the relationship block in every chat)
   if (!storyActive()) return '';
   const P = storyP(), st = SS(), e = curEp(); if (!e) return '';
   const b = (e.beats || [])[st.beat], c = P.concept || {};
