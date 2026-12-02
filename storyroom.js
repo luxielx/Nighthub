@@ -445,6 +445,12 @@ function cleanTags(t, gender) {
       return r?.name ? (r.subfolder ? r.subfolder + '/' + r.name : r.name) : null;
     } catch (e) { log('Story room: face reference upload failed: ' + e.message); return null; }
   }
+  function addSceneArt(s) {
+    s.art = { ...(s.art || {}), cg: true }; s.assets ||= {}; s.assets.queue ||= [];
+    const have = new Set(s.assets.queue.filter(x => x.k === 'cg').map(x => x.ep + ':' + x.i)); let n = 0;
+    (s.bible.episodes || []).forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => { if (!have.has(e.n + ':' + i)) { s.assets.queue.push({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}`, done: false }); n++; } }));
+    return n;
+  }
   function planAssets(s, w) {
     const q = [], add = (o) => q.push({ ...o, done: false });
     add({ k: 'cover', label: 'Cover art' });
@@ -455,7 +461,7 @@ function cleanTags(t, gender) {
     const locs = [...new Set(s.bible.episodes.map(e => e.location).filter(Boolean))].slice(0, 10);
     locs.forEach((l, i) => add({ k: 'location', loc: l, label: `Location ${i + 1} of ${locs.length}` }));
     (s.bible.foes || []).forEach((f, i) => add({ k: 'foe', who: f.name, label: `${f.type === 'boss' ? 'Boss' : 'Enemy'} art ${i + 1} of ${s.bible.foes.length}` }));
-    s.bible.episodes.forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => add({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}` })));
+    if (s.art?.cg) s.bible.episodes.forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => add({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}` })));   // optional: off unless picked
     const STK = { happy: 'happy, big smile, sparkle, closed eyes', laugh: 'laughing, open mouth, tears of joy', angry: 'angry, puffed cheeks, anger vein', blush: 'blush, embarrassed, covering face with hands, peeking', cry: 'crying, streaming tears, wavy mouth', shock: 'surprised, wide eyes, open mouth, exclamation mark' };
     s.bible.cast.filter(c => c.importance === 'main' && !c.light).forEach((c, i, all) => { for (const k of Object.keys(STK)) add({ k: 'sticker', who: c.name, mood: k, desc: STK[k], label: `Stickers: main character ${i + 1} of ${all.length}` }); });
     s.bible.cast.filter(c => c.importance === 'main' && !c.light).forEach((c, i, all) => { for (const m of Object.keys(EXPR)) if (m !== 'neutral') add({ k: 'expr', who: c.name, mood: m, label: `Expressions: main character ${i + 1} of ${all.length}` }); });
@@ -480,6 +486,7 @@ function cleanTags(t, gender) {
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }   // a story follows its world's art style unless it picked its own
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
+    if (!s.art?.cg && s.assets.queue.some(x => x.k === 'cg' && !x.done)) { s.assets.queue = s.assets.queue.filter(x => x.k !== 'cg' || x.done); save(s); }   // scene art is optional now
     if (s.assets.queue.some(x => x.k === 'body' || x.k === 'sprite') || (s.bible.cast || []).some(c => c.body || c.sprite)) {   // full body + sprites are retired: scenes and battles use her portrait
       const urls = (s.bible.cast || []).flatMap(c => [c.body, c.sprite]).filter(u => typeof u === 'string' && u.startsWith('/comfy/view'));
       try { if (urls.length && ctx.trashUrls) ctx.trashUrls(urls, 'story_' + s.id + '_bodies'); } catch (e) {}
@@ -492,7 +499,7 @@ function cleanTags(t, gender) {
     save(s);
     const castBy = (n) => s.bible.cast.find(c => c.name === n), region = (l) => (w?.regions || []).find(r => r.name.toLowerCase() === String(l).toLowerCase() || String(l).toLowerCase().includes(r.name.toLowerCase()));
     const tone = `${s.tone || ''}`.slice(0, 40);
-    for (const a of s.assets.queue) { curAsset = a;
+    for (const a of s.assets.queue) { curAsset = a; if (cur?.sceneArt && cur.id === s.id) { cur.sceneArt = false; if (addSceneArt(s)) save(s); }
       if (a.done) continue;
       note(s, a.label);
       try {
@@ -663,6 +670,13 @@ function cleanTags(t, gender) {
       else { s.status = s.playable && !(s.assets?.queue || []).some(a => !a.done && !a.redo) ? 'ready' : 'shelved'; s.progress = { ...(s.progress || {}), label: 'Taken out of the queue' }; save(s); }
       for (const j of jobs.values()) if (j.story === s.id && !j.finishedAt) j.cancel = true;
       json(res, 200, { ok: true }); return true;
+    }
+    if (act === 'sceneart' && r.method === 'POST') {   // optional scene art, added later from the story hub
+      if (!s.bible?.episodes) { json(res, 400, { error: 'The story is not written yet' }); return true; }
+      if (cur?.id === s.id) { cur.sceneArt = true; json(res, 200, { ok: true, queued: -1 }); return true; }   // the running story adds them itself
+      const n = addSceneArt(s);
+      if (n) { s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id); } else save(s);
+      json(res, 200, { ok: true, queued: n }); return true;
     }
     if (act === 'restyle' && r.method === 'POST') {
       const b = await body(); const n = (s.assets?.queue || []).length;

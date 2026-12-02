@@ -60,7 +60,8 @@ async function renderBrief() {
     <div class="panel"><h2>// 4 · ART</h2>
       <div class="row wrap"><label class="glabel" style="flex:1;min-width:180px">Style<select id="stStyle">${styleOptions(s.art?.style || S.style)}</select></label>
         <label class="glabel" style="flex:1;min-width:180px">💠 Stellar Jade<select id="stEco"><option value="on" ${s.economy === false ? '' : 'selected'}>On: earn jade by playing, warp for the cast</option><option value="off" ${s.economy === false ? 'selected' : ''}>Off</option></select></label>
-        <label class="glabel" style="flex:1;min-width:180px">Amount<select id="stArt"><option value="full" ${s.art?.skip ? '' : 'selected'}>Full: portraits, expressions, places, enemies, scene art, title cards</option><option value="none" ${s.art?.skip ? 'selected' : ''}>No art (text only)</option></select></label></div>
+        <label class="glabel" style="flex:1;min-width:180px">Amount<select id="stArt"><option value="full" ${s.art?.skip ? '' : 'selected'}>Full: portraits, expressions, places, enemies, title cards</option><option value="none" ${s.art?.skip ? 'selected' : ''}>No art (text only)</option></select></label>
+        <label class="row" style="gap:6px;align-self:flex-end;margin-bottom:8px"><input type="checkbox" id="stCg" ${s.art?.cg ? 'checked' : ''}> Scene art too <small class="hint">(2 per episode, slow)</small></label></div>
       <p class="hint">${addonOk('face') ? '✓ Same face in every picture (face reference add-on installed).' : 'Tip: install the Face add-on (Settings → Add-ons) so characters keep the same face in every picture.'}</p></div>
     <div class="row end" style="margin:10px 0 40px"><button class="ghost" id="stBack">← Stories</button>${s.id ? '<button class="ghost danger" id="stDel">🗑 Delete</button>' : ''}<button class="primary" id="stWrite" ${base ? '' : 'disabled'}>✍ Write the full story</button></div>`;
   ST.rp.bind();
@@ -95,7 +96,7 @@ function readBrief() {
   s.idea = $('#stIdea').value.trim(); s.episodes = +$('#stLen').value; s.tone = $('#stTone').value.trim() || s.tone;
   s.protagonist = { name: $('#stName').value.trim() || S.user, role: ST.rp.read() || s.protagonist?.role || null, past: $('#stPast').value.trim() };
   s.economy = $('#stEco').value !== 'off';
-  s.art = { style: $('#stStyle').value, skip: $('#stArt').value === 'none', full: $('#stArt').value === 'full', face: addonOk('face'), pos: stylePos($('#stStyle').value), neg: styleNeg($('#stStyle').value) };
+  s.art = { style: $('#stStyle').value, skip: $('#stArt').value === 'none', full: $('#stArt').value === 'full', cg: !!$('#stCg')?.checked, face: addonOk('face'), pos: stylePos($('#stStyle').value), neg: styleNeg($('#stStyle').value) };
   if ($('#sb_title')) {
     s.title = $('#sb_title').value.trim(); s.logline = $('#sb_logline').value.trim(); s.premise = $('#sb_premise').value.trim(); s.question = $('#sb_question').value.trim();
     s.acts = [...document.querySelectorAll('[data-sbact]')].map(x => x.value.trim());

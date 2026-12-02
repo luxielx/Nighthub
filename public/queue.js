@@ -179,8 +179,9 @@ storyHub = function (x) {
   const d = document.createElement('div'); d.className = 'pwrlist'; d.style.marginTop = '10px';
   if (x.worldId && !WORLDS.some(w => w.id === x.worldId)) body.insertAdjacentHTML('beforeend', '<p class="hint warnline">Its world was deleted, so it cannot be played or resumed. Delete it below.</p>');
   const rs = document.createElement('div'); rs.className = 'pwrlist'; rs.style.marginTop = '10px';
-  rs.innerHTML = '<button class="pwr" id="hSStyle"><b>🎨 Change art style</b><small>Pick a new look and redraw every picture of this story</small></button>'; body.appendChild(rs);
+  rs.innerHTML = '<button class="pwr" id="hSStyle"><b>🎨 Change art style</b><small>Pick a new look and redraw every picture of this story</small></button><button class="pwr" id="hSCg"><b>🖼 Add scene art</b><small>2 pictures of key moments per episode (optional, slow)</small></button>'; body.appendChild(rs);
   $('#hSStyle').onclick = () => openRestyle(x);
+  $('#hSCg').onclick = async () => { const r = await fetch(`/api/stories/${x.id}/sceneart`, { method: 'POST' }).then(r => r.json()).catch(e => ({ error: e.message })); closeSheet(); toast(r.error ? '⚠️ ' + r.error : r.queued === 0 ? 'It already has its scene art' : '🖼 Scene art added to the queue'); ctlKick?.(); };
   d.innerHTML = '<button class="pwr danger" id="hSDel"><b>🗑 Delete story</b><small>With its cast, playthroughs, pictures and queue items (to the trash folder)</small></button>'; body.appendChild(d);
   $('#hSDel').onclick = async () => { closeSheet(); await deleteStoryAll(x); };
 };
