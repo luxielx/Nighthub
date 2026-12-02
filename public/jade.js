@@ -137,7 +137,7 @@ function warpAnimation(res) {
     if (typeof sfx === 'function') sfx('battle');
     let skipped = false, step = 0; const timers = [];
     const show = () => {
-      el.classList.add('reveal'); if (typeof sfx === 'function') sfx(best === 'ssr' ? 'crit' : best === 'sr' ? 'level' : 'success');
+      el.classList.add('reveal'); if (typeof sfx === 'function') sfx(best === 'ssr' ? 'ssr' : best === 'sr' ? 'level' : 'success');
       const box = el.querySelector('.wcards'); box.classList.toggle('one', res.length === 1);
       res.forEach((u, i) => { const t = setTimeout(() => { const d = document.createElement('div'); d.innerHTML = unitCard(u, res.length === 1); const c = d.firstElementChild; c.classList.add('flip'); if (u.isNew) c.insertAdjacentHTML('beforeend', '<em class="unew">NEW</em>'); box.appendChild(c); if (u.rarity !== 'R' && typeof sfx === 'function') sfx(u.rarity === 'SSR' ? 'crit' : 'item'); }, skipped ? 0 : i * 230); timers.push(t); });
     };

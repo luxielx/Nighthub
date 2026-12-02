@@ -1031,3 +1031,7 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .qpbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 .qpbar b{display:block}.qpbar small{color:var(--dim)}
 #wbWork.qpaused span{color:var(--acc)}
+
+/* v34 sound effects */
+.sxlist{display:grid;gap:6px;margin:8px 0}.sxrow{display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid var(--line);border-radius:10px}
+.sxrow>div{flex:1}.sxrow b{display:block;font-size:13px}.sxrow small{color:var(--dim);font-size:11.5px}#sxOpen{margin-bottom:12px}

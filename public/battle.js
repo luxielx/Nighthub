@@ -166,8 +166,8 @@ function bHit(u, t, m, opts = {}) {
 async function doAction(u, act) {
   const s = act.k >= 0 ? u.skills[act.k] : null, p = s?.power || 3;
   const n = $('#bu_' + u.side + u.i); if (n && !BTL.skip) n.classList.add('lunge');
-  if (s) { bBanner(`${B_KIND[s.kind] || '✦'} ${esc(s.name)}`, u.side); u.cds[act.k] = s.cd; if (typeof sfx === 'function' && !BTL.skip) sfx('success'); await bSleep(450); }
-  else if (typeof sfx === 'function' && !BTL.skip) sfx('dice');
+  if (s) { bBanner(`${B_KIND[s.kind] || '✦'} ${esc(s.name)}`, u.side); u.cds[act.k] = s.cd; if (typeof sfx === 'function' && !BTL.skip) sfx('skill'); await bSleep(450); }
+  else if (typeof sfx === 'function' && !BTL.skip) sfx('hit');
   const kind = s?.kind || 'basic';
   if (kind === 'basic' || kind === 'damage') {
     const t = act.target?.hp > 0 ? act.target : defaultTarget(u); if (t) { const d = bHit(u, t, kind === 'basic' ? 1 : 1.1 + 0.22 * p); blog(`${u.name} → ${t.name}: ${d}`); }

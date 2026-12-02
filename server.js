@@ -760,6 +760,38 @@ async function importFromUrl(url) {
   try { const j = JSON.parse(b.toString('utf8')); const card = j.data || j; if (!card.name) throw 0; return { card, image: null, meta: { source: u.hostname, url: u.href, tags: card.tags || [] } }; }
   catch (e) { throw new Error(`${u.hostname} is not supported yet. Download the card there (PNG or JSON) and import the file instead.`); }
 }
+
+// ---------- sound effects: a CC0 game sound pack (Kenney) downloaded once into public/sfx, plus your own files per effect ----------
+const SFX_DIR = path.join(PUB, 'sfx');
+const SFX_SRC = { ui: 'Calinou/kenney-interface-sounds/master/addons/kenney_interface_sounds/', rpg: 'Boyquotes/kenney-rpg-audio-for-godot/main/addons/kenney rpg audio/',
+  imp: 'Boyquotes/kenney-impact-sounds-for-godot/main/addons/kenney impact sounds/', dig: 'Boyquotes/kenney-digital-audio-for-godot/main/addons/kenney digital audio/' };
+const SFX_MAP = {
+  success: ['ui:confirmation_001.wav', 'ui:confirmation_002.wav'], crit: ['dig:power_up_7.ogg'], fail: ['ui:error_004.wav', 'ui:error_006.wav'], fumble: ['ui:glitch_002.wav'],
+  item: ['rpg:handle_coins.ogg', 'rpg:handle_coins_2.ogg'], level: ['dig:power_up_3.ogg'], quest: ['rpg:book_open.ogg'], battle: ['rpg:draw_knife_2.ogg', 'rpg:draw_knife_3.ogg'],
+  meet: ['ui:pluck_001.wav'], ko: ['imp:impact_punch_heavy_002.ogg', 'imp:impact_punch_heavy_003.ogg'], hit: ['imp:impact_punch_medium_000.ogg', 'imp:impact_punch_medium_001.ogg', 'imp:impact_punch_medium_002.ogg', 'imp:impact_punch_heavy_000.ogg'],
+  skill: ['dig:phaser_up_3.ogg', 'dig:zap_two_tone.ogg'], dice: ['imp:impact_wood_light_000.ogg', 'imp:impact_wood_light_001.ogg', 'imp:impact_wood_light_002.ogg', 'imp:impact_wood_light_003.ogg'],
+  ssr: ['dig:power_up_12.ogg'], text: ['ui:pluck_002.wav'], open: ['ui:open_001.wav'], close: ['ui:close_001.wav'], click: ['ui:click_002.wav'], gift: ['ui:maximize_006.wav'], date: ['ui:confirmation_004.wav'],
+};
+let sfxDl = null;
+function sfxIndex() {
+  const out = {}; let files = []; try { files = fs.readdirSync(SFX_DIR); } catch (e) {}
+  let custom = []; try { custom = fs.readdirSync(path.join(SFX_DIR, 'custom')); } catch (e) {}
+  for (const k of Object.keys(SFX_MAP)) {
+    const mine = custom.filter(f => f.replace(/(_\d+)?\.(ogg|mp3|wav|m4a)$/i, '') === k).map(f => '/sfx/custom/' + encodeURIComponent(f));
+    out[k] = { custom: mine, pack: files.filter(f => f.startsWith(k + '__')).map(f => '/sfx/' + encodeURIComponent(f)) };
+  }
+  return { installed: files.some(f => f.includes('__')), dl: sfxDl, kinds: out };
+}
+async function sfxInstall() {
+  fs.mkdirSync(SFX_DIR, { recursive: true }); const all = Object.entries(SFX_MAP).flatMap(([k, l]) => l.map((x, i) => [k, i, x])); sfxDl = { done: 0, total: all.length, failed: 0 };
+  for (const [k, i, x] of all) {
+    const [src, f] = x.split(':'), dest = path.join(SFX_DIR, `${k}__${i}${path.extname(f)}`);
+    try { if (!fs.existsSync(dest)) { const b = await webBuf(`https://raw.githubusercontent.com/${SFX_SRC[src].split('/').slice(0, 3).join('/')}/${SFX_SRC[src].split('/').slice(3).map(encodeURIComponent).join('/')}${encodeURIComponent(f)}`); fs.writeFileSync(dest, b); } }
+    catch (e) { sfxDl.failed++; log(`Sound ${x}: ${e.message}`); }
+    sfxDl.done++;
+  }
+  log(`Sound pack: ${sfxDl.done - sfxDl.failed}/${sfxDl.total} sounds`); sfxDl = null;
+}
 async function saveCard(b) {
   const data = b.data || {};
   if (!data.name) throw new Error('The character needs a name');
@@ -1183,6 +1215,15 @@ const server = http.createServer(async (r, res) => {
         const j = JSON.parse(buf.toString('utf8')); const card = j.data || j; if (!card.name && !card.entries) throw new Error('Not a character card'); return json(res, 200, { card, image: null, meta: { source: 'file', tags: card.tags || [] } });
       } catch (e) { return json(res, 400, { error: e.message }); } }
     if (p.startsWith('/import/tmp/')) return serveFile(res, path.join(IMPORT_TMP, safe(decodeURIComponent(p.slice(12)))));
+    if (p === '/api/sfx' && r.method === 'GET') return json(res, 200, sfxIndex());
+    if (p === '/api/sfx/install' && r.method === 'POST') { if (!sfxDl) sfxInstall().catch(e => { log('Sound pack failed: ' + e.message); sfxDl = null; }); return json(res, 200, { ok: true }); }
+    if (p === '/api/sfx/custom' && (r.method === 'POST' || r.method === 'DELETE')) {
+      const k = String(u.searchParams.get('kind') || ''), ext = String(u.searchParams.get('ext') || 'ogg').toLowerCase(); if (!SFX_MAP[k] || !/^(ogg|mp3|wav|m4a)$/.test(ext)) return json(res, 400, { error: 'kind / ext' });
+      const dir = path.join(SFX_DIR, 'custom'); fs.mkdirSync(dir, { recursive: true });
+      for (const f of fs.readdirSync(dir)) if (f.replace(/(_\d+)?\.(ogg|mp3|wav|m4a)$/i, '') === k) fs.unlinkSync(path.join(dir, f));
+      if (r.method === 'POST') fs.writeFileSync(path.join(dir, `${k}.${ext}`), await readBody(r));
+      return json(res, 200, sfxIndex());
+    }
     if (p.startsWith('/expr/')) { const [f, m] = p.slice(6).split('/').map(x => safe(decodeURIComponent(x))); return serveFile(res, path.join(CHARS, 'expressions', f, m)); }
     if (p === '/api/backups' && r.method === 'GET') return json(res, 200, { dir: BACKUP_DIR, list: listBackups(), busy: !!backupBusy });
     if (p === '/api/backups' && r.method === 'POST') { try { return json(res, 200, { name: await makeBackup('manual') }); } catch (e) { return json(res, 500, { error: e.message }); } }
