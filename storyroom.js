@@ -400,7 +400,8 @@ function cleanTags(t, gender) {
   }
   function hiresPass(wf, upscaler) {
     const k = wf['3'].inputs, lat = wf['5']?.inputs; if (!lat || lat.width * lat.height > 1300000) return;   // already big
-    if (upscaler) { wf['41'] = { class_type: 'UpscaleModelLoader', inputs: { model_name: 'RealESRGAN_x4plus_anime_6B.pth' } }; wf['40'] = { class_type: 'ImageUpscaleWithModel', inputs: { upscale_model: ['41', 0], image: ['8', 0] } };
+    upscaler = false;   // the 4x anime upscaler on a full picture takes minutes on this GPU: a lanczos 1.5x + light redraw gives the detail at a fraction of the time
+  if (upscaler) { wf['41'] = { class_type: 'UpscaleModelLoader', inputs: { model_name: 'RealESRGAN_x4plus_anime_6B.pth' } }; wf['40'] = { class_type: 'ImageUpscaleWithModel', inputs: { upscale_model: ['41', 0], image: ['8', 0] } };
       wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['40', 0], upscale_method: 'lanczos', scale_by: 0.375 } }; }
     else wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['8', 0], upscale_method: 'lanczos', scale_by: 1.5 } };
     wf['43'] = { class_type: 'VAEEncode', inputs: { pixels: ['42', 0], vae: ['4', 2] } };
