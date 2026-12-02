@@ -399,19 +399,24 @@ async function comfyFree() { try { await req(CFG.comfy.port, '/free', { method: 
 // what the graphics card really has in use (all apps), from Windows' own counter: GB, or null
 async function vramUsedGB() { const out = await psRun("$ErrorActionPreference='SilentlyContinue'; ((Get-Counter '\\GPU Adapter Memory(*)\\Dedicated Usage').CounterSamples | Measure-Object CookedValue -Maximum).Maximum", 15e3); const v = parseFloat(out); return isFinite(v) && v > 0 ? v / GB : null; }
 // before the chat model loads: make sure ComfyUI really let go of its models (its /free is lazy), or the chat model spills into shared memory and crawls (~5 instead of ~30 tokens/s)
-async function vramMakeRoom(needGB, why) {
-  const total = CFG.gpuVramGB || 16; let used = null;
-  for (let i = 0; i < 8; i++) {
+async function vramMakeRoom(needGB, why, jobDone = false) {   // jobDone: called right after a picture finished (that job is not marked finished yet)
+  if (VRAM_BUSY) return VRAM_BUSY; VRAM_BUSY = (async () => {
+  const total = CFG.gpuVramGB || 16; let used = null, prev = null;
+  for (let i = 0; i < 6; i++) {
     used = await vramUsedGB(); if (used == null || used + needGB <= total - 0.3) return true;
+    if (prev != null && Math.abs(prev - used) < 0.2) break;   // not going down any more: ComfyUI keeps a floor of a few GB
+    prev = used;
     if (i === 0) log(`VRAM: ${used.toFixed(1)} GB in use, ${why} needs ~${needGB.toFixed(1)} GB: asking ComfyUI to let go…`);
     if (['running', 'external'].includes(svc.comfy.state) && ![...jobs.values()].some(j => !j.finishedAt)) await comfyFree();
     await sleep(2500);
   }
-  if (used != null && ['running'].includes(svc.comfy.state) && ![...jobs.values()].some(j => !j.finishedAt) && used + needGB > total + 0.5) {   // still held: restart ComfyUI (it frees everything); it starts again on the next picture
+  if (used != null && ['running'].includes(svc.comfy.state) && (jobDone || ![...jobs.values()].some(j => !j.finishedAt)) && !queue.length && used + needGB > total + 0.5) {   // still held: restart ComfyUI (it frees everything); it starts again on the next picture
     log(`VRAM: still ${used.toFixed(1)} GB in use: restarting ComfyUI so the chat model gets the card`); await stop('comfy', 'free VRAM for the chat model').catch(() => {}); await sleep(3000); return true;
   }
   return false;
+  })(); try { return await VRAM_BUSY; } finally { VRAM_BUSY = null; }
 }
+let VRAM_BUSY = null;
 const LIVE = ['running', 'starting', 'external'];
 const VRAM_OF = { vision: () => 3.3, kobold: () => (runningModel().vram || CFG.koboldVramGB) + (CFG.gpuSafe !== false ? 1.3 : 0) + (runningModel().draft && chatFx().draft && addonPath('draft') ? 0.7 : 0) /* full-size KV cache without flash attention */, tts: () => ((engine().py || CFG.tts.gpu || engine().gpu) ? engine().vramGB : 0) };
 const PAUSE_ORDER = ['vision', 'tts', 'kobold'];   // cheapest to reload first
@@ -513,7 +518,7 @@ async function worker() {
         if (svc[n].state !== 'paused') continue;
         if (next && nextNeed > CFG.gpuVramGB - CFG.reserveGB - VRAM_OF[n]()) continue;
         if (!freed && job.kind !== 'video') { await comfyFree(); freed = true; }   // the picture model must leave VRAM or the chat model spills into slow shared memory
-        if (n === 'kobold') await vramMakeRoom(VRAM_OF.kobold(), 'the chat model');
+        if (n === 'kobold') await vramMakeRoom(VRAM_OF.kobold(), 'the chat model', true);
         log(`GPU autopilot: ${job.kind} finished, resuming ${svc[n].name}`);
         ensure(n, 'resume after ' + job.kind);
       }
