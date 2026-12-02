@@ -1024,3 +1024,10 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .achip.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .amore summary{cursor:pointer;margin:4px 0}.warnline{border-left:2px solid var(--acc);padding-left:8px}
 .weart{margin-bottom:10px}#artDefault{margin-bottom:14px}
+
+/* v33 full pages keep the side tabs + top bar; queue pause */
+#assetScr,#ctlScr,#warpScr{inset:auto;top:26px;left:270px;right:0;bottom:0}
+@media (max-width:820px){#assetScr,#ctlScr,#warpScr{left:0;bottom:calc(58px + env(safe-area-inset-bottom))}}
+.qpbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.qpbar b{display:block}.qpbar small{color:var(--dim)}
+#wbWork.qpaused span{color:var(--acc)}

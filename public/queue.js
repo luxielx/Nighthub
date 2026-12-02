@@ -1,0 +1,124 @@
+// ---------- ⏸ One queue for everything the AI does: see it, pause all of it (and get the GPU back), delete with everything that belongs ----------
+const TASKS = { list: [], seq: 0, bg: 0, fg: 0 };
+const QPAUSED = () => !!(typeof WORK !== 'undefined' && WORK.qp);
+async function qpWait(label) { while (QPAUSED()) { if (label) TASKS.cur = label; await sleep(2000); } }
+// wrap a function so every call shows up in the Control hub; background ones wait while the queue is paused
+function trackTask(name, label, bg = false) {
+  const fn = window[name]; if (typeof fn !== 'function' || fn.__tracked) return;
+  const w = async function (...a) {
+    const t = { id: ++TASKS.seq, label: typeof label === 'function' ? label(...a) : label, bg, t0: Date.now() };
+    if (bg && QPAUSED()) { t.waiting = true; TASKS.list.push(t); await qpWait(); t.waiting = false; } else TASKS.list.push(t);
+    bg ? TASKS.bg++ : TASKS.fg++; ctlKick();
+    try { return await fn.apply(this, a); } finally { TASKS.list = TASKS.list.filter(x => x !== t); bg ? TASKS.bg-- : TASKS.fg--; ctlKick(); }
+  };
+  w.__tracked = true; window[name] = w;
+  try { eval(`${name} = window.${name}`); } catch (e) {}   // top-level function bindings follow the wrapper
+}
+let ctlKickT = 0; function ctlKick() { clearTimeout(ctlKickT); ctlKickT = setTimeout(() => { if (typeof CTL !== 'undefined' && CTL.data && $('#view-hub')?.offsetParent) ctlRender(CTL.data); }, 300); }
+const nameOf = (c) => c?.name || 'her';
+[['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${nameOf(c)}`, true], ['socReplies', 'Glimmer replies', true], ['ensureProfiles', 'Glimmer profiles', true],
+ ['devotedPing', 'A devoted girl texts you', true],
+ ['herReply', (c, opener) => opener ? `${nameOf(c)} texts you first` : `${nameOf(c)} is typing`, false], ['aiLook', (c) => `Look profile: ${nameOf(c)}`, false], ['planDate', (c) => `Planning a date with ${nameOf(c)}`, false],
+ ['makeStickers', (c) => `Stickers: ${nameOf(c)}`, false], ['makeCutouts', (c) => `Cut-outs: ${nameOf(c)}`, false], ['fillBody', (c) => `Full body: ${nameOf(c)}`, false],
+ ['impCharacter', (card) => `Importing ${card?.name || 'a card'}`, false], ['impWorld', (card) => `Building a world from ${card?.name || 'a card'}`, false],
+ ['aiWorld', 'World builder', false], ['makeFullCharacter', (w, n) => `Writing ${n?.name || 'a character'}'s card`, false], ['openFillSheet', 'Checking for missing content', false],
+].forEach(([n, l, bg]) => trackTask(n, l, bg));
+// pictures asked for by background work are marked so the server holds them while paused
+const _jobRunQ = jobRun;
+jobRun = async function (kind, workflow, onUpdate) {
+  if (!(TASKS.bg > 0 && TASKS.fg === 0)) return _jobRunQ(kind, workflow, onUpdate);
+  if (S.askPrompt && workflow?.['6']?.inputs?.text != null && typeof reviewPrompt === 'function') await reviewPrompt(workflow);
+  const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, workflow, bg: true }) });
+  let j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not queue job');
+  for (;;) { onUpdate?.(jobLabel(j)); if (j.state === 'done') return j.outputs || []; if (j.state === 'error') throw new Error(j.error); await sleep(1200); j = await fetch('/api/jobs/' + j.id).then(r => r.json()); }
+};
+// the fill-in loop waits between items too
+const _fillMarkQ = fillMark;
+fillMark = function (l) { _fillMarkQ(QPAUSED() ? '⏸ ' + l : l); };
+
+// ----- pause / resume everything -----
+async function queuePause(on, freeChat = false) {
+  const r = await fetch('/api/queue/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on, freeChat }) }).then(r => r.json()).catch(() => null);
+  if (!r) return toast('⚠️ Could not reach the server');
+  WORK.qp = r.paused ? { since: Date.now(), freeChat: r.freeChat } : null;
+  if (on && typeof AFK !== 'undefined' && AFK?.on) { AFK.paused = true; }
+  toast(on ? `⏸ Everything paused${freeChat ? ': GPU fully freed (chat AI stopped, it starts again when you chat)' : ': picture models unloaded from the GPU'}` : '▶ Queue resumed');
+  renderWorkBar(); ctlRefresh?.();
+}
+function openPauseSheet() {
+  sheet(`<h3>⏸ Pause everything</h3><p class="hint">The writers' room, story pictures, fill-ins, Glimmer posts and texts she starts all wait. A picture being drawn for them is stopped and goes back in line. What you ask for yourself (chat, a picture you request) still works.</p>
+    <div class="pwrlist"><button class="pwr" id="qpSoft"><b>Pause and unload picture models</b><small>Frees most of the GPU; the chat AI stays ready</small></button>
+    <button class="pwr" id="qpHard"><b>Pause and free the whole GPU</b><small>Also stops the chat, voice and vision AI (they start again when you use them). Use this for games or other apps.</small></button></div>`);
+  $('#qpSoft').onclick = () => { closeSheet(); queuePause(true, false); };
+  $('#qpHard').onclick = () => { closeSheet(); queuePause(true, true); };
+}
+// status from the server (polled with the work bar)
+async function pollQP() { try { const st = await fetch('/api/status').then(r => r.json()); WORK.qp = st.queuePaused || null; } catch (e) {} renderWorkBar(); }
+const _renderWorkBarQ = renderWorkBar;
+renderWorkBar = function () {
+  _renderWorkBarQ(); const w = $('#wbWork'); if (!w) return;
+  const n = TASKS.list.length, sp = w.querySelector('span');
+  if (WORK.qp) { sp.textContent = `⏸ Everything paused${WORK.qp.freeChat ? ' · GPU free' : ''} · tap to resume`; w.classList.add('qpaused'); w.onclick = () => queuePause(false); }
+  else { w.classList.remove('qpaused'); if (n && w.classList.contains('idle')) { sp.textContent = `✦ ${TASKS.list[TASKS.list.length - 1].label}${n > 1 ? ` · ${n - 1} more` : ''}`; w.classList.remove('idle'); } }
+};
+setInterval(pollQP, 5000); setTimeout(pollQP, 1200);
+
+// ----- the Control hub: pause bar on top, the AI tasks list -----
+const _ctlRenderQ = ctlRender;
+ctlRender = function (d) {
+  _ctlRenderQ(d); const body = document.querySelector('#view-hub .ctlbody'); if (!body) return;
+  const top = document.createElement('div'); top.className = 'qpbar';
+  top.innerHTML = WORK.qp ? `<div><b>⏸ Everything is paused</b><small>since ${new Date(WORK.qp.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${WORK.qp.freeChat ? ' · GPU fully freed' : ' · picture models unloaded'}</small></div><button class="primary" id="qpRes">▶ Resume</button>`
+    : `<div><b>Queue</b><small>${[(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0) ? `${(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0)} stories` : '', (d.status?.jobs || []).filter(j => j.state !== 'done').length ? `${(d.status.jobs || []).filter(j => j.state !== 'done').length} pictures` : '', TASKS.list.length ? `${TASKS.list.length} AI tasks` : ''].filter(Boolean).join(' · ') || 'Nothing waiting'}</small></div><button class="ghost" id="qpGo">⏸ Pause everything</button>`;
+  body.prepend(top);
+  const pics = [...body.querySelectorAll('h3')].find(h => /Pictures/.test(h.textContent));
+  const box = document.createElement('div');
+  box.innerHTML = `<h3>✦ AI tasks</h3>${TASKS.list.length ? TASKS.list.map(t => `<div class="ctlitem ${t.waiting ? 'dim' : 'now'}"><div class="ci"><b>${esc(t.label)}</b><small>${t.waiting ? '⏸ waiting for Resume' : 'working'} · ${Math.round((Date.now() - t.t0) / 1000)} s${t.bg ? ' · background' : ''}</small></div>${t.label.startsWith('Filling') ? '<div class="ca"><button class="ghost sm" data-fstop>⏹ Stop</button></div>' : ''}</div>`).join('') : '<p class="hint">No text or helper tasks running.</p>'}`;
+  if (pics) pics.before(box); else body.appendChild(box);
+  const r = $('#qpRes'); if (r) r.onclick = () => queuePause(false);
+  const g = $('#qpGo'); if (g) g.onclick = openPauseSheet;
+  box.querySelectorAll('[data-fstop]').forEach(b => b.onclick = () => { if (typeof FILL !== 'undefined') FILL.stop = true; toast('Stopping after the current item'); });
+};
+
+// ----- delete with everything that belongs to it -----
+const ndOf = (c) => c?.data?.extensions?.nightdeck || {};
+async function deleteStoryAll(x, ask = true) {
+  const cards = chars.filter(c => ndOf(c).story === x.id || ndOf(c).rpg?.story === x.id);
+  if (ask && !(await warnFirst(`Delete "${x.title}"?`, [`${cards.length} card${cards.length === 1 ? '' : 's'} (its cast and your playthroughs) with their chats`, 'Its pictures, and any still waiting or being drawn', 'Its writers\' room work and its place in the queue', 'Its banner, jade and roster', 'Everything goes to the trash folder (data\\trash), nothing is wiped'], 'Delete story'))) return false;
+  for (const c of cards) await fetch('/api/characters?file=' + encodeURIComponent(c.file), { method: 'DELETE' }).catch(() => {});
+  const r = await fetch('/api/stories/' + x.id, { method: 'DELETE' }).then(r => r.json()).catch(() => ({}));
+  await fetch('/api/jade?scope=' + encodeURIComponent('story:' + x.id), { method: 'DELETE' }).catch(() => {});
+  if (ask) { await loadChars(); renderDeckStories?.(); toast(`"${x.title}" moved to trash: ${cards.length} cards, ${r.pictures || 0} pictures`); }
+  return true;
+}
+async function deleteWorldAll(w) {
+  const stories = (await fetch('/api/stories').then(r => r.json()).catch(() => [])).filter(s => s.worldId === w.id);
+  const cards = chars.filter(c => (ndOf(c).world === w.id || ndOf(c).rpg?.world === w.id) && !stories.some(s => ndOf(c).story === s.id || ndOf(c).rpg?.story === s.id));
+  if (!(await warnFirst(`Delete the world "${w.name}"?`, [`${stories.length} stor${stories.length === 1 ? 'y' : 'ies'} set in it, with their casts, pictures and queue items`, `${cards.length} card${cards.length === 1 ? '' : 's'} of its people and adventures, with their chats`, 'Its cover and other pictures', 'Its banners, jade and rosters', 'Everything goes to the trash folder (data\\trash)'], 'Delete world'))) return;
+  for (const s of stories) await deleteStoryAll(s, false);
+  for (const c of cards) await fetch('/api/characters?file=' + encodeURIComponent(c.file), { method: 'DELETE' }).catch(() => {});
+  const r = await fetch('/api/worlds/' + w.id, { method: 'DELETE' }).then(r => r.json()).catch(() => ({}));
+  delete WCACHE[w.id]; await listWorlds(); await loadChars(); renderDeckWorlds?.(); renderDeckStories?.(); closeSheet();
+  toast(`"${w.name}" moved to trash: ${stories.length} stories, ${cards.length} cards, ${r.pictures || 0} pictures`);
+}
+const _worldHubQ = worldHub;
+worldHub = function (w) {
+  _worldHubQ(w); const b = $('#hDel'); if (!b) return;
+  b.querySelector('small').textContent = 'With its stories, people, pictures and queue items (to the trash folder)';
+  b.onclick = () => deleteWorldAll(w);
+};
+const _storyHubQ = storyHub;
+storyHub = function (x) {
+  _storyHubQ(x); if (!x) return;
+  const body = document.querySelector('#sheet .sbody'); if (!body || $('#hSDel')) return;
+  const d = document.createElement('div'); d.className = 'pwrlist'; d.style.marginTop = '10px';
+  d.innerHTML = '<button class="pwr danger" id="hSDel"><b>🗑 Delete story</b><small>With its cast, playthroughs, pictures and queue items (to the trash folder)</small></button>'; body.appendChild(d);
+  $('#hSDel').onclick = async () => { closeSheet(); await deleteStoryAll(x); };
+};
+storyMenu = storyHub;
+// the old studio delete does the full clean-up too
+deleteStory = async function (s) { if (!s.id) { ST.cur = null; renderStudio(); return; } if (await deleteStoryAll(s)) { ST.cur = null; renderStudio(); } };
+
+// ----- full pages keep the side tabs and the top bar; switching tabs closes them -----
+const _showQ = show;
+show = function (v, ...a) { $('#assetScr')?.remove(); if ($('#warpScr') && typeof closeWarp === 'function') closeWarp(); return _showQ(v, ...a); };

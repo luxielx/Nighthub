@@ -99,7 +99,7 @@ function outfitVoucher(c, scope) {
     const styleId = preferredStyle('chat'), face = await faceRefFor(c).catch(() => null);
     const msg = { role: 'char', text: `*${c.name} shows off a new outfit.*`, media: [{ kind: 'job', label: 'Trying it on…' }] }; msgs.push(msg); renderMsgs();
     try {
-      const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, (full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), standing, posing, looking at viewer, fashion photo, simple background`, styleNeg(styleId) + ', (head out of frame, cropped head:1.4), bad anatomy, multiple views', 768, 1344, styleId, { face, faceDetailOnly: true });
+      const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, (full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), standing, posing, looking at viewer, fashion photo, simple background`, styleNeg(styleId) + ', (elongated body, long torso, unnaturally long legs, stretched body, tiny head:1.3), (head out of frame, cropped head:1.4), bad anatomy, multiple views', 832, 1216, styleId, { face, faceDetailOnly: true });
       const o = await jobRun(face ? 'imageface' : 'image', wf, (t) => { msg.media[0] = { kind: 'job', label: t }; renderMsgs(); });
       msg.media = [{ kind: 'image', url: o[0].url, prompt: outfit }]; addToGallery?.(msg.media, c.file); renderMsgs(); saveChat();
       GIFT_NOTE = `${c.name} just put on a new outfit ${S.user} commissioned for her: ${outfit}. React to wearing it.`; toast('New outfit ready');

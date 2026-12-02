@@ -30,6 +30,7 @@ module.exports = function storyRoom(ctx) {
       for (;;) {
         if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true });
         const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
+        if (ctx.queuePaused?.()) { setLabel(cur, '⏸ Paused (whole queue)'); await sleep(3000); continue; }
         if (!userBusy() && !imagesBusy) break;
         setLabel(cur, userBusy() ? chatWait() : 'Waiting: a picture is being made'); await sleep(5000);
       }
@@ -298,7 +299,7 @@ const noun = (v, n, re) => { v = String(v || '').trim(); return !v ? '' : re.tes
 const BODY_ARCH = [
   ['petite', 'petite, slender', 'small', 'cute'], ['petite', 'petite, slim', 'medium', 'cute'], ['short', 'small frame, soft', 'small', 'gentle'],
   ['average', 'slim', 'medium', 'cool'], ['average', 'athletic, toned', 'small', 'sporty'], ['average', 'slender', 'medium', 'elegant'], ['average', 'soft, plump', 'large', 'gentle'],
-  ['average', 'curvy', 'large', 'sultry'], ['tall', 'slender, long legs', 'medium', 'elegant'], ['tall', 'athletic, muscular', 'medium', 'tomboyish'],
+  ['average', 'curvy', 'large', 'sultry'], ['tall', 'slender', 'medium', 'elegant'], ['tall', 'athletic, muscular', 'medium', 'tomboyish'],
   ['tall', 'curvy, wide hips', 'large', 'mature'], ['average', 'voluptuous', 'huge', 'mature'],
 ];
 const randomBody = () => { const [height, build, bust, vibe] = BODY_ARCH[Math.floor(Math.random() * BODY_ARCH.length)]; return { height, build, bust, vibe }; };
@@ -386,7 +387,7 @@ function cleanTags(t, gender) {
     while (userBusy()) { setLabel(cur, chatWait()); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
     if (svc.kobold.state === 'running') await ctx.stop('kobold', 'story-art').catch(() => {});   // hand the GPU to the painter (comes back the moment you chat)
     const job = addJob(kind, wf); job.storyRoom = true; job.story = s.id; job.title = s.title; job.label = curAsset?.label || null;
-    while (!job.finishedAt && job.state !== 'done' && job.state !== 'error') { await sleep(1500); if (cur?.stop) { job.cancel = true; throw Object.assign(new Error('paused'), { pause: true }); } }
+    while (!job.finishedAt && job.state !== 'done' && job.state !== 'error') { await sleep(1500); if (ctx.queuePaused?.()) setLabel(cur, '⏸ Paused (whole queue)'); if (cur?.stop) { job.cancel = true; throw Object.assign(new Error('paused'), { pause: true }); } }
     if (job.state !== 'done' || !job.outputs?.[0]) throw new Error(job.error || 'image failed');
     return job.outputs[0].url;
   }
@@ -461,8 +462,8 @@ function cleanTags(t, gender) {
         }
         else if (a.k === 'body') {   // 2) full body drawn from her face close-up (face-locked strongly, same tags and outfit)
           const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!c) { a.done = true; continue; }
-          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), facing viewer, looking at viewer, plain studio background`, 768, 1344, ref, { faceDetailOnly: true });
-          wf['7'].inputs.text += ', (head out of frame, cropped head:1.4), (leg up, raised leg, foot on object, sitting, kneeling, crouching:1.3), (bad anatomy, deformed legs, extra legs, twisted body:1.3), props, furniture, statue, child, loli, close-up, portrait, cropped legs, out of frame, multiple views';
+          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), (natural body proportions, normal head-to-body ratio:1.2), facing viewer, looking at viewer, plain studio background`, 832, 1216, ref, { faceDetailOnly: true });
+          wf['7'].inputs.text += ', (elongated body, long torso, unnaturally long legs, stretched body, tiny head:1.3), (head out of frame, cropped head:1.4), (leg up, raised leg, foot on object, sitting, kneeling, crouching:1.3), (bad anatomy, deformed legs, extra legs, twisted body:1.3), props, furniture, statue, child, loli, close-up, portrait, cropped legs, out of frame, multiple views';
           c.body = await paint(s, ref ? 'imageface' : 'image', wf); s.assets.bodies ||= {};
           s.assets.bodies[c.name] = await asFaceRef(c.body, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}_body.png`); a.url = c.body; }
         else if (a.k === 'sprite') { const c = castBy(a.who), ref = c && (s.assets.bodies?.[c.name] || s.assets.faces[c.name]); if (!ref) { a.done = true; continue; }   // 3) cut out of the full body
@@ -600,8 +601,10 @@ function cleanTags(t, gender) {
     }
     if (!act && r.method === 'DELETE') {
       if (cur?.id === s.id) cur.stop = true; DELETED.add(s.id); { const i = line.indexOf(s.id); if (i >= 0) line.splice(i, 1); }
+      for (const j of jobs.values()) if (j.story === s.id && !j.finishedAt) j.cancel = true;   // its pictures stop
+      let pics = 0; try { pics = ctx.trashUrls ? ctx.trashUrls([...JSON.stringify(s).matchAll(/\/comfy\/view\?[^"\\]+/g)].map(m => m[0]), 'story_' + s.id + '_pictures') : 0; } catch (e) {}
       const t = path.join(ROOT, 'data', 'trash'); fs.mkdirSync(t, { recursive: true }); fs.renameSync(file(s.id), path.join(t, 'story_' + s.id + '.json'));
-      json(res, 200, { ok: true }); return true;
+      json(res, 200, { ok: true, pictures: pics }); return true;
     }
     json(res, 404, { error: 'unknown' }); return true;
   }

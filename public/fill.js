@@ -78,8 +78,8 @@ async function fillGlimmer(c) {
 }
 async function fillBody(c) {
   const tags = await charTags(c), styleId = S.charStyle?.[c.file] || S.style || 'anime', face = await faceRefFor(c).catch(() => null);
-  const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, (full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), facing viewer, looking at viewer, plain studio background`,
-    styleNeg(styleId) + ', (head out of frame, cropped head:1.4), bad anatomy, multiple views', 768, 1344, styleId, { face, faceDetailOnly: true });
+  const wf = sdxlWF(`${stylePos(styleId)}, solo, 1girl, ${tags}, (full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), (natural body proportions, normal head-to-body ratio:1.2), facing viewer, looking at viewer, plain studio background`,
+    styleNeg(styleId) + ', (elongated body, long torso, unnaturally long legs, stretched body, tiny head:1.3), (head out of frame, cropped head:1.4), bad anatomy, multiple views', 832, 1216, styleId, { face, faceDetailOnly: true });
   const o = await jobRun(face ? 'imageface' : 'image', wf, (t) => fillMark(`Full body: ${c.name} · ${t}`));
   await fetch('/api/expressions/' + encodeURIComponent(c.file), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood: 'body', url: o[0].url }) });
   delete exprCache[c.file]; await loadExpressions(c.file);

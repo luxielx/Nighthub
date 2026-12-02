@@ -9,7 +9,7 @@ const LOOK_FIELDS = [
 const BODY_ARCH = [
   ['petite', 'petite, slender', 'small', 'cute'], ['petite', 'petite, slim', 'medium', 'cute'], ['short', 'small frame, soft', 'small', 'gentle'],
   ['average', 'slim', 'medium', 'cool'], ['average', 'athletic, toned', 'small', 'sporty'], ['average', 'slender', 'medium', 'elegant'], ['average', 'soft, plump', 'large', 'gentle'],
-  ['average', 'curvy', 'large', 'sultry'], ['tall', 'slender, long legs', 'medium', 'elegant'], ['tall', 'athletic, muscular', 'medium', 'tomboyish'],
+  ['average', 'curvy', 'large', 'sultry'], ['tall', 'slender', 'medium', 'elegant'], ['tall', 'athletic, muscular', 'medium', 'tomboyish'],
   ['tall', 'curvy, wide hips', 'large', 'mature'], ['average', 'voluptuous', 'huge', 'mature'],
 ];
 const randomBody = () => { const [height, build, bust, vibe] = BODY_ARCH[Math.floor(Math.random() * BODY_ARCH.length)]; return { height, build, bust, vibe }; };

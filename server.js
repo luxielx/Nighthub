@@ -319,6 +319,9 @@ function connectComfyWs() {
 
 // ---------------- GPU autopilot + job queue ----------------
 const jobs = new Map(); const queue = []; let workerBusy = false; let lastKind = null;
+// ⏸ whole-queue pause: background work (writers' room pictures, fill-ins, AFK…) waits; what you ask for yourself still runs
+const QP = { on: false, since: 0, freeChat: false };
+const held = (j) => QP.on && (j.storyRoom || j.bg);
 let jobSeq = 0;
 const NODE_PHASE = { UNETLoader: 'Loading video model', CLIPLoader: 'Loading text encoder', CheckpointLoaderSimple: 'Loading image model', CLIPTextEncode: 'Reading prompt',
   KSampler: 'Generating', VAEDecode: 'Decoding frames', CreateVideo: 'Encoding video', SaveVideo: 'Saving', SaveImage: 'Saving', VAELoader: 'Loading VAE', LoadImage: 'Loading image' };
@@ -353,6 +356,7 @@ async function runJob(job) {
     while (true) {
       await sleep(1000);
       if (job.cancel) { await req(CFG.comfy.port, '/interrupt', { method: 'POST', body: {} }).catch(() => {}); throw new Error('Cancelled'); }
+      if (held(job)) { await req(CFG.comfy.port, '/interrupt', { method: 'POST', body: {} }).catch(() => {}); throw Object.assign(new Error('paused'), { requeue: true }); }
       if (progress.prompt !== job.promptId) {           // no websocket progress: read ComfyUI's own log
         try {
           const f = path.join(LOGS, 'comfy.log'), size = fs.statSync(f).size, from = Math.max(job.logStart || 0, size - 4096);
@@ -395,8 +399,10 @@ async function runJob(job) {
       break;
     }
   } catch (e) {
-    job.state = 'error'; job.error = e.message; job.phase = 'Failed'; log(`Job ${job.id} failed: ${e.message}`);
+    if (e.requeue) { job.requeue = true; job.state = 'queued'; job.phase = 'Paused'; job.step = 0; delete job.promptId; queue.unshift(job); log(`Job ${job.id} paused (whole queue): back in line`); }
+    else { job.state = 'error'; job.error = e.message; job.phase = 'Failed'; log(`Job ${job.id} failed: ${e.message}`); }
   } finally {
+    if (job.requeue) { job.requeue = false; lastKind = job.kind; return; }
     job.finishedAt = Date.now(); lastKind = job.kind;
     if (job.kind === 'video') await comfyFree();      // give the VRAM back for chat + pictures
   }
@@ -405,8 +411,12 @@ async function worker() {
   if (workerBusy) return; workerBusy = true;
   try {
     while (queue.length) {
-      const job = queue.shift();
+      queue.forEach(j => { if (j.state === 'queued') j.phase = held(j) ? 'Paused (whole queue)' : 'Waiting in queue'; });
+      const i = queue.findIndex(j => !held(j));
+      if (i < 0) { await sleep(1500); continue; }   // everything left is paused: wait for Resume or for something you ask for
+      const job = queue.splice(i, 1)[0];
       await runJob(job);
+      if (QP.on && QP.freeChat) continue;   // paused to free the GPU: do not bring the chat model back
       // resume paused services unless the next job will need them paused again
       const next = queue[0];
       const nextNeed = next ? (CFG.needGB[next.kind] ?? 6) : 0;
@@ -421,8 +431,8 @@ async function worker() {
     }
   } finally { workerBusy = false; }
 }
-function addJob(kind, workflow) {
-  const job = { id: 'j' + (++jobSeq) + '_' + Date.now().toString(36), kind, workflow, state: 'queued', phase: 'Waiting in queue', createdAt: Date.now(), step: 0, steps: 0 };
+function addJob(kind, workflow, opt = {}) {
+  const job = { bg: !!opt.bg, id: 'j' + (++jobSeq) + '_' + Date.now().toString(36), kind, workflow, state: 'queued', phase: 'Waiting in queue', createdAt: Date.now(), step: 0, steps: 0 };
   jobs.set(job.id, job); queue.push(job); worker();
   for (const [id, j] of jobs) if (j.finishedAt && Date.now() - j.finishedAt > 3600e3) jobs.delete(id);
   return job;
@@ -865,6 +875,17 @@ function galleryAdd(items) {
     .map(x => ({ id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: x.kind, url: x.url, prompt: String(x.prompt || '').slice(0, 2000), style: x.style || null, char: x.char ?? null, t: x.t || Date.now() }));
   const out = [...add, ...g].sort((a, b) => b.t - a.t); saveGalleryFile(out); return add;
 }
+function trashComfyUrls(urls, tag) {   // move a deleted story's / world's pictures to the trash (not if a chat still shows them)
+  const idx = chatMediaIndex(), dest = path.join(ROOT, 'data', 'trash', safe(tag)); let moved = 0;
+  for (const url of new Set(urls)) {
+    if (!/^\/comfy\/view\?/.test(url) || idx[galKey(url)]) continue;
+    try { const u = new URL(url, 'http://x'); if ((u.searchParams.get('type') || 'output') !== 'output') continue;
+      const f = path.join(SHARED, 'output', safe(u.searchParams.get('subfolder') || ''), safe(u.searchParams.get('filename') || ''));
+      if (fs.existsSync(f)) { fs.mkdirSync(dest, { recursive: true }); fs.renameSync(f, path.join(dest, path.basename(f))); moved++; } } catch (e) {}
+  }
+  const g = loadGallery(), keep = g.filter(x => !urls.includes(x.url)); if (keep.length !== g.length) saveGalleryFile(keep);
+  return moved;
+}
 function galleryDelete(ids) {
   const g = loadGallery(); const kill = new Set(ids); const del = g.filter(x => kill.has(x.id));
   const idx = chatMediaIndex(); const trash = path.join(ROOT, 'data', 'trash', 'gallery'); let moved = 0, kept = 0;
@@ -968,7 +989,7 @@ setTimeout(() => {
 let STORY = null;
 let ECON = null;
 setTimeout(() => { try { ECON = require('./economy')({ ROOT, log, safe }); } catch (e) { log('Economy failed to load: ' + e.message); } }, 0);
-setTimeout(() => { try { STORY = require('./storyroom')({ ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
+setTimeout(() => { try { STORY = require('./storyroom')({ queuePaused: () => QP.on, trashUrls: (urls, tag) => trashComfyUrls(urls, tag), ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
     const u = new URL(r.url, 'http://127.0.0.1');
@@ -1006,7 +1027,9 @@ const server = http.createServer(async (r, res) => {
       const f = path.join(dir, id + '.json');
       if (r.method === 'GET') return fs.existsSync(f) ? serveFile(res, f) : json(res, 404, { error: 'no such world' });
       if (r.method === 'PUT') { const b = JSON.parse(await readBody(r)); b.id = id; b.updated = Date.now(); fs.writeFileSync(f, JSON.stringify(b)); return json(res, 200, { ok: true, id }); }
-      if (r.method === 'DELETE') { if (fs.existsSync(f)) { const t = path.join(ROOT, 'data', 'trash'); fs.mkdirSync(t, { recursive: true }); fs.renameSync(f, path.join(t, 'world_' + id + '.json')); } return json(res, 200, { ok: true }); }
+      if (r.method === 'DELETE') { let pics = 0; if (fs.existsSync(f)) { const txt = fs.readFileSync(f, 'utf8'); pics = trashComfyUrls([...txt.matchAll(/\/comfy\/view\?[^"\\]+/g)].map(m => m[0]), 'world_' + id + '_pictures');
+        const t = path.join(ROOT, 'data', 'trash'); fs.mkdirSync(t, { recursive: true }); fs.renameSync(f, path.join(t, 'world_' + id + '.json')); }
+        try { if (ECON?.dropScope) ECON.dropScope('world:' + id); } catch (e) {} return json(res, 200, { ok: true, pictures: pics }); }
     }
     if (p === '/api/world') {   // shared world: things characters may hear about
       const f = path.join(ROOT, 'data', 'world.json'); let w = []; try { w = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {}
@@ -1022,15 +1045,22 @@ const server = http.createServer(async (r, res) => {
       if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
       const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
       let cFree = null; try { const st = fs.statfsSync('C:\\'); cFree = st.bavail * st.bsize; } catch (e) {}
-      return json(res, 200, { afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
+      return json(res, 200, { queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
         services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
         jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
       });
     }
+    if (p === '/api/queue/pause' && r.method === 'POST') {
+      const b = JSON.parse(await readBody(r) || '{}'); QP.on = !!b.on; QP.freeChat = !!(b.on && b.freeChat); QP.since = QP.on ? Date.now() : 0;
+      log(QP.on ? `⏸ Whole queue paused${QP.freeChat ? ' (chat AI stopped too)' : ''}` : '▶ Queue resumed');
+      if (QP.on) { (async () => { await sleep(2500); await comfyFree(); if (QP.freeChat) { for (const n of ['kobold', 'tts', 'vision']) if (LIVE.includes(svc[n].state) || svc[n].state === 'paused') await stop(n, 'queue paused').catch(() => {}); } })(); }
+      else worker();
+      return json(res, 200, { ok: true, paused: QP.on, freeChat: QP.freeChat });
+    }
     if (p === '/api/jobs' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r));
       if (!['image', 'imageface', 'video'].includes(b.kind) || !b.workflow) return json(res, 400, { error: 'kind and workflow required' });
-      return json(res, 200, publicJob(addJob(b.kind, b.workflow)));
+      return json(res, 200, publicJob(addJob(b.kind, b.workflow, { bg: !!b.bg })));
     }
     if (p.startsWith('/api/jobs/')) {
       const j = jobs.get(p.split('/')[3]);
