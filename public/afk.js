@@ -30,6 +30,7 @@ async function openAfkSheet() {
       <label class="glabel" style="flex:1;min-width:160px">Art<select id="afkArt"><option value="full">Full art</option><option value="none">Text only (much faster)</option></select></label></div>
     <label class="glabel">You <small class="hint">optional: who you want to be in every story; empty = the AI makes a fitting role each time</small><input id="afkWho" placeholder="e.g. a cocky mercenary with a soft spot for strays"></label>
     <label class="switch"><input type="checkbox" id="afkOff" ${aq ? 'checked' : ''}><span></span> Shut the PC down when the whole queue is done (2 minutes to cancel)</label>
+    <label class="glabel">…or at the latest at <small class="hint">optional: stops for the night even if stories are unfinished (they stay in the queue)</small><input id="afkBy" type="time"></label>
     <details class="afkmax" id="afkMaxD"><summary><b>🚀 Maximize the PC for the night</b> <small class="hint">close apps you don't need, High performance power plan</small></summary>
       <label class="switch"><input type="checkbox" id="afkMax"><span></span> Free up the PC when the stories are queued (and for "Only shut down…" below, right away)</label>
       <label class="switch"><input type="checkbox" id="afkPowerPlan" checked><span></span> High performance power plan until the queue is done</label>
@@ -43,7 +44,7 @@ async function openAfkSheet() {
   $('#afkCancel').onclick = closeSheet;
   $('#afkGo').onclick = () => {
     const o = { count: Math.max(1, Math.min(20, +$('#afkCount').value || 1)), world: $('#afkWorld').value, ideas: $('#afkIdeas').value.split('\n').map(x => x.trim()).filter(Boolean),
-      episodes: +$('#afkLen').value, art: $('#afkArt').value, who: $('#afkWho').value.trim(), shutdown: $('#afkOff').checked, maximize: afkMaxPick() };
+      episodes: +$('#afkLen').value, art: $('#afkArt').value, who: $('#afkWho').value.trim(), shutdown: $('#afkOff').checked, by: afkByTime($('#afkBy').value), maximize: afkMaxPick() };
     closeSheet(); planBatch(o);
   };
 }
@@ -51,6 +52,7 @@ async function openAfkSheet() {
 // what "Maximize the PC" should do (read from the AFK sheet), or null
 function afkMaxPick() { if (!$('#afkMax')?.checked) return null; return { names: [...document.querySelectorAll('[data-afkapp]:checked')].map(i => i.dataset.afkapp), force: !!$('#afkForce')?.checked, power: !!$('#afkPowerPlan')?.checked }; }
 async function afkMaximize(m) { if (!m) return; toast(`🚀 Freeing up the PC: closing ${m.names.length} app${m.names.length === 1 ? '' : 's'}${m.power ? ', High performance power plan' : ''}…`); const r = await afkPower({ action: 'afkFree', ...m }).catch(() => null); if (r?.closed) toast(`🚀 PC freed up${r.closed.length ? ': ' + r.closed.join(', ') : ''}`); }
+function afkByTime(v) { if (!/^\d\d:\d\d$/.test(v || '')) return 0; const [h, m] = v.split(':').map(Number), d = new Date(); d.setHours(h, m, 0, 0); if (d < Date.now() + 10 * 60e3) d.setDate(d.getDate() + 1); return d.getTime(); }   // next time it is that o'clock
 async function planBatch(o) {
   Object.assign(BATCH, { on: true, stop: false, done: 0, total: o.count, phase: 'Starting…' });
   toast(`🌙 Planning ${o.count} stor${o.count === 1 ? 'y' : 'ies'} for the queue. Keep this page open until they are all queued (a few minutes).`);
@@ -82,7 +84,7 @@ async function planBatch(o) {
       await fetch(`/api/stories/${r.id}/start`, { method: 'POST' });
       BATCH.done++; step(`Queued "${s.title}"`); toast(`🌙 "${s.title}" added to the queue (${BATCH.done}/${o.count})`);
     }
-    if (o.shutdown && BATCH.done) await afkPower({ action: 'afterQueue', on: true });
+    if (o.shutdown && BATCH.done) await afkPower({ action: 'afterQueue', on: true, by: o.by || 0 });
     if (o.maximize && BATCH.done) await afkMaximize(o.maximize);   // after planning: this page may live in a browser
     toast(BATCH.stop ? `🌙 Stopped: ${BATCH.done} stor${BATCH.done === 1 ? 'y' : 'ies'} queued` : `🌙 All ${BATCH.done} stories are in the queue${o.shutdown ? '; the PC shuts down when the queue is done' : ''}`);
   } catch (e) { toast(`⚠️ Planning stopped: ${e.message} (${BATCH.done} queued)`); }
