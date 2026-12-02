@@ -31,7 +31,7 @@ renderDeckWorlds = async function () {
   const storyCard = (x) => `<div class="dchar scard sub" data-sid="${x.id}">${x.cover ? `<img src="${x.cover}">` : '<div class="ini">📖</div>'}<b>${esc(x.title || 'Untitled')}</b><small>${statusPill(x)}</small></div>`;
   const orphans = stories.filter(x => !list.some(w => w.id === x.worldId));
   box.innerHTML = list.map(w => `<div class="wgroup"><div class="dchar wcard" data-wid="${w.id}">${w.cover ? `<img src="${w.cover}">` : '<div class="ini">🌍</div>'}<b>${esc(w.name)}</b><small>${w.regions || 0} regions · ${w.npcs} people</small></div>${stories.filter(x => x.worldId === w.id).map(storyCard).join('')}</div>`).join('')
-    + orphans.map(storyCard).join('')
+    + (orphans.length ? `<div class="wgroup"><div class="dchar wcard dim"><div class="ini">⚠</div><b>World deleted</b><small>Tap a story to delete or keep it</small></div>${orphans.map(storyCard).join('')}</div>` : '')
     + `<div class="dchar add" data-newworld><div class="ini">＋</div><b>New world</b><small>Then write stories in it</small></div>`;
   box.querySelectorAll('[data-wid]').forEach(t => t.onclick = () => worldHub(WORLDS.find(x => x.id === t.dataset.wid)));
   box.querySelectorAll('[data-sid]').forEach(t => t.onclick = () => storyHub(stories.find(x => x.id === t.dataset.sid)));

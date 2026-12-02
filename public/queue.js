@@ -149,6 +149,7 @@ storyHub = function (x) {
   _storyHubQ(x); if (!x) return;
   const body = document.querySelector('#sheet .sbody'); if (!body || $('#hSDel')) return;
   const d = document.createElement('div'); d.className = 'pwrlist'; d.style.marginTop = '10px';
+  if (x.worldId && !WORLDS.some(w => w.id === x.worldId)) body.insertAdjacentHTML('beforeend', '<p class="hint warnline">Its world was deleted, so it cannot be played or resumed. Delete it below.</p>');
   d.innerHTML = '<button class="pwr danger" id="hSDel"><b>🗑 Delete story</b><small>With its cast, playthroughs, pictures and queue items (to the trash folder)</small></button>'; body.appendChild(d);
   $('#hSDel').onclick = async () => { closeSheet(); await deleteStoryAll(x); };
 };
