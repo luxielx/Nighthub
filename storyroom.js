@@ -507,6 +507,16 @@ function cleanTags(t, gender) {
   // ---------------- the job runner (one story at a time, others wait in line) ----------------
   const line = [];
   let startFails = 0;
+  // new art style for a written story: the art director starts over and every picture is redrawn (cards are updated, not duplicated)
+  function restyleApply(s, b) {
+    s.artStyle = b.artStyle || null;
+    s.art = { ...(s.art || {}), style: b.model || s.art?.style, ...(b.pos != null ? { pos: b.pos } : {}), ...(b.neg != null ? { neg: b.neg } : {}), skip: false };
+    if (s.bible) delete s.bible.art;
+    for (const a of s.assets?.queue || []) { a.done = false; a.redo = true; delete a.failed; delete a.editPos; delete a.editNeg; }
+    if (s.assets) { s.assets.faces = {}; s.assets.bodies = {}; }
+    s.job = { ...(s.job || {}), stage: STAGES.indexOf(s.job?.stage || 'concept') >= STAGES.indexOf('artdir') ? 'artdir' : s.job?.stage || 'concept' };
+    s.repainting = true;
+  }
   function runSoon(id) {   // picture redos only need the painter: they go next, and a story being written steps aside after its current step
     if (!cur || cur.id === id) return run(id);
     const i = line.indexOf(id); if (i >= 0) line.splice(i, 1); line.unshift(id);
@@ -536,7 +546,8 @@ function cleanTags(t, gender) {
       if (svc.kobold.state === 'paused' && svc.kobold.pausedBy === 'story-art') ensure('kobold', 'story art finished');
     } catch (e) {
       s = load(id) || s;
-      if (e.yield) { s.status = 'queued'; s.progress = { ...(s.progress || {}), label: 'Waiting: your picture redo goes first' }; if (!line.includes(id)) line.splice(Math.min(1, line.length), 0, id); log(`Writers' room: "${s.title}" steps aside for a picture redo`); }
+      if (cur?.restyle) { restyleApply(s, cur.restyle); s.status = 'queued'; s.progress = { ...(s.progress || {}), label: 'Redrawing everything in the new art style' }; if (!line.includes(id)) line.unshift(id); log(`Writers' room: "${s.title}" restarts its art in a new style`); }
+      else if (e.yield) { s.status = 'queued'; s.progress = { ...(s.progress || {}), label: 'Waiting: your picture redo goes first' }; if (!line.includes(id)) line.splice(Math.min(1, line.length), 0, id); log(`Writers' room: "${s.title}" steps aside for a picture redo`); }
       else if (e.pause && s.shelve) { delete s.shelve; s.status = s.playable && !(s.assets?.queue || []).some(a => !a.done) ? 'ready' : 'shelved'; s.progress = { ...(s.progress || {}), label: 'Taken out of the queue' }; }
       else if (e.pause) { s.status = 'paused'; s.progress = { ...(s.progress || {}), label: 'Paused' }; }
       else { s.status = 'error'; s.error = String(e.message).slice(0, 200); log(`Story room error: ${e.message}`); }
@@ -613,6 +624,13 @@ function cleanTags(t, gender) {
       else { s.status = s.playable && !(s.assets?.queue || []).some(a => !a.done && !a.redo) ? 'ready' : 'shelved'; s.progress = { ...(s.progress || {}), label: 'Taken out of the queue' }; save(s); }
       for (const j of jobs.values()) if (j.story === s.id && !j.finishedAt) j.cancel = true;
       json(res, 200, { ok: true }); return true;
+    }
+    if (act === 'restyle' && r.method === 'POST') {
+      const b = await body(); const n = (s.assets?.queue || []).length;
+      if (cur?.id === s.id) { cur.restyle = b; cur.stop = true; for (const j of jobs.values()) if (j.story === s.id && !j.finishedAt) j.cancel = true; }
+      else { restyleApply(s, b); s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id); }
+      log(`Writers' room: "${s.title}" gets a new art style (${b.artStyle?.name || b.model || 'default'}), ${n} pictures to redraw`);
+      json(res, 200, { ok: true, pictures: n }); return true;
     }
     if (act === 'unredo' && r.method === 'POST') {   // forget picture redos (the old pictures stay)
       let n = 0; for (const a of s.assets?.queue || []) if (a.redo && !a.done) { a.redo = false; a.done = true; delete a.editPos; delete a.editNeg; n++; }

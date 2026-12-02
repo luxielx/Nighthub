@@ -98,6 +98,7 @@ ctlRender = function (d) {
   body.querySelectorAll('.ctlitem').forEach(it => {   // every story in the queue: take it out, delete it, or drop its picture redos
     const id = it.querySelector('[data-open]')?.dataset.open, s = id && d.list.find(x => x.id === id); if (!s) return; const ca = it.querySelector('.ca'); if (!ca) return;
     if (s.redo?.length) { const b = document.createElement('button'); b.className = 'ghost sm'; b.textContent = '✕ Cancel redo'; b.onclick = async () => { if (!(await warnFirst(`Cancel ${s.redo.length} picture redo${s.redo.length > 1 ? 's' : ''} for "${s.title}"?`, ['The pictures stay as they are now.', ...s.redo.slice(0, 6)], 'Cancel redo'))) return ctlRefresh(); await ctlPost(`/api/stories/${id}/unredo`); toast('Redo cancelled'); ctlRefresh(); }; ca.appendChild(b); }
+    const sy = document.createElement('button'); sy.className = 'ghost sm'; sy.textContent = '🎨'; sy.title = 'Change art style and redraw'; sy.onclick = () => openRestyle(s); ca.appendChild(sy);
     const rm = document.createElement('button'); rm.className = 'ghost sm'; rm.textContent = '✕ Remove'; rm.title = 'Take it out of the queue (the story is kept; Resume it any time from its hub)';
     rm.onclick = async () => { if (!(await warnFirst(`Take "${s.title}" out of the queue?`, ['Nothing is deleted: what is written and painted so far stays.', 'Any picture being drawn for it is stopped.', 'Resume it later from the story\'s hub (Writers\' room).'], 'Remove from queue'))) return ctlRefresh(); await ctlPost(`/api/stories/${id}/shelve`); toast(`"${s.title}" taken out of the queue`); ctlRefresh(); };
     const del = document.createElement('button'); del.className = 'ghost sm danger'; del.textContent = '🗑'; del.title = 'Delete the story (with its cast, pictures and queue items)'; del.onclick = async () => { await deleteStoryAll(s); ctlRefresh(); };
@@ -117,6 +118,22 @@ ctlRender = function (d) {
   box.querySelectorAll('[data-fstop]').forEach(b => b.onclick = () => { if (typeof FILL !== 'undefined') FILL.stop = true; toast('Stopping after the current item'); });
 };
 
+// ----- a new art style for a story that already exists -----
+async function openRestyle(x) {
+  const full = await fetch('/api/stories/' + x.id).then(r => r.json()).catch(() => ({})), w = x.worldId ? await getWorld(x.worldId) : null;
+  const v = JSON.parse(JSON.stringify(full.artStyle || w?.artStyle || S.artStyle || { model: full.art?.style || S.style || 'anime' })); v.model ||= full.art?.style || 'anime';
+  sheet(`<h3>🎨 Art style: ${esc(x.title)}</h3><p class="hint">Now: <b>${esc(typeof artLabel === 'function' ? artLabel(full.artStyle || { model: full.art?.style }) : full.art?.style || 'default')}</b>. Pick the new look; the art director redoes the story's look and every picture is redrawn.</p><div id="rsPick"></div>
+    <div class="row end"><button class="ghost" id="rsNo">Cancel</button><button class="primary" id="rsGo">Change and redraw</button></div>`);
+  artPicker($('#rsPick'), v, { title: 'New art style' });
+  $('#rsNo').onclick = closeSheet;
+  $('#rsGo').onclick = async () => {
+    if (!modelOk(v.model)) return toast(`${modelName(v.model)} is not downloaded yet (Settings → Picture styles)`);
+    const n = (await fetch(`/api/stories/${x.id}/bible`).then(r => r.json()).catch(() => ({})))?.assets?.queue?.length || 0;
+    if (!(await warnFirst(`Redraw "${x.title}" in ${v.name || modelName(v.model)}?`, [`All ${n || 'its'} pictures are drawn again: cover, faces, full bodies, sprites, expressions, places, enemies, scenes, title cards (roughly ${Math.max(1, Math.round(n * 0.7))} min of GPU).`, 'Her faces will change: the new style draws new faces, and everything after follows them.', 'The cast cards are updated, not duplicated. The story stays playable meanwhile.', 'It goes first in the queue; a story being written steps aside.'], 'Change and redraw'))) return;
+    const r = await fetch(`/api/stories/${x.id}/restyle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artStyle: v, model: v.model, pos: stylePos(v.model), neg: styleNeg(v.model) }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    toast(r.error ? '⚠️ ' + r.error : `🎨 "${x.title}": redrawing ${r.pictures} pictures in the new style`); ctlRefresh?.();
+  };
+}
 // ----- delete with everything that belongs to it -----
 const ndOf = (c) => c?.data?.extensions?.nightdeck || {};
 async function deleteStoryAll(x, ask = true) {
@@ -150,6 +167,9 @@ storyHub = function (x) {
   const body = document.querySelector('#sheet .sbody'); if (!body || $('#hSDel')) return;
   const d = document.createElement('div'); d.className = 'pwrlist'; d.style.marginTop = '10px';
   if (x.worldId && !WORLDS.some(w => w.id === x.worldId)) body.insertAdjacentHTML('beforeend', '<p class="hint warnline">Its world was deleted, so it cannot be played or resumed. Delete it below.</p>');
+  const rs = document.createElement('div'); rs.className = 'pwrlist'; rs.style.marginTop = '10px';
+  rs.innerHTML = '<button class="pwr" id="hSStyle"><b>🎨 Change art style</b><small>Pick a new look and redraw every picture of this story</small></button>'; body.appendChild(rs);
+  $('#hSStyle').onclick = () => openRestyle(x);
   d.innerHTML = '<button class="pwr danger" id="hSDel"><b>🗑 Delete story</b><small>With its cast, playthroughs, pictures and queue items (to the trash folder)</small></button>'; body.appendChild(d);
   $('#hSDel').onclick = async () => { closeSheet(); await deleteStoryAll(x); };
 };
