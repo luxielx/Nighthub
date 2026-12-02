@@ -910,8 +910,16 @@ function voiceFor(c) {
 }
 function setVoiceFor(c, id) { vmap()[c.file] = id; saveSettings(); voiceSig = ''; renderVoiceUI(); }
 const apiVoice = (id) => voices.find(v => v.id === id)?.api || id;
+const SOUND_TAGS = [[/laugh|giggl/, '[laugh]'], [/chuckl/, '[chuckle]'], [/sigh/, '[sigh]'], [/gasp/, '[gasp]'], [/cough/, '[cough]'], [/groan|moan/, '[groan]'], [/sniff/, '[sniff]'], [/clears? (her |his )?throat/, '[clear throat]']];
+const soundTag = (a) => (SOUND_TAGS.find(([re]) => re.test(a.toLowerCase())) || [])[1] || '';
 function speechText(t) {
   t = normQuotes(fill(t));
+  if (voiceInfo?.engine === 'chatterbox') {   // Chatterbox can laugh, sigh and gasp: keep those actions as sound tags, in order
+    const parts = []; const re = /"([^"]+)"|“([^”]+)”|\*([^*]{1,80})\*/g; let m;
+    while ((m = re.exec(t))) { if (m[3] != null) { const g = soundTag(m[3]); if (g && parts[parts.length - 1] !== g) parts.push(g); } else parts.push((m[1] ?? m[2]).trim()); }
+    if (S.speak === 'dialogue' && parts.some(x => !x.startsWith('['))) return parts.join(' ');
+    if (S.speak !== 'dialogue') return t.replace(/\*([^*]{1,80})\*/g, (x, a) => ' ' + soundTag(a) + ' ').replace(/[_~#>`]/g, '').replace(/\s+/g, ' ').trim();
+  }
   if (S.speak === 'dialogue') {
     const parts = []; const re = /"([^"]+)"|“([^”]+)”/g; let m;
     while ((m = re.exec(t))) parts.push((m[1] ?? m[2]).trim());

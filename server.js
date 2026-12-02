@@ -218,6 +218,12 @@ function commandFor(n) {
     const t = CFG.tts, k = CFG.kobold;
     const design = svc.tts.mode === 'design';
     const e = engine();
+    if (!design && e.py === 'chatterbox') {
+      if (!engineInstalled(e)) throw new Error('Chatterbox is not installed yet (Settings → Voices)');
+      const py = (Array.isArray(CFG.comfy.python) ? CFG.comfy.python : [CFG.comfy.python]).find(p => fs.existsSync(p));
+      return { cmd: py, cwd: ROOT, args: [path.join(ROOT, 'tts_chatterbox.py'), '--port', String(t.port), '--voices', VOICES],
+        env: { ...cbEnv(), PYTHONIOENCODING: 'utf-8' } };
+    }
     if (!design && e.py) {
       if (!engineInstalled(e)) throw new Error('GPU voice engine not installed yet (Settings → Voices)');
       const py = (Array.isArray(CFG.comfy.python) ? CFG.comfy.python : [CFG.comfy.python]).find(p => fs.existsSync(p));
@@ -227,7 +233,7 @@ function commandFor(n) {
     const model = path.join(t.dir, design ? t.designModel : e.model);
     const args = ['--nomodel', '--port', String(t.port), '--ttsmodel', model, '--skiplauncher', '--quiet', '--ttsthreads', String(t.threads || 6)];
     if (design || e.tokenizer) args.push('--ttswavtokenizer', path.join(t.dir, t.tokenizer));
-    if (t.gpu || design) args.push('--ttsgpu', '--usevulkan');
+    if (t.gpu || design || e.gpu) args.push('--ttsgpu', '--usevulkan');
     if (!design && e.clone) args.push('--ttsdir', VOICES);
     const need = [model, ...((design || e.tokenizer) ? [path.join(t.dir, t.tokenizer)] : [])];
     for (const f of need) if (!fs.existsSync(f)) throw new Error('Voice model not installed yet (Settings → Voices)');
@@ -328,7 +334,7 @@ const NODE_PHASE = { UNETLoader: 'Loading video model', CLIPLoader: 'Loading tex
 
 async function comfyFree() { try { await req(CFG.comfy.port, '/free', { method: 'POST', body: { unload_models: true, free_memory: true } }); await sleep(1200); } catch (e) {} }
 const LIVE = ['running', 'starting', 'external'];
-const VRAM_OF = { vision: () => 3.3, kobold: () => (runningModel().vram || CFG.koboldVramGB) + (CFG.gpuSafe !== false ? 1.3 : 0) /* full-size KV cache without flash attention */, tts: () => ((engine().py || CFG.tts.gpu) ? engine().vramGB : 0) };
+const VRAM_OF = { vision: () => 3.3, kobold: () => (runningModel().vram || CFG.koboldVramGB) + (CFG.gpuSafe !== false ? 1.3 : 0) /* full-size KV cache without flash attention */, tts: () => ((engine().py || CFG.tts.gpu || engine().gpu) ? engine().vramGB : 0) };
 const PAUSE_ORDER = ['vision', 'tts', 'kobold'];   // cheapest to reload first
 function budgetGB(excluding = []) { return CFG.gpuVramGB - CFG.reserveGB - Object.keys(VRAM_OF).filter(n => LIVE.includes(svc[n].state) && !excluding.includes(n)).reduce((a, n) => a + VRAM_OF[n](), 0); }
 
@@ -444,12 +450,16 @@ const publicJob = (j) => j && ({ id: j.id, kind: j.kind, state: j.state, phase: 
 const ENGINES = {
   qwen06: { label: 'Qwen3-TTS 0.6B · your designed voices (Asian + Western)', model: 'qwen3-tts-0.6b-q8_0.gguf', tokenizer: true, clone: true, vramGB: 1.8 },
   kokoro: { label: 'Kokoro · instant · Western voices only', model: 'Kokoro_no_espeak_Q4.gguf', tokenizer: false, clone: false, vramGB: 0.5 },
+  qwen17: { label: 'Qwen3-TTS 1.7B · more natural, your designed voices (GPU)', model: 'Qwen3-TTS-12Hz-1.7B-Base-q8_0.gguf', tokenizer: true, clone: true, gpu: true, vramGB: 3.2 },
+  chatterbox: { label: 'Chatterbox Turbo · most realistic, laughs and sighs, your designed voices (GPU)', py: 'chatterbox', clone: true, vramGB: 3.5 },
 };
+const CB_OVERLAY = path.join(ROOT, 'tts-gpu', 'chatterbox');
 const engine = () => ENGINES[CFG.tts.engine] || ENGINES.qwen06;
 const HF_DIR = 'E:\\OII\\models\\hf';
 const OVERLAY = path.join(ROOT, 'tts-gpu', 'site');
 const hfDir = (e) => path.join(HF_DIR, e.hf.split('/')[1]);
 function engineInstalled(e) {
+  if (e.py === 'chatterbox') return fs.existsSync(path.join(CB_OVERLAY, '.installed')) && fs.existsSync(path.join(CB_OVERLAY, '.weights'));
   if (e.py) return fs.existsSync(path.join(OVERLAY, '.installed')) && fs.existsSync(path.join(hfDir(e), '.complete'));
   return fs.existsSync(path.join(CFG.tts.dir, e.model)) && (!e.tokenizer || fs.existsSync(path.join(CFG.tts.dir, CFG.tts.tokenizer)));
 }
@@ -666,17 +676,48 @@ async function installGpuEngine(e) {
     fs.writeFileSync(path.join(dir, '.complete'), new Date().toISOString());
   }
 }
+const cbEnv = () => ({ PYTHONPATH: CB_OVERLAY, HF_HOME: path.join(HF_DIR, 'cache'), HF_HUB_DISABLE_SYMLINKS_WARNING: '1', HIP_VISIBLE_DEVICES: '1', CUDA_VISIBLE_DEVICES: '1', TEMP: path.join(ROOT, 'tmp'), TMP: path.join(ROOT, 'tmp') });
+// Chatterbox Turbo on ComfyUI's own ROCm PyTorch: its packages go into an overlay folder (nothing in ComfyUI changes), weights to E:
+async function installChatterbox() {
+  const py = (Array.isArray(CFG.comfy.python) ? CFG.comfy.python : [CFG.comfy.python]).find(p => fs.existsSync(p));
+  if (!py) throw new Error('ComfyUI GPU environment not found');
+  const base = path.join(COMFY_DIR, 'standalone-env', 'python.exe');
+  fs.mkdirSync(CB_OVERLAY, { recursive: true }); fs.mkdirSync(path.join(ROOT, 'tmp'), { recursive: true });
+  const pipIn = (pk) => run(base, ['-m', 'pip', 'install', '--target', CB_OVERLAY, '--no-deps', '--upgrade', '--quiet', '--disable-pip-version-check', ...pk]);
+  if (!fs.existsSync(path.join(CB_OVERLAY, '.installed'))) {
+    setupLog('Installing Chatterbox (ComfyUI\'s AMD PyTorch is reused)…');
+    // pinned like chatterbox wants, minus torch/numpy (ComfyUI's stay)
+    await pipIn(['chatterbox-tts', 'transformers==4.46.3', 'tokenizers==0.20.3', 'diffusers==0.29.0', 'conformer==0.3.2', 'resemble-perth', 's3tokenizer', 'librosa', 'pyloudnorm', 'omegaconf', 'antlr4-python3-runtime==4.9.3', 'einops', 'onnx']);
+    const MOD = { librosa: 'librosa', soundfile: 'soundfile', audioread: 'audioread', soxr: 'soxr', lazy_loader: 'lazy_loader', numba: 'numba', llvmlite: 'llvmlite', pooch: 'pooch', decorator: 'decorator', msgpack: 'msgpack',
+      joblib: 'joblib', sklearn: 'scikit-learn', scipy: 'scipy', future: 'future', perth: 'resemble-perth', s3tokenizer: 's3tokenizer', conformer: 'conformer', diffusers: 'diffusers==0.29.0', omegaconf: 'omegaconf', yaml: 'pyyaml',
+      onnx: 'onnx', einops: 'einops', pyloudnorm: 'pyloudnorm', regex: 'regex', importlib_metadata: 'importlib_metadata', zipp: 'zipp', safetensors: 'safetensors', huggingface_hub: 'huggingface_hub', tqdm: 'tqdm', spacy_pkuseg: 'spacy-pkuseg', pykakasi: 'pykakasi', jaconv: 'jaconv' };
+    for (let i = 0; i < 14; i++) {   // import it; add whatever module is still missing; repeat
+      const out = await new Promise(ok => execFile(py, ['-c', 'import chatterbox.tts_turbo'], { env: { ...process.env, ...cbEnv() }, windowsHide: true, timeout: 180e3 }, (e, so, se) => ok(e ? String(se || e.message) : '')));
+      if (!out) break;
+      const m = out.match(/No module named '([\w.]+)'/); if (!m) throw new Error('Chatterbox does not load: ' + out.trim().split('\n').slice(-2).join(' ').slice(0, 300));
+      const mod = m[1].split('.')[0]; setupLog(`Adding missing package: ${mod}`); await pipIn([MOD[mod] || mod]);
+    }
+    fs.writeFileSync(path.join(CB_OVERLAY, '.installed'), new Date().toISOString());
+  }
+  if (!fs.existsSync(path.join(CB_OVERLAY, '.weights'))) {
+    setupLog('Downloading the Chatterbox Turbo weights (about 1-2 GB, to E:)…'); setup.phase = 'Downloading Chatterbox Turbo weights…';
+    await run(py, ['-c', 'from chatterbox.tts_turbo import ChatterboxTurboTTS as T; T.from_pretrained(device="cpu"); print("ok")'], { env: { ...process.env, ...cbEnv() } });
+    fs.writeFileSync(path.join(CB_OVERLAY, '.weights'), new Date().toISOString());
+  }
+}
 async function installVoices({ redesign = null } = {}) {
   if (setup.state === 'running') return;
   setup.state = 'running'; setup.error = null; setup.log = [];
   try {
     const t = CFG.tts; fs.mkdirSync(t.dir, { recursive: true });
     const wantDesign = engine().clone && (voiceCatalog().some(v => !v.ready) || redesign);
-    if (engine().py) await installGpuEngine(engine());
+    if (engine().py === 'chatterbox') await installChatterbox(); else if (engine().py) await installGpuEngine(engine());
     const files = [...new Set([...(engine().py ? [] : [engine().model]), ...((wantDesign || engine().tokenizer) ? [t.tokenizer] : []), ...(wantDesign ? [t.designModel] : [])])];
     for (const f of files) {
       const dest = path.join(t.dir, f);
       if (fs.existsSync(dest)) continue;
+      const parked = path.join(path.resolve(ROOT, '..'), '_to_delete', f);   // the v20 clean-up parked it: bring it back instead of downloading
+      if (fs.existsSync(parked)) { setupLog(`Restoring ${f} from _to_delete…`); try { fs.renameSync(parked, dest); continue; } catch (e) { setupLog('Could not move it back: ' + e.message); } }
       setupLog(`Downloading ${f}…`);
       let last = 0;
       await download(t.baseUrl + f, dest, (p, got, total) => { setup.progress = p; if (Date.now() - last > 1000) { last = Date.now(); setup.phase = `Downloading ${f}: ${(got / GB).toFixed(2)} / ${(total / GB).toFixed(2)} GB`; } });
