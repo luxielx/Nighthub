@@ -932,6 +932,10 @@ async function fetchLocal(url) {   // /comfy/view?... or /characters/... -> Buff
   if (url.startsWith('/import/tmp/')) return fs.readFileSync(path.join(IMPORT_TMP, safe(decodeURIComponent(url.slice(12)))));
   if (url.startsWith('/characters/covers/')) return fs.readFileSync(path.join(COVERS, safe(decodeURIComponent(url.slice(19)))));
   if (url.startsWith('/characters/')) return fs.readFileSync(path.join(CHARS, safe(decodeURIComponent(url.slice(12)))));
+  if (url.startsWith('/comfy/view?')) {   // straight from disk when we can (ComfyUI may be stopped)
+    const q = new URLSearchParams(url.split('?')[1]), type = q.get('type') || 'output', sub = String(q.get('subfolder') || '').split(/[\\/]/).filter(x => x && x !== '..' && x !== '.').join(path.sep);
+    const f = path.join(SHARED, type, sub, path.basename(q.get('filename') || '')); if (['output', 'input', 'temp'].includes(type) && fs.existsSync(f)) return fs.readFileSync(f);
+  }
   if (url.startsWith('/comfy/')) {
     return new Promise((ok, bad) => http.get({ host: '127.0.0.1', port: CFG.comfy.port, path: url.slice(6) }, res => { const p = []; res.on('data', c => p.push(c)); res.on('end', () => res.statusCode === 200 ? ok(Buffer.concat(p)) : bad(new Error('image not found'))); }).on('error', bad));
   }
@@ -1320,6 +1324,20 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'POST') { const b = JSON.parse(await readBody(r)); if (b.text) { w.push({ char: safe(b.char || ''), text: String(b.text).slice(0, 200), t: Date.now() }); fs.writeFileSync(f, JSON.stringify(w.slice(-200))); } return json(res, 200, { ok: true }); }
     }
 
+    if (p === '/comfy/view' && r.method === 'GET') {   // pictures straight from disk: they keep showing while ComfyUI is stopped to make room for the chat model
+      const q = new URL(r.url, 'http://x').searchParams, type = q.get('type') || 'output';
+      if (['output', 'input', 'temp'].includes(type)) {
+        const name = path.basename(q.get('filename') || ''), sub = String(q.get('subfolder') || '').replace(/\\/g, '/').split('/').filter(x => x && x !== '..' && x !== '.').join(path.sep);
+        const f = path.join(SHARED, type, sub, name), root = path.join(SHARED, type);
+        if (name && f.startsWith(root) && fs.existsSync(f)) {
+          const ext = path.extname(f).toLowerCase(), mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm' }[ext] || 'application/octet-stream';
+          const st = fs.statSync(f), range = r.headers.range && /^bytes=(\d*)-(\d*)$/.exec(r.headers.range);
+          if (range && /^video/.test(mime)) { const a = range[1] ? +range[1] : 0, b = range[2] ? Math.min(+range[2], st.size - 1) : st.size - 1;
+            res.writeHead(206, { 'Content-Type': mime, 'Content-Range': `bytes ${a}-${b}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': b - a + 1, 'Cache-Control': 'max-age=86400' }); return fs.createReadStream(f, { start: a, end: b }).pipe(res); }
+          res.writeHead(200, { 'Content-Type': mime, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'max-age=86400' }); return fs.createReadStream(f).pipe(res);
+        }
+      }
+    }
     if (p === '/comfy' || p.startsWith('/comfy/')) return proxy(r, res, 'comfy', '/comfy');
     if (p === '/tts' || p.startsWith('/tts/')) { if (svc.tts.mode === 'design') return json(res, 503, { error: 'paused', service: 'tts', message: 'Designing voices…' }); return proxy(r, res, 'tts', '/tts'); }
 

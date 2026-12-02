@@ -38,6 +38,10 @@ show = function (v, keep) {
 openCtl = () => show('hub');
 closeCtl = () => {};
 // ----- Gacha tab -----
+function gachaFallbackArt(d) {   // a world with no cover and no drawn people yet: borrow a story cover from that world
+  const wid = d.scope.startsWith('world:') ? d.scope.slice(6) : null, st = wid && (ST?.list || []).find(s => s.worldId === wid && s.cover);
+  return st?.cover || WORLDS.find(w => w.id === wid)?.cover || null;
+}
 async function renderGacha() {
   const box = $('#view-gacha .gbody'); if (!box) return;
   if (!WORLDS.length) await listWorlds(); if (typeof listStories === 'function') await listStories();
@@ -47,7 +51,7 @@ async function renderGacha() {
   const ok = data.filter(d => d?.v && !d.v.error);
   if (!ok.length) { box.innerHTML = '<p class="hint">No banners yet. Finish a story in the writers\' room or make a world.</p>'; return; }
   const featuredOf = (v) => (v.banners || []).find(b => b.isFeatured) || (v.banners || []).find(b => b.unlocked);
-  const card = (d) => { const b = featuredOf(d.v), f = b?.featuredUnits?.[0], art = f?.body || f?.portrait || b?.cover || d.v.cover;
+  const card = (d) => { const b = featuredOf(d.v), f = b?.featuredUnits?.[0], art = f?.body || f?.portrait || b?.cover || d.v.cover || (d.v.pool || []).find(u => u.portrait)?.portrait || gachaFallbackArt(d);
     const locked = (d.v.banners || []).filter(x => !x.unlocked).length, past = (d.v.banners || []).filter(x => x.past).length;
     return `<button class="gcard" data-scope="${esc(d.scope)}"><div class="gart" ${art ? `style="background-image:url('${art}')"` : ''}></div>
       <div class="ginfo"><em>${d.kind === 'story' ? '📖 Story' : '🌍 World'}${d.sub ? ' · ' + esc(d.sub) : ''}</em><b>${esc(d.title)}</b>

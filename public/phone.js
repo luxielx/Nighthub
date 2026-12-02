@@ -70,13 +70,16 @@ function threadText(msgs, c) {
     return `${m.from === 'her' ? c.name : S.user}: ${m.img ? '[photo] ' : ''}${m.text}${read}`;
   }).join('\n');
 }
+const OOC_META = /\b(as an ai|language model|i can'?t (generate|write|continue|roleplay)|i cannot (generate|write)|could you (share|provide) the (previous|earlier)|i'?m happy to:|i don'?t have (the )?context)\b/i;
 const STRAY_TAG = /^\[\s*(mood\s*:)?\s*[a-z ]{2,20}\]$/i;
 function parseTexts(t, c, dev) {
   const out = [];
   for (let l of String(t || '').replace(new RegExp('^' + c.name + '\\s*:\\s*', 'gim'), '').replace(/\*([^*]+)\*/g, (x, a) => /\b(sends?|sent|attaches?|shares?)\b.*\b(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\b/i.test(a) ? '\n(' + a + ')\n' : '').split(/\n+/)) {
     l = l.trim().replace(/^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?\s*[-–:]?\s*/i, '').replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), '').replace(/^\(\s*([^\w\s]{1,6})\s*\)$/u, '$1').trim();   // timestamps the model imitates, "(😏)" -> "😏"
     if (STRAY_TAG.test(l) && !/^\[(photo|selfie|video)/i.test(l)) continue;
-    if (/^\[[^\]]{3,}\]$/.test(l) && !/^\[(photo|selfie|video)/i.test(l)) continue;   // "[i can hear you typing]": a stage direction, not a text
+    if (/^\[[^\]]{3,}\]$/.test(l) && !/^\[(photo|selfie|video)/i.test(l)) continue;
+    if (/^\(?[\p{Extended_Pictographic}\uFE0F\u200D\s]*\)?$/u.test(l) && /^\(/.test(l)) continue;   // "(😏)": an emoji in brackets is a stage note
+    if (/^\[?\d{1,2}:\d{2}\s*(am|pm)?\]?$/i.test(l)) continue;   // a bare timestamp   // "[i can hear you typing]": a stage direction, not a text
     if (/^\((?!\s*(she\s+)?(sends?|sent|attaches?|shares?)\b).{3,}\)$/i.test(l)) l = l.slice(1, -1).trim();   // "(You know I was joking)" -> a plain text   // a stray mood tag like [annoyed]
     l = l.replace(/^["“]|["”]$/g, ''); if (!l || l.length > 400 || /^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?$/i.test(l)) continue;
     const said = l.match(/^[\[(*]?\s*(?:she\s+|\w+\s+)?(?:sends?|sent|attaches?|shares?)\s+(?:you\s+)?(?:a|an|another)?\s*(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\s*(?:of|showing|:)?\s*(.*?)[\])*.]*$/i);   // "(She sends a gif of ...)" is a picture too
@@ -114,6 +117,10 @@ async function herReply(c, opener = false) {
       turns.push({ role: 'user', content: `(${S.user} has not replied yet${gap ? ` (${typeof gapText === 'function' ? gapText(gap) : Math.round(gap / 6e4) + ' min'} since your last text)` : ''}. ${hers ? `Your last text was: "${hers.slice(-200)}". ` : ''}Send ${c.name}'s follow-up as ${S.user}'s silence would make her feel; do not answer your own question or speak for him. ${rules})` });
     }
     raw = await llmTurns([{ role: 'system', content: textSystem(c, dev) }, ...turns], 160, 0.85);
+  }
+  if (OOC_META.test(raw || '')) {   // the model stepped out of character ("Sorry, I can't generate messages as…"): one firm retry, else stay quiet
+    raw = await llmTurns([{ role: 'system', content: textSystem(c, dev) }, { role: 'user', content: `(Roleplay text messages. You ARE ${c.name}, texting ${S.user} on your phone right now. Write 1-3 short texts in her voice, one per line, about her day or what you two last talked about. Nothing else.)` }], 120, 0.8);
+    if (OOC_META.test(raw || '')) return [];
   }
   const out = parseTexts(raw, c, dev).map((m, i) => ({ ...m, t: Date.now() + i, read: PHONE.open && PHONE.file === c.file }));
   if (!out.length) return [];
