@@ -98,6 +98,8 @@ async function remakePicture(src) {
   const st = styleById(meta.style || fromPng?.id || S.style); let base = String(meta.prompt || png?.['6']?.inputs?.text || '').trim(); const q = stylePos(st.id);
   if (q && base.startsWith(q)) base = base.slice(q.length).replace(/^\s*,\s*/, '');
   base = base.replace(/,\s*\((soft even lighting|clear face)[^)]*\)(,\s*\([^)]*\))*(,\s*centered composition)?/gi, '').replace(/,\s*adult\s*$/i, '').trim();   // our automatic additions come back on their own
+  const qs = new Set(q.split(',').map(t => t.trim().toLowerCase()).concat(['adult']));   // the quality words are put back in front by the dialog: keep each tag once
+  base = [...new Set(base.split(',').map(t => t.trim()).filter(t => t && !qs.has(t.toLowerCase())))].join(', ');
   if (!base && c) base = `solo, 1girl, ${await charTags(c)}, upper body, looking at viewer`;
   const seed = png?.['3']?.inputs?.seed;
   const img = new Image(); img.src = src; try { await img.decode(); } catch (e) {}

@@ -861,10 +861,11 @@ function fxPanel(root, getStyle) {
     if (t('steps')) { t('steps').placeholder = st.steps || 28; t('cfg').placeholder = st.cfg || 5; t('detailW').placeholder = st.fx?.detailW ?? (st.realism ? 1 : 0.5);
       t('sampler').options[0].text = `Recommended (${st.sampler || 'euler_ancestral'})`; t('scheduler').options[0].text = `Recommended (${st.scheduler || 'normal'})`; }
     root.querySelectorAll('.fxbox input').forEach(i => i.onchange = sum); sum(); };
-  const pics = (typeof gallery !== 'undefined' ? gallery : []).filter(x => x.kind === 'img' && x.url).slice(0, 12);
-  root.querySelectorAll('.gdpick').forEach(p => { const k = p.dataset.ref, ok = addonOk(k === 'pose' ? 'pose' : 'styleref');
+  let pics = (typeof gallery !== 'undefined' ? gallery : []).filter(x => x.kind === 'img' && x.url).slice(0, 24);
+  const fill = () => root.querySelectorAll('.gdpick').forEach(p => { const k = p.dataset.ref, ok = addonOk(k === 'pose' ? 'pose' : 'styleref');
     p.innerHTML = ok ? (pics.length ? pics.map((x, i) => `<img src="${x.url}" data-pi="${i}" data-nozoom>`).join('') : '<small class="hint">No pictures in your gallery yet.</small>') : '';
     p.querySelectorAll('img').forEach(im => im.onclick = () => { const on = refs[k] === pics[+im.dataset.pi].url; refs[k] = on ? null : pics[+im.dataset.pi].url; p.querySelectorAll('img').forEach(x => x.classList.toggle('on', !on && x === im)); }); });
+  fill(); if (!pics.length) fetch('/api/allpics').then(r => r.json()).then(j => { pics = (j.pics || j.items || j || []).filter(x => x.kind === 'img' && x.url).slice(0, 24); if (pics.length && root.isConnected) fill(); }).catch(() => {});
   render();
   const tune = () => { const o = {}; root.querySelectorAll('[data-t]').forEach(el => { const k = el.dataset.t;
     if (el.type === 'checkbox') { if (!el.checked) o[k] = false; } else if (el.value !== '') o[k] = el.type === 'number' ? +el.value : el.value; }); return o; };
