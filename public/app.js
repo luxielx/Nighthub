@@ -258,7 +258,7 @@ function renderMsgs() {
     const av = isUser ? `<div class="ini av">${esc(S.user[0] || 'U')}</div>` : (mav && !(isGroup() && !m.who) ? `<img class="av" src="${mav}">` : `<div class="ini av">${esc(isGroup() && !m.who ? '✦' : mc.name[0])}</div>`);
     return `<div class="m ${isUser ? 'user' : ''} ${i >= renderedCount ? 'new' : ''}">${av}<div><div class="who">${esc(nameOf(m))}</div>
       ${m.away ? '<div class="awaytag">📱 while you were away</div>' : ''}<div class="bub ${m.streaming ? 'typing' : ''}" data-mi="${i}">${m.wait && !m.text ? `<span class="waiting">${esc(m.wait)}</span>` : (m.role !== 'user' ? speakerHtml(m.text) : fmt(m.text))}${m.media?.length ? `<div class="media">${mediaHtml(m.media, 0, i)}</div>` : ''}</div>
-      ${m.rpg?.length ? `<div class="rpgnotes">${m.rpg.map(esc).join(' · ')}</div>` : ''}${!isUser && typeof storyChoicesHtml === 'function' ? storyChoicesHtml(i) : ''}
+      ${m.rpg?.length ? `<div class="rpgnotes">${m.rpg.map(esc).join(' · ')}</div>` : ''}${!isUser && typeof storyChoicesHtml === 'function' ? storyChoicesHtml(i) : ''}${!isUser && typeof storyFightHtml === 'function' ? storyFightHtml(i) : ''}
       ${m.streaming ? '' : `<div class="macts"><button data-edit="${i}" title="Edit">✏️</button><button data-delm="${i}" title="Delete">🗑</button>${!isUser && m.text && voiceOn() ? `<button class="speakbtn" data-speak="${i}" title="Read aloud">🔊</button>` : ''}${!isUser && i === msgs.length - 1 && i > 0 ? `<button data-cont="${i}" title="Keep writing this reply">➜</button><button data-regen="1" title="Another reply">⟳</button>` : ''}</div>`}</div></div>`;
   }).join('');
   renderedCount = msgs.length;

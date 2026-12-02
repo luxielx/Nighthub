@@ -22,9 +22,12 @@ async function battleTab() {
 // ----- start a fight -----
 async function openBattle(scope, n) {
   const d = await bApi('/start', { scope, n }); if (d.error) return toast('⚠️ ' + d.error);
+  return openBattleWith(scope, n, d);
+}
+async function openBattleWith(scope, n, d, story = null) {
   const unit = (u, side, i) => {
     const k = u.kit || {}, st = u.stats;
-    return { side, i, id: u.id, name: u.name, file: u.file || null, img: u.sprite || null, portrait: u.portrait || u.art || null, art: u.art || null, boss: !!u.boss,
+    return { side, i, id: u.id, name: u.name, hero: !!u.hero, file: u.file || null, img: u.sprite || null, portrait: u.portrait || u.art || null, art: u.art || null, boss: !!u.boss,
       el: k.element || '', cls: k.class || 'striker', row: /back/i.test(k.row || '') ? 'back' : 'front', skills: (k.skills || []).slice(0, 3).map(s => ({ ...s, kind: B_KIND[s.kind] ? s.kind : 'damage', cd: Math.max(2, Math.min(6, +s.cd || 3)), power: Math.max(1, Math.min(5, +s.power || 3)) })),
       maxhp: Math.round(st.hp * B_HP), hp: Math.round(st.hp * B_HP), atk: st.atk, def: st.def, spd: st.spd, shield: 0, fx: [], cds: {}, av: 10000 / st.spd, lvl: u.lvl };
   };
@@ -33,7 +36,7 @@ async function openBattle(scope, n) {
   // cut-out sprites for card characters (made by the background remover), when they exist
   if (d.buff?.atk) A.forEach(u => u.fx.push({ stat: 'atk', mult: d.buff.atk, turns: 99 }));   // battle tonic
   if (d.buff?.shield) A.forEach(u => u.shield = Math.round(u.maxhp * d.buff.shield));        // guard charm
-  BTL = { scope, d, n: d.stage.n, A, E, revive: d.buff?.revive || 0, els: d.elements || [], auto: !!d.auto, speed: d.speed || 1, round: 1, log: [], over: false, waiting: null, skip: false };
+  BTL = { scope, d, n: d.stage.n, story, A, E, revive: d.buff?.revive || 0, els: d.elements || [], auto: !!d.auto, speed: d.speed || 1, round: 1, log: [], over: false, waiting: null, skip: false };
   renderBattle(); if (typeof sfx === 'function') sfx('battle');
   await bSleep(700); battleLoop();
 }
@@ -53,7 +56,7 @@ const stat = (u, k) => u[k] * u.fx.filter(f => f.stat === k).reduce((m, f) => m 
 
 // ----- rendering -----
 function bUnitHtml(u) {
-  const pic = u.img ? `<img class="bsprite" src="${u.img}">` : u.portrait ? `<div class="bframe"><img src="${u.portrait}"></div>` : `<div class="bframe bfoe">${elIcon(u.el) || '👹'}<b>${esc(u.name[0] || '?')}</b></div>`;
+  const pic = u.hero && !u.portrait ? `<div class="bframe bhero">⭐<b>${esc(u.name[0] || '?')}</b></div>` : u.img ? `<img class="bsprite" src="${u.img}">` : u.portrait ? `<div class="bframe"><img src="${u.portrait}"></div>` : `<div class="bframe bfoe">${elIcon(u.el) || '👹'}<b>${esc(u.name[0] || '?')}</b></div>`;
   return `<div class="bu ${u.side} ${u.row} ${u.boss ? 'boss' : ''} ${u.hp <= 0 ? 'ko' : ''}" id="bu_${u.side}${u.i}" data-bt="${u.side}${u.i}">
     ${pic}<div class="bbar"><i style="width:${100 * u.hp / u.maxhp}%"></i>${u.shield ? `<s style="width:${Math.min(100, 100 * u.shield / u.maxhp)}%"></s>` : ''}</div>
     <div class="bname">${elIcon(u.el)} ${esc(u.name)} <small>Lv${u.lvl}</small></div>
@@ -193,6 +196,19 @@ async function doAction(u, act) {
 }
 async function finish(won, why) {
   BTL.over = true; BTL.skip = false; [...BTL.A, ...BTL.E].forEach(refreshUnit);
+  if (BTL.story) {   // a fight inside a story: small rewards, then back to the narrator with the result
+    const st = BTL.story, d = BTL.d; let r = null; if (won) r = await bApi('/storywin', { scope: BTL.scope, lvl: d.stage.lvl, boss: d.stage.boss }).catch(() => null);
+    if (typeof sfx === 'function') sfx(won ? 'level' : 'fail');
+    const hurt = BTL.A.map(u => `${u.name} ${u.hp <= 0 ? 'down' : Math.round(u.hp / u.maxhp * 100) + '% HP'}`).join(', ');
+    const res = { won, why: why || '', rounds: BTL.round, allies: hurt, foesLeft: BTL.E.filter(u => u.hp > 0).map(u => u.name), mvp: [...BTL.A].filter(u => u.hp > 0).sort((a, b) => b.hp / b.maxhp - a.hp / a.maxhp)[0]?.name || '' };
+    const box = document.createElement('div'); box.className = 'bresult ' + (won ? 'win' : 'lose');
+    box.innerHTML = `<h1>${won ? 'VICTORY' : 'DEFEAT'}</h1><p>${won ? 'You won the fight.' : esc(why || 'Your side fell.')}</p>${won && r?.items ? `<div class="brew"><span>🪙 +${fmtJ(r.items.credits)} · 📘 +${r.items.books}</span>${r.drops?.length ? `<span>🎒 ${esc(r.drops.join(', '))}</span>` : ''}</div>` : ''}
+      <p class="hint">${esc(hurt)}</p><div class="row wrap" style="justify-content:center"><button class="primary" id="bStory">📖 Back to the story</button>${won ? '' : '<button class="ghost" id="bRetry">↻ Try again</button>'}</div>`;
+    $('#battleScr').appendChild(box);
+    $('#bStory').onclick = () => { closeBattle(); st.done(res); };
+    const rt = $('#bRetry'); if (rt) rt.onclick = () => { const sc = BTL.scope, dd = BTL.d; closeBattle(); openBattleWith(sc, 0, dd, st); };
+    return;
+  }
   let r = null; if (won) { r = await bApi('/win', { scope: BTL.scope, n: BTL.n }).catch(() => null); if (r?.jade != null) JADE.cache[BTL.scope] = r.jade; }
   if (typeof sfx === 'function') sfx(won ? 'level' : 'fail');
   const items = r?.items ? Object.entries(r.items).map(([k, v]) => `${ITEMS[k]?.[0] || ''} +${fmtJ(v)}`).join(' · ') : '';

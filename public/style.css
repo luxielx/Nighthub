@@ -1101,3 +1101,5 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 
 .invscopes{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 14px}.invscopes button{border:1px solid var(--line,rgba(255,255,255,.12));background:var(--card2);color:var(--txt);border-radius:16px;padding:5px 12px;font-size:12.5px;cursor:pointer}.invscopes button.on{background:var(--acc);color:#fff;border-color:transparent}
 #view-inv{overflow-y:auto}
+
+.sfight{margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid rgba(248,113,113,.4);background:rgba(248,113,113,.08);display:flex;flex-direction:column;gap:8px}.sfight b{font-size:13px}

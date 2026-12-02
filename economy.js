@@ -112,6 +112,40 @@ module.exports = function economy(ctx) {
     const bv = battleView(scope); if (!bv.allies.length) throw new Error('Nobody on your team yet: warp first');
     return { ...bv, stage: p, enemies: p.foes.map((f, i) => foeUnit(f, p.lvl, bd.els, i)), stages: undefined, buff: w.battleBuff || null };
   }
+  // ----- a fight that breaks out inside a story: enemies from the scene, your team + you, no stage progress -----
+  const BOSSY = /\b(boss|captain|leader|lord|lady|queen|king|chief|commander|master|warlord|alpha|elite|general)\b/i;
+  const NUMW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, several: 3, some: 2, pair: 2, couple: 2, few: 3, pack: 4, group: 4, horde: 5 };
+  function storyFoes(bd, desc) {
+    const parts = String(desc || 'an enemy').split(/,|;|\band\b|\bwith\b|\+/i).map(x => x.trim()).filter(Boolean).slice(0, 4), out = [];
+    for (const p of parts) {
+      const m = p.match(/^(\d+|a|an|one|two|three|four|five|several|some|pair of|couple of|few|pack of|group of|horde of)\s+/i);
+      let n = m ? (+m[1] || NUMW[m[1].toLowerCase().split(' ')[0]] || 1) : 1; const name0 = (m ? p.slice(m[0].length) : p).replace(/^(the|of)\s+/i, '').trim().slice(0, 40) || 'Enemy';
+      const words = name0.toLowerCase().split(/\W+/).filter(w => w.length > 3), known = bd.foes.find(f => words.some(w => f.name.toLowerCase().includes(w.replace(/s$/, ''))));
+      const boss = BOSSY.test(name0) || !!known?.boss; n = boss ? 1 : Math.min(n, 4);
+      const nice = (t) => t.replace(/\b\w/g, c => c.toUpperCase()).replace(/s$/, n > 1 ? '' : 's');
+      for (let i = 0; i < n && out.length < 5; i++) out.push({ ...(known || {}), name: n > 1 ? `${nice(known?.name || name0)} ${String.fromCharCode(65 + i)}` : (known?.name || nice(name0)), boss });
+    }
+    return out.length ? out : [{ name: 'Enemy' }];
+  }
+  function heroUnit(scope, els, lvl) {
+    const [kind, id] = scope.split(':'); let p = {};
+    if (kind === 'story') p = (readJSON(path.join(SDIR, safe(id) + '.json')) || {}).protagonist || {};
+    const r = p.role || {}, kit = autoKit({ name: p.name || 'You', role: `${r.abilities || ''} ${r.concept || ''} ${r.name || ''}` }, els);
+    return { id: 'hero', name: p.name || 'You', hero: true, portrait: null, rarity: 'SSR', lvl, kit, stats: unitStats({ rarity: 'SSR', lvl }, kit) };
+  }
+  function battleStory(scope, desc, ep) {
+    const w = W(scope), bd = battleData(scope), bv = battleView(scope);
+    const lv = bv.allies.length ? Math.round(bv.allies.reduce((a, u) => a + (u.lvl || 1), 0) / bv.allies.length) : Math.max(1, 1 + (+ep || 1) * 3);
+    const foes = storyFoes(bd, desc), boss = foes.some(f => f.boss), flvl = Math.max(1, lv + (boss ? 2 : 0) + Math.min(6, (+ep || 1) - 1));
+    const allies = [heroUnit(scope, bd.els, Math.max(lv, 1 + (+ep || 1) * 3)), ...bv.allies].slice(0, 5);
+    return { ...bv, allies, stage: { n: 0, story: true, lvl: flvl, boss, desc: String(desc || '').slice(0, 120) }, enemies: foes.map((f, i) => foeUnit(f, flvl, bd.els, i)), stages: undefined, buff: w.battleBuff || null };
+  }
+  function battleStoryWin(scope, lvl, boss) {
+    const w = W(scope), items = { credits: 500 + (+lvl || 1) * 50, books: boss ? 3 : 1 };
+    for (const [k, v] of Object.entries(items)) w.inv[k] = (w.inv[k] || 0) + v;
+    const drops = dropFor(scope, 'battle', { boss: !!boss }); delete w.battleBuff; persist();
+    return { items, drops, jade: w.jade };
+  }
   function battleWin(scope, n) {
     const w = W(scope); n = Math.max(1, Math.min(STAGES, +n || 1)); const first = n > (w.cleared || 0); const boss = n % 5 === 0;
     if (n > (w.cleared || 0) + 1) throw new Error('Stage locked');
@@ -356,6 +390,8 @@ module.exports = function economy(ctx) {
       if (p === '/api/inv/tastes' && r.method === 'POST') { const b = await body(); json(res, 200, tastes(String(b.who || ''), String(b.text || ''))); return true; }
       if (p === '/api/inv/buy' && r.method === 'POST') { const b = await body(); json(res, 200, buyItem(scopeOf(b) || 'home:main', b.id, b.qty)); return true; }
       if (p === '/api/battle' && r.method === 'GET') { const u = new URL(r.url, 'http://x'); json(res, 200, battleView(u.searchParams.get('scope') || '')); return true; }
+      if (p === '/api/battle/story' && r.method === 'POST') { const b = await body(); json(res, 200, battleStory(scopeOf(b), b.desc, b.ep)); return true; }
+      if (p === '/api/battle/storywin' && r.method === 'POST') { const b = await body(); json(res, 200, battleStoryWin(scopeOf(b), b.lvl, b.boss)); return true; }
       if (p === '/api/battle/start' && r.method === 'POST') { const b = await body(); json(res, 200, battleStart(scopeOf(b), b.n)); return true; }
       if (p === '/api/battle/win' && r.method === 'POST') { const b = await body(); json(res, 200, battleWin(scopeOf(b), b.n)); return true; }
       if (p === '/api/battle/prefs' && r.method === 'POST') { const b = await body(), w = W(scopeOf(b)); if ('auto' in b) w.auto = !!b.auto; if (b.speed) w.speed = Math.max(1, Math.min(4, +b.speed)); persist(); json(res, 200, { ok: true }); return true; }

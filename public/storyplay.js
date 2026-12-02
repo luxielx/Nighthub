@@ -126,3 +126,23 @@ document.addEventListener('click', (ev) => {
 // load the hidden plan when a story playthrough is opened
 const _openChar0 = openChar;
 openChar = async function (c, go) { const r = await _openChar0(c, go); if (c?.data?.extensions?.nightdeck?.rpg?.story) { await loadStoryPlay(c.data.extensions.nightdeck.rpg.story); renderMsgs(); } return r; };
+// ---------- ⚔ a fight in the story: played as a team battle, the narrator gets the result ----------
+const teamFightOk = () => storyActive() && typeof openBattleWith === 'function';
+function storyFightHtml(i) {
+  const m = msgs[i]; if (!m?.fight || m.fight.done || m.role === 'user') return '';
+  return `<div class="sfight"><b>⚔ A fight breaks out: ${esc(m.fight.desc)}</b><div class="row wrap"><button class="primary sm" data-sfight="${i}">⚔ Fight it out</button><button class="ghost sm" data-sfskip="${i}">📖 Let the story decide</button></div></div>`;
+}
+function fightResultText(m, r) {
+  const who = m.fight.desc;
+  return r.won ? `⚔ Fight against ${who}: VICTORY after ${r.rounds} rounds. ${r.allies}.${r.mvp ? ' Strongest at the end: ' + r.mvp + '.' : ''} (Narrate how the fight ends and what happens right after. No new fight.)`
+    : `⚔ Fight against ${who}: DEFEAT after ${r.rounds} rounds. ${r.allies}. Still standing: ${r.foesLeft.join(', ') || 'the enemy'}. (Narrate the defeat and a real consequence: wounded, captured, forced to flee or rescued at a cost. The story goes on.)`;
+}
+document.addEventListener('click', async (ev) => {
+  const f = ev.target.closest?.('[data-sfight]'), sk = ev.target.closest?.('[data-sfskip]'); if (!f && !sk) return;
+  const i = +(f || sk).dataset[f ? 'sfight' : 'sfskip'], m = msgs[i]; if (!m?.fight || m.fight.done) return;
+  if (sk) { m.fight.done = { skipped: true }; systemLine(`⚔ The fight against ${m.fight.desc} plays out in the story. (Narrate the whole fight and decide the outcome fairly from who is stronger.)`); saveChat(); renderMsgs(); return narrateShort(); }
+  const scope = 'story:' + storyId();
+  const d = await fetch('/api/battle/story', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope, desc: m.fight.desc, ep: SS().ep }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+  if (d.error) return toast('⚠️ ' + d.error);
+  openBattleWith(scope, 0, d, { done: async (r) => { m.fight.done = r; systemLine(fightResultText(m, r)); saveChat(); renderMsgs(); await narrateShort(); } });
+});

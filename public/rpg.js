@@ -161,6 +161,7 @@ function rpgApplyTags(text) {
   const h = R(), notes = []; let check = null;
   for (const [, k, raw] of text.matchAll(TAG)) {
     const a = raw.split('|').map(s => s.trim()), num = (x, lo, hi) => Math.max(lo, Math.min(hi, parseInt(x, 10) || 0));
+    if (k === 'enemy' && a[0] && typeof storyActive === 'function' && storyActive() && typeof teamFightOk === 'function' && teamFightOk()) { window.__storyFight = (window.__storyFight ? window.__storyFight + ', ' : '') + a[0].slice(0, 60); continue; }
     if (k === 'enemy' && !h.enemy && a[0]) { const L = h.lvl; h.enemy = { n: a[0].slice(0, 40), hp: Math.round(num(a[1], 4, 10 + L * 8) * DF().foe), atk: Math.round(num(a[2], 1, 4 + L) * Math.sqrt(DF().foe)), def: num(a[3], 8, 13 + L) + Math.round(DF().dc / 2) }; h.enemy.max = h.enemy.hp; notes.push(`⚔ ${h.enemy.n} attacks!`); }
     else if (k === 'loot' && a[0]) { const t = ['weapon', 'armor', 'potion', 'item'].includes(a[1]) ? a[1] : 'item'; const v = num(a[2], 0, t === 'potion' ? 20 : 2 + h.lvl); const ex = item(a[0]);
       if (ex) ex.q = (ex.q || 1) + 1; else h.inv.push({ n: a[0].slice(0, 40), t, v, q: 1 }); notes.push(`🎒 +${a[0]}`); }
@@ -225,6 +226,7 @@ async function rpgAfter(target) {
   if (!R().timeTagged && !target.text.startsWith('🎲')) advanceTime(Math.max(3, Math.min(240, +window.__rpgJ?.minutes || 10)), notes);   // the clock always moves a little
   if (window.__rpgJ) rpgAttitude(window.__rpgJ, notes);
   if (window.__rpgJ?.remember && typeof rememberFacts === 'function') rememberFacts(window.__rpgJ.remember);
+  if (window.__storyFight) { target.fight = { desc: window.__storyFight }; window.__storyFight = null; }
   if (typeof storyActive === 'function' && storyActive()) await storyDirector(window.__rpgJ || {}, target);
   if (window.__rpgJ && typeof worldLearn === 'function') await worldLearn(window.__rpgJ, notes);
   target.text = clean; if (notes.length) target.rpg = notes;
