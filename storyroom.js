@@ -410,12 +410,13 @@ function cleanTags(t, gender) {
     for (const id of ['30', '34', '9']) { const n = wf[id]?.inputs; if (!n) continue; for (const key of ['image', 'images']) if (Array.isArray(n[key]) && n[key][0] === '8') n[key] = ['45', 0]; }   // the face fix and the saved picture use the sharp version
   }
   function sdxl(s, pos, w, h, face, opt = {}) {
-    const st = (ctx.STYLES || []).find(x => x.id === s.art?.style) || (ctx.STYLES || [])[0] || {};
+    const OV = curAsset?.artStyle?.model ? curAsset.artStyle : null;   // a redo drawn in another style / model than the story
+    const st = (ctx.STYLES || []).find(x => x.id === (OV?.model || s.art?.style)) || (ctx.STYLES || [])[0] || {};
     const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : 'person';
-    const AS = s.artStyle?.tags ? s.artStyle : null;   // the art style picked for this story (or its world): first, so every picture shares it
+    const AS = OV ? (OV.tags ? OV : null) : s.artStyle?.tags ? s.artStyle : null;   // the art style picked for this story (or its world): first, so every picture shares it
     const rules = artRules(AS, A, kind);
-    const Q = s.art?.pos || st.pos || STYLE_FALLBACK.pos;   // Animagine: quality tags last; Illustrious/Noob: first
-    const P = (st.id === 'anime' || s.art?.style === 'anime') ? `${pos}${rules ? ', ' + rules : ''}, ${Q}, adult` : `${Q}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${s.art?.neg || st.neg || STYLE_FALLBACK.neg}${avoidTags(A.avoid, kind)}${AS?.neg ? ', ' + AS.neg : ''}, child, loli, shota, aged down, childish body, childish proportions${kind === 'person' ? ', bad hands, deformed hands, extra fingers, fused fingers, (multiple views, character sheet, expression chart, reference sheet, collage, grid, split screen, comic, panels, multiple girls, 2girls, 3girls:1.3)' : ''}`;
+    const Q = (OV ? st.pos : s.art?.pos || st.pos) || STYLE_FALLBACK.pos;   // Animagine: quality tags last; Illustrious/Noob: first
+    const P = (st.id === 'anime') ? `${pos}${rules ? ', ' + rules : ''}, ${Q}, adult` : `${Q}, ${pos}${rules ? ', ' + rules : ''}, adult`, N = `${(OV ? st.neg : s.art?.neg || st.neg) || STYLE_FALLBACK.neg}${avoidTags(A.avoid, kind)}${AS?.neg ? ', ' + AS.neg : ''}, child, loli, shota, aged down, childish body, childish proportions${kind === 'person' ? ', bad hands, deformed hands, extra fingers, fused fingers, (multiple views, character sheet, expression chart, reference sheet, collage, grid, split screen, comic, panels, multiple girls, 2girls, 3girls:1.3)' : ''}`;
     const clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
     const wf = { '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } }, '5': { class_type: 'EmptyLatentImage', inputs: { width: w, height: h, batch_size: 1 } },
       '6': { class_type: 'CLIPTextEncode', inputs: { text: P, clip } }, '7': { class_type: 'CLIPTextEncode', inputs: { text: N, clip } },
@@ -566,7 +567,7 @@ function cleanTags(t, gender) {
     // b.only: { kinds: ['cover','portrait','card','location','foe','cg'], who: [girl names] } = redraw just those; nothing given = everything
     const O = b.only && Array.isArray(b.only.kinds) ? b.only : null;
     const pick = (a) => !O || (O.kinds.includes(a.k) && (a.k !== 'portrait' || !Array.isArray(O.who) || O.who.includes(a.who)));
-    for (const a of s.assets?.queue || []) if (pick(a)) { a.done = false; a.redo = true; a.restyle = true; delete a.failed; delete a.editPos; delete a.editNeg; }   // restyle: a redraw, not picture redos
+    for (const a of s.assets?.queue || []) if (pick(a)) { a.done = false; a.redo = true; a.restyle = true; delete a.artStyle; delete a.failed; delete a.editPos; delete a.editNeg; }   // restyle: a redraw, not picture redos
     if (s.assets) { if (!O) s.assets.faces = {}; else for (const a of s.assets.queue || []) if (a.k === 'portrait' && pick(a) && s.assets.faces) delete s.assets.faces[a.who]; s.assets.bodies = {}; }
     s.job = { ...(s.job || {}), stage: STAGES.indexOf(s.job?.stage || 'concept') >= STAGES.indexOf('artdir') ? 'artdir' : s.job?.stage || 'concept' };
     s.repainting = true;
@@ -652,6 +653,7 @@ function cleanTags(t, gender) {
       const failed = Array.isArray(b.items) ? b.items.map(i => Q[+i]).filter(Boolean) : Q.filter(a => a.failed);   // chosen pictures, or every failed one
       if (!failed.length) { json(res, 200, { ...summary(s), repaint: 0 }); return true; }
       failed.forEach(a => { a.redo = true; delete a.restyle; });
+      for (const [i, st] of Object.entries(b.styles || {})) { const a = Q[+i]; if (a && st && typeof st === 'object' && st.model) a.artStyle = { model: String(st.model), preset: st.preset || '', name: String(st.name || '').slice(0, 60), tags: String(st.tags || '').slice(0, 400), neg: String(st.neg || '').slice(0, 300) }; }   // this picture in another style / model
       for (const [i, pr] of Object.entries(b.prompts || {})) { const a = Q[+i]; if (a && pr) { if (typeof pr.pos === 'string' && pr.pos.trim()) a.editPos = pr.pos.slice(0, 4000); if (typeof pr.neg === 'string' && pr.neg.trim()) a.editNeg = pr.neg.slice(0, 4000); } }
       failed.forEach(a => { a.done = false; delete a.failed; });
       s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id);
