@@ -43,7 +43,7 @@ function dateOdds(c, ticket = false) {
 // "Our story" sheet
 async function openOurStory(c) {
   await relLoad(); const s = relOf(c.file), st = (cur?.file === c.file ? chatState : null) || {};
-  const moodTxt = typeof moodOf === 'function' ? (() => { const x = moodOf(c); return `${MOOD_ICON?.[x.m] || ''} ${x.m}${x.why ? ' (' + x.why + ')' : ''}`; })() : st.mood;
+  const moodTxt = typeof moodOf === 'function' ? (() => { const x = moodOf(c); return moodShown(c, `${MOOD_ICON?.[x.m] || ''} ${x.m}${x.why ? ' (' + x.why + ')' : ''}`); })() : st.mood;
   const aff = st.affection ?? META?.[c.file]?.mem?.rel?.a, stage = aff != null && typeof stageOf === 'function' ? stageOf(aff) : null;
   const days = Math.max(1, Math.round((Date.now() - (s.met || Date.now())) / 864e5));
   const tile = (n, label) => `<div class="rstat"><b>${n}</b><small>${label}</small></div>`;

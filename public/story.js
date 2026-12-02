@@ -159,14 +159,14 @@ function renderRel(pulse = false) {
   if (isGroup()) {
     el.innerHTML = members().map(c => { const r = relState(c.file), lc = r.lastChange, fresh = lc && Date.now() - lc.at < 20000 && lc.a;
       return `<span class="gm">${c.avatar ? `<img src="${c.avatar}">` : ''}<span class="heart">❤</span><b>${r.affection}</b>${fresh ? `<span class="delta ${lc.a >= 0 ? 'up' : 'down'}">${lc.a >= 0 ? '+' : ''}${lc.a}</span>` : ''}</span>`; }).join('') + (compressing ? '<span class="spin sm"></span>' : '');
-    el.title = members().map(c => `${c.name}: ${stageOf(relState(c.file).affection)[1]}, ${relState(c.file).mood}`).join(' · ');
+    el.title = members().map(c => `${c.name}: ${stageOf(relState(c.file).affection)[1]}, ${typeof moodShown === 'function' ? moodShown(c, relState(c.file).mood) : relState(c.file).mood}`).join(' · ');
     if (pulse) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
     return;
   }
   const st = ensureState(), [, stage] = stageOf(st.affection), lc = st.lastChange;
   const fresh = lc && Date.now() - lc.at < 20000 && (lc.a || lc.t);
   el.innerHTML = `<span class="heart" style="--p:${st.affection}%">❤</span><b>${st.affection}</b><span class="stg">${stage}</span>${fresh ? `<span class="delta ${lc.a >= 0 ? 'up' : 'down'}">${lc.a >= 0 ? '+' : ''}${lc.a}</span>` : ''}${compressing ? '<span class="spin sm"></span>' : ''}`;
-  el.title = `${DIFF[st.difficulty].name} · mood: ${st.mood}${lc?.reason ? ' · ' + lc.reason : ''}`;
+  el.title = `${DIFF[st.difficulty].name} · mood: ${typeof moodShown === 'function' ? moodShown(cur, st.mood) : st.mood}${lc?.reason ? ' · ' + lc.reason : ''}`;
   if (pulse && fresh) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
 }
 function openRelSheet(file) {
@@ -176,7 +176,7 @@ function openRelSheet(file) {
     <div class="relbars">
       <label>Affection <b>${st.affection}</b> · ${stage}<div class="pbar big"><i style="width:${st.affection}%"></i></div></label>
       <label>Trust <b>${st.trust}</b><div class="pbar big trust"><i style="width:${st.trust}%"></i></div></label>
-      <p class="hint">Mood: <b>${esc(st.mood)}</b>${st.location ? ` · Place: <b>${esc(st.location)}</b>` : ''}${st.lastChange?.reason ? ` · Last: ${st.lastChange.a >= 0 ? '+' : ''}${st.lastChange.a} (${esc(st.lastChange.reason)})` : ''}</p>
+      <p class="hint">Mood: <b>${esc(typeof moodShown === 'function' ? moodShown(me, st.mood) : st.mood)}</b>${st.location ? ` · Place: <b>${esc(st.location)}</b>` : ''}${st.lastChange?.reason ? ` · Last: ${st.lastChange.a >= 0 ? '+' : ''}${st.lastChange.a} (${esc(st.lastChange.reason)})` : ''}</p>
       <p class="hint">Right now she is ${esc(fill(behave))}. Intimacy unlocks around ${d.intimacy} affection.</p>
     </div>
     <details class="adv"><summary>🏆 Milestones</summary>${timelineHtml(me.file)}</details>

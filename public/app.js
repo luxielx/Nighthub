@@ -419,7 +419,11 @@ function speakerHtml(text) {
     : `<div class="say">${x.card?.avatar ? `<img src="${x.card.avatar}" data-zoom>` : `<div class="ini">${esc(x.who[0])}</div>`}<div><b>${esc(x.who)}</b><div class="sayb">${fmt(x.lines.join('\n'))}</div></div></div>`).join('');
 }
 // reasoning models may think out loud first: never show or keep that part
-const stripThink = (t) => String(t || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/gi, '').replace(/<think(?:ing)?>[\s\S]*$/i, '');
+const stripThink = (t) => {
+  let s = String(t || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/gi, '').replace(/<think(?:ing)?>[\s\S]*$/i, '');
+  const m = s.match(/\[\s*mood\s*:\s*([a-z]+)[^\]\n]*\]/i); if (m) window.LAST_MOOD_TAG = { m: m[1].toLowerCase(), at: Date.now() };   // her own mood, read from her answer
+  return s.replace(/\s*\[\s*mood\s*:[^\]\n]*\]/gi, '').replace(/\s*\[\s*m(?:o(?:o(?:d)?)?)?\s*:?[^\]\n]{0,20}$/i, '');
+};
 const looksFinished = (t) => /[.!?…"”*)~♡♥]\s*$/.test(t.trim());
 // cont: an existing char message to keep writing (the ➜ button); otherwise a new reply.
 async function streamReply(cont = null) {

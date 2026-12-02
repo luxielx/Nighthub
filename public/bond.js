@@ -4,6 +4,7 @@
 const BOND = { dupes: {}, at: 0, safe: false };
 const PERKS = [
   { id: 'date', icon: '💞', name: 'Dates', desc: 'She can say yes when you ask her out', aff: 30, e: 1 },
+  { id: 'mood', icon: '🎭', name: 'Read her mood', desc: 'See how she feels and why (otherwise it stays hidden)', aff: 35, e: 1 },
   { id: 'photo', icon: '📷', name: 'Selfies', desc: 'She sends photos of herself in texts', aff: 40, e: 1 },
   { id: 'outfit', icon: '👗', name: 'Wardrobe', desc: 'Outfit vouchers work on her', aff: 50, e: 2 },
   { id: 'video', icon: '🎬', name: 'Video clips', desc: 'Short videos in texts (worlds with phones)', aff: 65, e: 3 },

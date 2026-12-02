@@ -31,11 +31,22 @@ function setMood(c, m, i = 0.6, why = '') {
 const moodLine = (c) => { const x = moodOf(c); return `${x.m}${x.i > 0.7 ? ' (strongly)' : ''}${x.why ? `, because ${x.why}` : ''}`; };
 const moodPull = (c) => { const v = MOOD_V[moodOf(c).m] ?? 0; return moodOf(c).m === 'lonely' ? 2 : v >= 2 ? 1.3 : v <= -2 ? 0.4 : 1; };   // how likely she reaches out
 
-// ----- the AI's read of each chat turn sets it -----
+// hidden until you can read her (bond perk "Read her mood": affection or a copy from a banner)
+const moodShown = (c, text) => (typeof hasPerk !== 'function' || hasPerk(c, 'mood')) ? text : '🔒 ??? (get closer to read her mood)';
+// ----- her own answer says how she feels: a hidden [mood: x] tag at the end of every reply (read, then removed) -----
+const MOOD_TAG = () => `At the very end of every reply add one hidden line: [mood: X] where X is how you feel right now, one of ${Object.keys(MOOD_V).join(', ')}. It is removed before he sees it; never mention it.`;
+const freshTag = () => window.LAST_MOOD_TAG && Date.now() - window.LAST_MOOD_TAG.at < 30e3 && (MOOD_V[window.LAST_MOOD_TAG.m] != null) ? window.LAST_MOOD_TAG : null;
+const _afterReplyM = afterReply;
+afterReply = function (target) {
+  const tg = freshTag(), c = charOf?.(target) || cur;
+  if (tg && c && !isGroup()) { setMood(c, tg.m, 0.65, 'how she feels in her reply'); target.mood = tg.m; c.__tagAt = Date.now(); window.LAST_MOOD_TAG = null; }
+  return _afterReplyM(target);
+};
+// ----- the AI's read of each chat turn fills in when her reply had no tag -----
 const _lifeAfterM = lifeAfter;
 lifeAfter = function (j, ch, target) {
   _lifeAfterM(j, ch, target);
-  try { const m = String(j?.mood || '').toLowerCase(); if (m && ch && m !== moodOf(ch).m) setMood(ch, m, 0.55 + Math.min(0.4, Math.abs(+j.affection || 0) / 15), j.reason || ''); } catch (e) {}
+  try { const m = String(j?.mood || '').toLowerCase(); if (m && ch && Date.now() - (ch.__tagAt || 0) > 60e3 && m !== moodOf(ch).m) setMood(ch, m, 0.55 + Math.min(0.4, Math.abs(+j.affection || 0) / 15), j.reason || ''); } catch (e) {}
 };
 // ----- things that happen move it too (counted by code) -----
 const _relBumpM = relBump;
@@ -62,20 +73,22 @@ setInterval(moodWatch, 10 * 60e3); setTimeout(moodWatch, 20e3);
 const _systemPromptM = systemPrompt;
 systemPrompt = function () {
   if (cur && !isGroup() && chatState && !(typeof isAdventure === 'function' && isAdventure())) { const x = moodOf(cur); if (!x.base && (x.t || 0) > (chatState.moodAt || 0)) { chatState.mood = x.m; chatState.moodAt = x.t; } }
-  return _systemPromptM();
+  const p = _systemPromptM();
+  return cur && !isGroup() && !(typeof isAdventure === 'function' && isAdventure()) ? p + '\n\n' + MOOD_TAG() : p;
 };
 const _textSystemM = textSystem;
-textSystem = function (c, dev) { return _textSystemM(c, dev) + ` Your mood right now: ${moodLine(c)}; let it colour your texts.` + (PHOTO_DECISION[c.file] ? ' ' + PHOTO_DECISION[c.file] : ''); };
+textSystem = function (c, dev) { return _textSystemM(c, dev) + ` Your mood right now: ${moodLine(c)}; let it colour your texts. ${MOOD_TAG()}` + (PHOTO_DECISION[c.file] ? ' ' + PHOTO_DECISION[c.file] : ''); };
 
 // ----- code + AI decisions -----
 // facts: what code knows (lines); lean: code's estimate 0..1; ask: the question in plain words
 async function herDecision(c, { ask, facts = [], lean = 0.5, veto = 0.08, sure = 0.95 }) {
   const word = lean >= 0.8 ? 'very likely to say yes' : lean >= 0.6 ? 'leaning yes' : lean >= 0.4 ? 'torn' : lean >= 0.2 ? 'leaning no' : 'very likely to say no';
   try {
-    const t = await llmOnce(`You are ${c.name}. Stay fully in character. Answer with exactly one line: YES or NO, then " | ", then what you say out loud (max 18 words, your own voice, no quotes).`,
+    const t = await llmOnce(`You are ${c.name}. Stay fully in character. Answer with exactly one line: YES or NO, then " | ", then what you say out loud (max 18 words, your own voice, no quotes), then [mood: X] with how you feel now (${Object.keys(MOOD_V).join(', ')}).`,
       `About you: ${String(c.data?.personality || c.data?.description || '').replace(/\s+/g, ' ').slice(0, 350)}\nRight now: you feel ${moodLine(c)}.\n${facts.map(f => '- ' + f).join('\n')}\nAll things considered you are ${word}.\n\n${ask}\nYour answer (YES or NO | what you say):`, 60, 0.7);
     const m = t.match(/\b(YES|NO)\b\s*\|?\s*(.*)/i); if (!m) throw new Error('no answer');
     let yes = m[1].toUpperCase() === 'YES'; const line = m[2].replace(/^["“]|["”]$/g, '').trim().slice(0, 160);
+    const tg = freshTag(); if (tg) { setMood(c, tg.m, 0.55, yes ? 'after saying yes' : 'after saying no'); window.LAST_MOOD_TAG = null; }
     if (lean <= veto) yes = false; if (lean >= sure) yes = true;   // code only overrules at the extremes
     return { yes, line, by: 'ai' };
   } catch (e) { return { yes: Math.random() < lean, line: '', by: 'code' }; }   // the model is busy or off: code decides
@@ -117,7 +130,8 @@ herReply = async function (c, opener = false) {
       PHOTO_DECISION[c.file] = d.yes ? `You decided to send him a photo now: include [photo: what it shows] and say something like: ${d.line || 'here you go'}.` : `You decided NOT to send a photo now; say something like: ${d.line || 'not now'}. No [photo] line.`;
     }
   }
-  try { return await _herReplyM(c, opener); } finally { delete PHOTO_DECISION[c.file]; }
+  try { const out = await _herReplyM(c, opener); const tg = freshTag(); if (tg) { setMood(c, tg.m, 0.6, 'how she feels in her texts'); window.LAST_MOOD_TAG = null; } return out; }
+  finally { delete PHOTO_DECISION[c.file]; }
 };
 
 // 3) wearing an outfit you ask for: mood + closeness (code) -> she decides (AI) -> the scene follows it
