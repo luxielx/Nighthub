@@ -463,7 +463,7 @@ function cleanTags(t, gender) {
     (s.bible.foes || []).forEach((f, i) => add({ k: 'foe', who: f.name, label: `${f.type === 'boss' ? 'Boss' : 'Enemy'} art ${i + 1} of ${s.bible.foes.length}` }));
     if (s.art?.cg) s.bible.episodes.forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => add({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}` })));   // optional: off unless picked
     const STK = { happy: 'happy, big smile, sparkle, closed eyes', laugh: 'laughing, open mouth, tears of joy', angry: 'angry, puffed cheeks, anger vein', blush: 'blush, embarrassed, covering face with hands, peeking', cry: 'crying, streaming tears, wavy mouth', shock: 'surprised, wide eyes, open mouth, exclamation mark' };
-    s.bible.cast.filter(c => c.importance === 'main' && !c.light).forEach((c, i, all) => { for (const k of Object.keys(STK)) add({ k: 'sticker', who: c.name, mood: k, desc: STK[k], label: `Stickers: main character ${i + 1} of ${all.length}` }); });
+    // stickers retired
     s.bible.cast.filter(c => c.importance === 'main' && !c.light).forEach((c, i, all) => { for (const m of Object.keys(EXPR)) if (m !== 'neutral') add({ k: 'expr', who: c.name, mood: m, label: `Expressions: main character ${i + 1} of ${all.length}` }); });
     return q;
   }
@@ -486,6 +486,7 @@ function cleanTags(t, gender) {
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }   // a story follows its world's art style unless it picked its own
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
+    if (s.assets.queue.some(x => x.k === 'sticker' && !x.done)) { s.assets.queue = s.assets.queue.filter(x => x.k !== 'sticker' || x.done); save(s); }   // stickers are retired
     if (!s.art?.cg && s.assets.queue.some(x => x.k === 'cg' && !x.done)) { s.assets.queue = s.assets.queue.filter(x => x.k !== 'cg' || x.done); save(s); }   // scene art is optional now
     if (s.assets.queue.some(x => x.k === 'body' || x.k === 'sprite') || (s.bible.cast || []).some(c => c.body || c.sprite)) {   // full body + sprites are retired: scenes and battles use her portrait
       const urls = (s.bible.cast || []).flatMap(c => [c.body, c.sprite]).filter(u => typeof u === 'string' && u.startsWith('/comfy/view'));
@@ -544,7 +545,7 @@ function cleanTags(t, gender) {
           const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', sdxl(s, `solo, (${EXPR[a.mood]}:1.35), ${c.image_tags}, ${sig(s, c.name)}upper body, portrait, facing viewer, simple background`, 832, 1216, s.assets.faces[c.name]));
           const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, a.mood + '.png'), await ctx.fetchLocal(url));
           if (!fs.existsSync(path.join(dir, 'neutral.png')) && c.portrait) fs.writeFileSync(path.join(dir, 'neutral.png'), await ctx.fetchLocal(c.portrait)); }
-        a.done = true; delete a.redo; delete a.editPos; delete a.editNeg;
+        a.done = true; delete a.redo; delete a.restyle; delete a.editPos; delete a.editNeg;
       } catch (e) { if (e.pause) throw e; a.done = true; a.failed = String(e.message).slice(0, 120); log(`Story room: ${a.label} failed: ${e.message}`); }
       save(s);
     }
@@ -558,7 +559,7 @@ function cleanTags(t, gender) {
     s.artStyle = b.artStyle || null;
     s.art = { ...(s.art || {}), style: b.model || s.art?.style, ...(b.pos != null ? { pos: b.pos } : {}), ...(b.neg != null ? { neg: b.neg } : {}), skip: false };
     if (s.bible) delete s.bible.art;
-    for (const a of s.assets?.queue || []) { a.done = false; a.redo = true; delete a.failed; delete a.editPos; delete a.editNeg; }
+    for (const a of s.assets?.queue || []) { a.done = false; a.redo = true; a.restyle = true; delete a.failed; delete a.editPos; delete a.editNeg; }   // restyle: a whole redraw, not picture redos
     if (s.assets) { s.assets.faces = {}; s.assets.bodies = {}; }
     s.job = { ...(s.job || {}), stage: STAGES.indexOf(s.job?.stage || 'concept') >= STAGES.indexOf('artdir') ? 'artdir' : s.job?.stage || 'concept' };
     s.repainting = true;
@@ -611,7 +612,7 @@ function cleanTags(t, gender) {
 
   const summary = (s) => ({ id: s.id, title: s.title, logline: s.logline, worldId: s.worldId, episodes: s.episodes, status: s.status, playable: !!s.playable, cover: s.assets?.cover || null,
     progress: { ...(s.progress || {}), pct: pct(s) }, updated: s.updated, created: s.created, error: s.error || null,
-    redo: (s.assets?.queue || []).filter(a => a.redo && !a.done).map(a => a.label || a.k).slice(0, 30) });
+    redo: (s.assets?.queue || []).filter(a => a.redo && !a.done && !a.restyle).map(a => a.label || a.k).slice(0, 30), redoN: (s.assets?.queue || []).filter(a => a.redo && !a.done && !a.restyle).length, restyleN: (s.assets?.queue || []).filter(a => a.restyle && !a.done).length });
   const spoilerFree = (s) => ({ ...summary(s), idea: s.idea || '', premise: s.premise, question: s.question, tone: s.tone, acts: s.acts, cast: s.cast, protagonist: s.protagonist, art: s.art, log: (s.log || []).slice(-30),
     review: s.bible?.review || null });
 
@@ -643,7 +644,7 @@ function cleanTags(t, gender) {
       const b = await body().catch(() => ({})), Q = s.assets?.queue || [];
       const failed = Array.isArray(b.items) ? b.items.map(i => Q[+i]).filter(Boolean) : Q.filter(a => a.failed);   // chosen pictures, or every failed one
       if (!failed.length) { json(res, 200, { ...summary(s), repaint: 0 }); return true; }
-      failed.forEach(a => { a.redo = true; });
+      failed.forEach(a => { a.redo = true; delete a.restyle; });
       for (const [i, pr] of Object.entries(b.prompts || {})) { const a = Q[+i]; if (a && pr) { if (typeof pr.pos === 'string' && pr.pos.trim()) a.editPos = pr.pos.slice(0, 4000); if (typeof pr.neg === 'string' && pr.neg.trim()) a.editNeg = pr.neg.slice(0, 4000); } }
       failed.forEach(a => { a.done = false; delete a.failed; });
       s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id);
@@ -686,7 +687,7 @@ function cleanTags(t, gender) {
       json(res, 200, { ok: true, pictures: n }); return true;
     }
     if (act === 'unredo' && r.method === 'POST') {   // forget picture redos (the old pictures stay)
-      let n = 0; for (const a of s.assets?.queue || []) if (a.redo && !a.done) { a.redo = false; a.done = true; delete a.editPos; delete a.editNeg; n++; }
+      let n = 0; for (const a of s.assets?.queue || []) if (a.redo && !a.done && !a.restyle) { a.redo = false; a.done = true; delete a.editPos; delete a.editNeg; n++; }
       if (cur?.id === s.id && s.playable) { cur.stop = true; s.shelve = true; }
       { const i = line.indexOf(s.id); if (i >= 0 && s.playable) line.splice(i, 1); }
       if (cur?.id !== s.id && s.playable) s.status = 'ready';

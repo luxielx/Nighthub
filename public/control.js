@@ -21,7 +21,7 @@ function consequences(kind, d, extra = {}) {
   if (kind === 'comfy') {
     if (pics.length) out.push(`${pics.length} picture${pics.length > 1 ? 's' : ''} in progress or waiting will be lost: ${pics.join('; ')}.`);
     if (jobs.some(j => j.storyRoom)) out.push('Story pictures that fail are marked failed; you can redo them later from that story\'s Assets.');
-    out.push('Pictures, stickers and expressions cannot be made until it is started again.');
+    out.push('Pictures and expressions cannot be made until it is started again.');
   }
   if (kind === 'tts') out.push('Voice replies stop until it is started again.');
   if (kind === 'vision') out.push('Characters cannot look at images you send until it is started again.');

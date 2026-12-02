@@ -91,7 +91,7 @@ function speakerCard(name) {
   return chars.find(c => c.name.toLowerCase() === n) || null;
 }
 function decorateStickers() {
-  if (S.stickers === false) return;
+  return;   // stickers are retired
   const last = msgs.length - 1;
   document.querySelectorAll('#msgs .bub[data-mi]').forEach(b => {
     const i = +b.dataset.mi, m = msgs[i]; if (!m) return;
@@ -154,5 +154,5 @@ function renderVN() {
   s.onclick = async () => { const c = isGroup() || isAdventure() ? null : cur; if (!c) return toast('Open a 1:1 chat (or use her card menu) to make her stickers');
     if (s.dataset.busy) return; s.dataset.busy = 1; toast(`😸 Drawing ${c.name}'s stickers (10, ~4 min)…`);
     try { await makeStickers(c, (d, n) => { s.textContent = `${d}/${n}`; }); await makeCutouts(c, (d, n) => { s.textContent = `✂${d}/${n}`; }); toast(`😸 ${c.name}'s stickers and cut-outs are ready`); msgs.forEach(m => { if (m.stk === null) delete m.stk; }); renderMsgs(); } finally { s.textContent = '😸'; delete s.dataset.busy; } };
-  h.insertBefore(s, $('#btnEditChar')); h.insertBefore(b, $('#btnEditChar'));
+  h.insertBefore(b, $('#btnEditChar'));   // the sticker button is retired
 })();

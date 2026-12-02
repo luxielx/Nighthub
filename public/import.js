@@ -70,7 +70,7 @@ function impReview() {
     <div class="impopts">${k === 'character' ? `
       <label><input type="checkbox" id="ioRepaint" ${image ? '' : 'checked disabled'}> Repaint her in NIGHTDECK style (new face close-up; the original picture is kept in her gallery)</label>
       ${i.setting?.name || c.scenario ? `<label><input type="checkbox" id="ioWorld"> Also build her world${i.setting?.name ? ': ' + esc(i.setting.name) : ''} (regions, factions, lore, other people)</label>` : ''}
-      <label><input type="checkbox" id="ioFill" checked> Then make what our features need (full body, Glimmer profile, stickers…)</label>`
+      <label><input type="checkbox" id="ioFill" checked> Then make what our features need (full body, Glimmer profile…)</label>`
     : `<label><input type="checkbox" id="ioCards" ${k === 'group' ? 'checked' : ''}> Make a full card + portrait for each woman now${women.length ? ` (${Math.min(women.length, 8)})` : ''}</label>
       <label><input type="checkbox" id="ioCover" ${image ? 'checked' : 'disabled'}> Use the card picture as the world cover</label>`}
     </div>

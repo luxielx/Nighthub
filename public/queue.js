@@ -108,7 +108,7 @@ ctlRender = function (d) {
   if (pics) pics.before(box); else body.appendChild(box);
   body.querySelectorAll('.ctlitem').forEach(it => {   // every story in the queue: take it out, delete it, or drop its picture redos
     const id = it.querySelector('[data-open]')?.dataset.open, s = id && d.list.find(x => x.id === id); if (!s) return; const ca = it.querySelector('.ca'); if (!ca) return;
-    if (s.redo?.length) { const b = document.createElement('button'); b.className = 'ghost sm'; b.textContent = '✕ Cancel redo'; b.onclick = async () => { if (!(await warnFirst(`Cancel ${s.redo.length} picture redo${s.redo.length > 1 ? 's' : ''} for "${s.title}"?`, ['The pictures stay as they are now.', ...s.redo.slice(0, 6)], 'Cancel redo'))) return ctlRefresh(); await ctlPost(`/api/stories/${id}/unredo`); toast('Redo cancelled'); ctlRefresh(); }; ca.appendChild(b); }
+    if (s.redo?.length) { const b = document.createElement('button'); b.className = 'ghost sm'; b.textContent = '✕ Cancel redo'; b.onclick = async () => { if (!(await warnFirst(`Cancel ${s.redoN || s.redo.length} picture redo${s.redo.length > 1 ? 's' : ''} for "${s.title}"?`, ['The pictures stay as they are now.', ...s.redo.slice(0, 6)], 'Cancel redo'))) return ctlRefresh(); await ctlPost(`/api/stories/${id}/unredo`); toast('Redo cancelled'); ctlRefresh(); }; ca.appendChild(b); }
     const sy = document.createElement('button'); sy.className = 'ghost sm'; sy.textContent = '🎨'; sy.title = 'Change art style and redraw'; sy.onclick = () => openRestyle(s); ca.appendChild(sy);
     const rm = document.createElement('button'); rm.className = 'ghost sm'; rm.textContent = '✕ Remove'; rm.title = 'Take it out of the queue (the story is kept; Resume it any time from its hub)';
     rm.onclick = async () => { if (!(await warnFirst(`Take "${s.title}" out of the queue?`, ['Nothing is deleted: what is written and painted so far stays.', 'Any picture being drawn for it is stopped.', 'Resume it later from the story\'s hub (Writers\' room).'], 'Remove from queue'))) return ctlRefresh(); await ctlPost(`/api/stories/${id}/shelve`); toast(`"${s.title}" taken out of the queue`); ctlRefresh(); };
@@ -228,14 +228,14 @@ ctlRender = function (d) {
   const rows = [];
   const row = (o) => rows.push(o);
   // running now
-  if (curS) row({ k: 'story', run: true, icon: curS.status === 'painting' ? '🎨' : '✍', t: curS.title, sub: `${curS.redo?.length ? `🔁 redoing ${curS.redo.length} pictures · ` : ''}${curS.progress?.stageName || ''} · ${curS.progress?.label || curS.status}`, pct: curS.progress?.pct, s: curS });
+  if (curS) row({ k: 'story', run: true, icon: curS.status === 'painting' ? '🎨' : '✍', t: curS.title, sub: `${curS.redo?.length ? `🔁 redoing ${curS.redoN || curS.redo.length} picture${(curS.redoN || curS.redo.length) > 1 ? 's' : ''} · ` : ''}${curS.restyleN ? `🎨 new art style: ${curS.restyleN} left · ` : ''}${curS.progress?.stageName || ''} · ${curS.progress?.label || curS.status}`, pct: curS.progress?.pct, s: curS });
   jobs.filter(j => j.state !== 'queued').forEach(j => row({ k: 'pic', run: true, icon: j.kind === 'video' ? '🎬' : '🖼', t: j.storyRoom ? `${j.title || 'Story'}: ${j.label || 'picture'}` : 'Your picture', sub: `${j.phase || j.state}${j.steps ? ` ${j.step}/${j.steps}` : ''} · ${j.elapsed}s`, pct: j.steps ? Math.round(100 * j.step / j.steps) : null, j }));
   lq.filter(t => t.state === 'running').forEach(t => row({ k: 'ai', run: true, icon: '💬', t: t.label, sub: 'running now', a: t }));
   TASKS.list.filter(t => !t.waiting).forEach(t => row({ k: 'task', run: true, icon: '✦', t: t.label, sub: `${t.bg ? 'background' : 'you asked'} · ${Math.round((Date.now() - t.t0) / 1000)} s`, task: t }));
   // then, in order
   lq.filter(t => t.state === 'waiting' && t.ahead).forEach(t => row({ k: 'ai', icon: '💬', t: t.label, sub: 'next, before the story', a: t }));
   jobs.filter(j => j.state === 'queued').forEach(j => row({ k: 'pic', icon: '🖼', t: j.storyRoom ? `${j.title || 'Story'}: ${j.label || 'picture'}` : 'Your picture', sub: j.phase || 'waiting', j }));
-  line.forEach(s => row({ k: 'story', icon: '⏳', t: s.title, sub: s.redo?.length ? `🔁 redo ${s.redo.length} pictures: ${s.redo.slice(0, 3).join(', ')}${s.redo.length > 3 ? '…' : ''}` : `story · ${s.progress?.pct ?? 0}% · ${s.progress?.label || 'queued'}`, s }));
+  line.forEach(s => row({ k: 'story', icon: '⏳', t: s.title, sub: s.redo?.length ? `🔁 redo ${s.redoN || s.redo.length} picture${(s.redoN || s.redo.length) > 1 ? 's' : ''}: ${s.redo.slice(0, 3).join(', ')}${s.redo.length > 3 ? '…' : ''}` : `story · ${s.progress?.pct ?? 0}% · ${s.progress?.label || 'queued'}`, s }));
   lq.filter(t => t.state === 'waiting' && !t.ahead).forEach(t => row({ k: 'ai', icon: '💬', t: t.label, sub: 'after the stories', a: t }));
   const idle = d.list.filter(s => ['paused', 'error'].includes(s.status));
   const btn = (id, label, title = '') => `<button class="ghost sm" data-u="${id}" title="${esc(title)}">${label}</button>`;

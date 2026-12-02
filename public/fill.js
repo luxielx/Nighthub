@@ -7,13 +7,12 @@ const FILL_KINDS = {
   device: { name: 'Message devices', desc: 'what phone-less worlds use instead of a phone', each: 8, on: true },
   story: { name: 'Story look profiles', desc: 'body, hair and outfit written down for every story girl', each: 10, on: true },
   body: { name: 'Full-body pictures', desc: 'drawn from her face; her big gacha card and the picture in "Our story"', each: 60, on: true },
-  stickers: { name: 'Sticker sets', desc: '10 chibi stickers + cut-outs each; heavy', each: 240, on: false },
 };
 const isMan = (c) => /^(m|male|man|boy)$/i.test(String(c?.data?.extensions?.nightdeck?.gender || ''));
 const fillGirls = () => chars.filter(c => cardKind(c) === 'character' && !isGroup(c) && !isMan(c));
 async function fillScan(only) {
   if (typeof socLoad === 'function') await socLoad();
-  const list = only ? [only] : fillGirls(), out = { look: [], glimmer: [], device: [], story: [], body: [], stickers: [] }, storyCast = {}, worlds = new Set();
+  const list = only ? [only] : fillGirls(), out = { look: [], glimmer: [], device: [], story: [], body: [] }, storyCast = {}, worlds = new Set();
   for (const c of list) {
     const nd = c.data?.extensions?.nightdeck || {}, wid = nd.world || nd.rpg?.world;
     if (wid) await getWorld(wid).catch(() => null);
@@ -25,7 +24,7 @@ async function fillScan(only) {
     const phones = typeof phoneWorld === 'function' ? phoneWorld(c) : true;
     if (phones && !SOC.doc?.profiles?.[c.file]) out.glimmer.push({ c });
     if (!phones && wid && !worlds.has(wid) && !WCACHE[wid]?.device) { worlds.add(wid); out.device.push({ c, world: WCACHE[wid]?.name || 'her world' }); }
-    if (!nd.story && c.avatar) { const ex = await loadExpressions(c.file); if (!ex.body) out.body.push({ c }); if (!Object.keys(ex).some(k => k.startsWith('stk'))) out.stickers.push({ c }); }
+    if (!nd.story && c.avatar) { const ex = await loadExpressions(c.file); if (!ex.body) out.body.push({ c }); }
   }
   const stories = only ? [only.data?.extensions?.nightdeck?.story].filter(Boolean) : (await fetch('/api/stories').then(r => r.json()).catch(() => [])).filter(s => ['ready', 'paused', 'error'].includes(s.status) || s.playable).map(s => s.id);
   for (const id of stories) {
@@ -49,7 +48,7 @@ async function openFillSheet(only) {
 }
 function fillMark(label) { FILL.label = label; if (typeof ctlRefresh === 'function') ctlRefresh(); }
 async function fillRun(sc, kinds) {
-  const order = ['look', 'glimmer', 'device', 'story', 'body', 'stickers'].filter(k => kinds.includes(k));
+  const order = ['look', 'glimmer', 'device', 'story', 'body'].filter(k => kinds.includes(k));
   Object.assign(FILL, { running: true, stop: false, done: 0, total: order.reduce((a, k) => a + sc[k].length, 0), errors: 0 });
   toast(`🧩 Filling in ${FILL.total} missing things in the background`);
   try {
@@ -90,7 +89,7 @@ ctlRender = function (d) {
   _ctlRenderF(d); const el = document.querySelector('#view-hub .ctlbody'); if (!el) return;
   const box = document.createElement('div');
   box.innerHTML = `<h3>🧩 Missing content</h3>${FILL.running ? `<div class="ctlitem now"><div class="ci"><b>${esc(FILL.label || 'Working')}</b><small>${FILL.done} of ${FILL.total} done</small><div class="cbar"><i style="width:${100 * FILL.done / Math.max(1, FILL.total)}%"></i></div></div><div class="ca"><button class="ghost sm" id="fillStop">⏹ Stop</button></div></div>`
-    : `<div class="ctlitem"><div class="ci"><b>Fill in what older cards are missing</b><small>Look profiles, Glimmer profiles, message devices, full-body art, stickers</small></div><div class="ca"><button class="ghost sm" id="fillOpen">Check</button></div></div>`}`;
+    : `<div class="ctlitem"><div class="ci"><b>Fill in what older cards are missing</b><small>Look profiles, Glimmer profiles, message devices, full-body art</small></div><div class="ca"><button class="ghost sm" id="fillOpen">Check</button></div></div>`}`;
   el.appendChild(box);
   const s = $('#fillStop'); if (s) s.onclick = async () => { if (await warnFirst('Stop filling in?', ['What is already made stays. The picture being drawn right now finishes; nothing after it starts. Story art already handed to the writers\' room keeps going there.'], 'Stop')) { FILL.stop = true; toast('Stopping after the current item'); } };
   const o = $('#fillOpen'); if (o) o.onclick = () => openFillSheet();
@@ -100,6 +99,6 @@ const _cardMenuF = cardMenu;
 cardMenu = function (c) {
   _cardMenuF(c); if (cardKind(c) !== 'character' || isMan(c)) return;
   const list = document.querySelector('.pwrlist'); if (!list) return;
-  const b = document.createElement('button'); b.className = 'pwr'; b.innerHTML = '<b>🧩 Fill in missing</b><small>Make what newer features need for her (look, Glimmer, full body, stickers)</small>';
+  const b = document.createElement('button'); b.className = 'pwr'; b.innerHTML = '<b>🧩 Fill in missing</b><small>Make what newer features need for her (look, Glimmer, full body)</small>';
   b.onclick = () => openFillSheet(c); list.appendChild(b);
 };
