@@ -121,7 +121,7 @@ loadBrains = async function () {
   const st = await cfxLoad(); if (!st) return;
   const sw = (k, label, hint, ok = true, extra = '') => `<div class="stylerow ${st[k] && ok ? 'on' : ''}"><div><b>${label}</b><p class="hint">${hint}</p></div><div class="sr">${extra}<label class="switch"><input type="checkbox" data-cfx="${k}" ${st[k] && ok ? 'checked' : ''} ${ok ? '' : 'disabled'}><span></span></label></div></div>`;
   const inst = (id) => `<button class="ghost sm" data-cfxinst="${id}">Install</button>`;
-  const el = document.createElement('div'); el.id = 'cfxBox';
+  document.getElementById('cfxBox')?.remove(); const el = document.createElement('div'); el.id = 'cfxBox';
   el.innerHTML = `<p class="hint" style="margin:14px 0 4px">💬 Chat AI add-ons <small>(for chat replies and texts)</small></p>` +
     sw('dry', '🔁 DRY sampler', 'Stops her repeating the same phrases and sentence shapes over a long chat (the usual cause of "she keeps saying the same thing"). Replaces most of the old repetition penalty, which hurt names and grammar.') +
     sw('xtc', '🎲 XTC sampler', 'Now and then skips the most predictable word, so replies sound less like stock AI text. Keeps the meaning; turn off if she gets too random.') +
@@ -146,3 +146,4 @@ loadBrains = async function () {
       if (j) { CFX.st = { ...CFX.st, ...j }; closeSheet(); toast(`${banned.length} banned phrases saved`); } };
   };
 };
+loadBrains();   // Settings was drawn before this file loaded
