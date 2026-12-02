@@ -115,6 +115,10 @@ module.exports = function storyRoom(ctx) {
     return `PROTAGONIST (the player; respect every detail, never contradict it, never decide his actions): ${p.name || 'the player'}, ${r.name || ''}. ${r.concept || ''}` +
       `${r.personality ? ' Personality: ' + r.personality + '.' : ''}${r.reputation ? ' Reputation: ' + r.reputation + '.' : ''}${r.abilities ? ' Fighting style and powers: ' + r.abilities + '.' : ''}` +
       `${r.secret ? ' Secret (hidden from everyone, a reveal for later episodes): ' + r.secret + '.' : ''}${r.words ? ' In his own words: ' + r.words : ''}${p.past ? ' Past: ' + p.past : ''}`; };
+  // the player's own distinctive words (powers, reputation...): a cast member who shares several of them is a copy of him
+  const HSTOP = new Set('about after again against being their there these those which while would could should other people never always level hunter hunters woman women girls young older still often sometimes really their because rather enjoy taking known knows newbie lower doesnt money focus issue party meet anyone interesting style using magic fighting space time'.split(' '));
+  const heroWords = (s) => { const r = s.protagonist?.role || {}; return [...new Set(`${r.name || ''} ${r.concept || ''} ${r.reputation || ''} ${r.abilities || ''} ${r.words || ''}`.toLowerCase().match(/[a-z][a-z-]{4,}/g) || [])].filter(w => !HSTOP.has(w)); };
+  const heroLike = (s, text) => { const hw = heroWords(s); if (hw.length < 3) return []; const t = String(text || '').toLowerCase(); return hw.filter(w => new RegExp('\\b' + w.replace(/-/g, '\\-') + '\\b').test(t)); };
   const baseBrief = (s) => `STORY BASELINE (approved by the player, keep it):\nTitle: ${s.title}\nLogline: ${s.logline}\nPremise: ${s.premise}\nCentral question: ${s.question || '-'}\nTone: ${s.tone || '-'}\n` +
     `Acts: ${(s.acts || []).map((a, i) => `${i + 1}. ${a}`).join(' ')}\nMain cast idea: ${(s.cast || []).map(c => `${c.name} (${c.role}): ${c.hook}`).join('; ')}\nLength: ${s.episodes} episodes`;
   const conceptBrief = (b) => b.concept ? `CONCEPT: ${b.concept.logline || ''} Theme: ${b.concept.theme || ''}. Antagonist: ${b.concept.antagonist?.name || '-'} wants ${b.concept.antagonist?.want || '-'}. ` +
@@ -226,7 +230,7 @@ module.exports = function storyRoom(ctx) {
         900, 0.8, j => Array.isArray(j.cast) && j.cast.length >= 3);
       const me = String(s.protagonist?.name || '').toLowerCase(), seen = [];
       const dup = (n) => { const t = n.toLowerCase().split(/\s+/); return seen.some(x => x === t.join(' ') || (t.length === 1 && x.split(/\s+/).includes(t[0])) || (x.split(/\s+/).length === 1 && t.includes(x))); };
-      s.bible.cast = j.cast.filter(c => { if (!c?.name || MINOR_RE.test(`${c.role}`) || c.name.toLowerCase() === me || /protagonist|the player/i.test(c.role || '') || dup(c.name)) return false; seen.push(c.name.toLowerCase()); return true; }).slice(0, 10);
+      s.bible.cast = j.cast.filter(c => { if (!c?.name || MINOR_RE.test(`${c.role}`) || c.name.toLowerCase() === me || /protagonist|the player/i.test(c.role || '') || dup(c.name)) return false; if (heroLike(s, `${c.role} ${c.hook || ''} ${c.appearance || ''}`).length >= 3) { note(s, `Cast: dropped ${c.name}, a copy of your hero`); return false; } seen.push(c.name.toLowerCase()); return true; }).slice(0, 10);
       save(s);
     }
     const shape = `{"name":"","role":"","age":25,"gender":"","appearance":"2 vivid sentences","image_tags":"15-22 concrete danbooru tags, comma separated: ONE hair color + style, eye color, body, outfit pieces, accessories. No abstract ideas, no pose, no prefixes","look":{${BODY_FIELDS},"hair":"color, length, style","eyes":"","skin":"","face":"face shape, marks","outfit":"concrete pieces","accessories":""},"personality":"incl. a real flaw and a contradiction","speech":"how they talk + one example line",` +
@@ -242,7 +246,10 @@ module.exports = function storyRoom(ctx) {
         (o) => askJSON(CRITIC, `${ctxt}\n\nOTHER CHARACTERS: ${others || '-'}\n\nPROFILE:\n${JSON.stringify(o)}\n\nCheck: memorable and distinct voice, fits the outline and world, flaw is real, secret matters to the plot, kit matches who they are, adult, gender matches the role and look, image_tags are concrete visual tags with no contradictions (one hair color, one outfit). ${RUBRIC(['distinct', 'depth', 'plot_fit', 'kit_fit'])}`, 600, 0.3, j => j.scores),
         (o, iss) => askJSON(WRITER, `${ctxt}\n\nPROFILE:\n${JSON.stringify(o)}\n\nEDITOR NOTES:\n${issueText(iss)}\n\nRewrite the profile fixing the notes. Same JSON shape ${shape}`, 1900, 0.85, j => j.name && j.personality && j.kit),
         (o) => [...(MINOR_RE.test(`${o.role} ${o.appearance} ${o.image_tags}`) || (+o.age && +o.age < 18) ? [{ where: 'age', problem: 'must be an adult', fix: 'make them 18+' }] : []),
-          ...(BAD_NAMES.test(o.name || '') ? [{ where: 'name', problem: 'overused AI name', fix: 'rename' }] : [])]);
+          ...(BAD_NAMES.test(o.name || '') ? [{ where: 'name', problem: 'overused AI name', fix: 'rename' }] : []),
+          ...(/^f|wom|girl/i.test(String(c.gender || '')) && !/^f|wom|girl/i.test(String(o.gender || 'female')) ? [{ where: 'gender', problem: `the outline makes ${c.name} a woman`, fix: 'keep her a woman: gender female, her look and tags female' }] : []),
+          ...(/^f|wom|girl/i.test(String(c.gender || '')) && /\b1boy\b|\bmale\b|\bman\b/i.test(String(o.image_tags || '')) ? [{ where: 'image_tags', problem: 'tags describe a man', fix: 'tags for a woman (1girl)' }] : []),
+          ...((() => { const hit = heroLike(s, `${o.role} ${o.appearance} ${o.personality} ${JSON.stringify(o.kit || '')}`); return hit.length >= 3 ? [{ where: 'role', problem: `too close to the protagonist (shares: ${hit.slice(0, 5).join(', ')})`, fix: 'make her clearly her own person: different powers, reputation and fighting style' }] : []; })())]);
       Object.assign(c, obj, { name: c.name, importance: c.importance, episodes: c.episodes, age: Math.max(18, +obj.age || 25), approved: true, score });
       if (/^m(ale)?$|^man$/i.test(String(c.gender || '').trim())) { Object.assign(c, { light: true, image_tags: '' }); note(s, `${c.name} came out as a man: kept in the story, no card`); }
       if (c.look && typeof c.look === 'object') c.look.age = Math.max(20, +c.age || 25);

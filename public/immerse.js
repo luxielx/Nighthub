@@ -167,3 +167,40 @@ openOurStory = async function (c) {
   lbl(); dir.before(b);
 })();
 setInterval(() => { if (isChat1() && $('#sceneCard')) renderScene(); }, 60e3);
+// ----- grounding: fewer, non-conflicting instructions + the key facts pinned right before her reply -----
+const PIN_TOKENS = 8000;   // older chat lives in the summary and the memory index; a shorter window keeps a mid-size model sharp
+const _sysG = systemPrompt;
+systemPrompt = function (...a) {
+  let s = _sysG.apply(this, a);
+  if (!isChat1() || (typeof isAdventure === 'function' && isAdventure())) return s;
+  const hers = msgs.filter(m => m.role !== 'user' && !m.streaming).length;
+  // the opening scenario is the past once the chat has moved on: the scene below is what is true now
+  if (hers >= 3) s = s.replace('\n[Scenario]\n', '\n[How it began (the past; [The scene right now] below is what is true now)]\n');
+  // her own replies show her voice by now: the example lines only add noise (and old details)
+  if (hers >= 6) s = s.replace(/\n\[Example dialogue\]\n[\s\S]*?(?=\n\n+(?:\[|At the very end)|$)/, '');
+  return s.replace(/\n{3,}/g, '\n\n');
+};
+function pinFacts(c) {
+  const st = typeof chatState !== 'undefined' ? chatState : null, a = st?.affection, stage = a != null && typeof stageOf === 'function' ? stageOf(a) : null;
+  const act = typeof nowActivity === 'function' ? nowActivity(c) : null, place = st?.location || act?.place || '', [dp] = dayPart(), [wt] = weatherNow(c);
+  const m = typeof moodOf === 'function' ? moodOf(c) : null;
+  const sum = String(st?.memory?.summary || '').trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(-2).join(' ');
+  const f = [
+    stage ? `${S.user} is a ${stage[1].toLowerCase()} to you (${stage[2].split(';')[0]})` : '',
+    `now: ${[place, dp, wt].filter(Boolean).join(', ')}`,
+    m ? `you feel ${m.m}` : '',
+    sum ? `latest in your story: ${sum.slice(0, 260)}` : '',
+  ].filter(Boolean);
+  return `\n\n[Keep in mind, ${c.name}: ${f.join('; ')}. Write only ${c.name}'s reply, never ${S.user}'s words or actions${typeof MOOD_TAG === 'function' ? '; end with the hidden [mood: X] line' : ''}.]`;
+}
+const _histG = history;
+history = function (limitChars) {
+  const out = _histG(Math.min(limitChars, PIN_TOKENS * 3.2));
+  try {
+    if (isChat1() && !(typeof isAdventure === 'function' && isAdventure()) && cur) {
+      const i = out.length - 1 - [...out].reverse().findIndex(x => x.role === 'user');
+      if (i >= 0 && i < out.length && out[i].role === 'user') out[i] = { ...out[i], content: out[i].content + pinFacts(cur) };
+    }
+  } catch (e) {}
+  return out;
+};
