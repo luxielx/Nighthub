@@ -15,11 +15,11 @@ function trackTask(name, label, bg = false) {
   try { eval(`${name} = window.${name}`); } catch (e) {}   // top-level function bindings follow the wrapper
 }
 let ctlKickT = 0; function ctlKick() { clearTimeout(ctlKickT); ctlKickT = setTimeout(() => { if (typeof CTL !== 'undefined' && CTL.data && $('#view-hub')?.offsetParent) ctlRender(CTL.data); }, 300); }
-const nameOf = (c) => c?.name || 'her';
-[['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${nameOf(c)}`, true], ['socReplies', 'Glimmer replies', true], ['ensureProfiles', 'Glimmer profiles', true],
+const qName = (c) => c?.name || 'her';
+[['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${qName(c)}`, true], ['socReplies', 'Glimmer replies', true], ['ensureProfiles', 'Glimmer profiles', true],
  ['devotedPing', 'A devoted girl texts you', true],
- ['herReply', (c, opener) => opener ? `${nameOf(c)} texts you first` : `${nameOf(c)} is typing`, false], ['aiLook', (c) => `Look profile: ${nameOf(c)}`, false], ['planDate', (c) => `Planning a date with ${nameOf(c)}`, false],
- ['makeStickers', (c) => `Stickers: ${nameOf(c)}`, false], ['makeCutouts', (c) => `Cut-outs: ${nameOf(c)}`, false], ['fillBody', (c) => `Full body: ${nameOf(c)}`, false],
+ ['herReply', (c, opener) => opener ? `${qName(c)} texts you first` : `${qName(c)} is typing`, false], ['aiLook', (c) => `Look profile: ${qName(c)}`, false], ['planDate', (c) => `Planning a date with ${qName(c)}`, false],
+ ['makeStickers', (c) => `Stickers: ${qName(c)}`, false], ['makeCutouts', (c) => `Cut-outs: ${qName(c)}`, false], ['fillBody', (c) => `Full body: ${qName(c)}`, false],
  ['impCharacter', (card) => `Importing ${card?.name || 'a card'}`, false], ['impWorld', (card) => `Building a world from ${card?.name || 'a card'}`, false],
  ['aiWorld', 'World builder', false], ['makeFullCharacter', (w, n) => `Writing ${n?.name || 'a character'}'s card`, false], ['openFillSheet', 'Checking for missing content', false],
 ].forEach(([n, l, bg]) => trackTask(n, l, bg));
