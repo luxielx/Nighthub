@@ -4,6 +4,7 @@ async function stcLoad() { if (STC.doc) return STC.doc; STC.doc = await fetch('/
 async function stcSave() { await fetch('/api/kv/stylecards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: STC.doc }) }).catch(() => {}); }
 // words that describe WHO is in the picture (never part of a style)
 const STC_WHO = /\b(\d?(girl|boy|woman|man|women|men)s?|solo|hair|bangs|ponytail|twintails|braid|eyes?|eyelash|pupils?|face|lips|mouth|smile|smiling|blush|teeth|tongue|nose|ears?|skin|tan|freckles?|mole|breasts?|cleavage|chest|waist|hips?|thighs?|legs?|feet|arms?|hands?|fingers?|nails?|body|petite|tall|short|slim|curvy|plump|muscular|abs|age|years? old|adult|mature|young|milf|teen|loli|shota|dress|shirt|skirt|pants|jeans|shorts|uniform|kimono|bikini|swimsuit|lingerie|bra|panties|underwear|stockings|thighhighs|socks|shoes|boots|heels|gloves|jacket|coat|hoodie|sweater|tank top|hat|cap|glasses|earrings?|necklace|choker|ribbon|bow|tattoo|piercing|wings|horns|tail|elf|nude|naked|topless|holding|sitting|standing|lying|kneeling|looking at viewer|looking away|pose|posing|arms up|hand on|wave|waving|expression|crying|angry|happy|sad|wink)\b/i;
+const STC_SCENE = /\b(scene|night|day|morning|evening|sunset|indoors?|outdoors?|mirror|reflection|window|room|bar|cafe|street|city|beach|forest|bed|profile|candid|selfie|social media|phone|from side|side view|back view|crowd|rain|snow)\b/i;
 const STC_KEEP = /\b(style|art|artist|painting|painted|watercolor|oil|ink|sketch|lineart|line art|cel|shading|shaded|render|rendering|3d|2d|anime|manga|illustration|realistic|photorealistic|photo|photograph|cinematic|film|grain|bokeh|depth of field|lens|mm\b|lighting|light|glow|rim light|backlight|shadow|contrast|saturated|desaturated|pastel|vibrant|muted|palette|colou?r|tone|toned|monochrome|sepia|neon|soft|sharp|focus|detailed|detail|intricate|masterpiece|quality|score_|absurdres|highres|aesthetic|best|newest|official|splash|key visual|poster|composition|dynamic angle|from below|from above|dutch angle|wide shot|close-up|portrait|upper body|full body|atmosphere|atmospheric|mood|moody|dreamy|ethereal|vintage|retro|gothic|cyberpunk|fantasy|noir|hdr|volumetric|chromatic|bloom|halftone|flat colou?r|gradient|texture)\b/i;
 function stcSplit(pos, stylePrefix) {
   const pre = new Set(String(stylePrefix || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean));
@@ -15,13 +16,13 @@ async function stcExtract(src) {
   const wf = await pngPrompt(src); if (!wf) throw new Error('this picture carries no recipe (it was not made by ComfyUI here)');
   const k = wf['3']?.inputs || {}, pos = wf['6']?.inputs?.text || '', neg = wf['7']?.inputs?.text || '', ck = wf['4']?.inputs?.ckpt_name || '';
   const st = STY.find(x => x.file === ck), tags = stcSplit(pos, st ? stylePos(st.id) : '');
-  let style = tags.filter(t => !STC_WHO.test(t) && STC_KEEP.test(t));   // quick sort first, then let the AI check
+  let style = tags.filter(t => !STC_WHO.test(t) && !STC_SCENE.test(t) && STC_KEEP.test(t));   // quick sort first, then let the AI check
   try {
     const j = await strictJSON('You sort image-prompt tags. Reply with one JSON object only.',
       `Tags of a picture:\n${tags.join(' | ')}\n\nKeep ONLY the tags that describe the ART STYLE (medium, rendering, line work, shading, lighting, color palette, camera/lens, mood, quality words). ` +
       `Remove every tag about WHO is in it or WHAT happens: hair, eyes, face, body, age, clothes, accessories, names, pose, expression, the place or objects. Return {"style":["tag", ...]} using the tags exactly as given.`,
       400, 0.1, j => Array.isArray(j.style), 2);
-    const ok = new Set(tags.map(t => t.toLowerCase())); const ai = j.style.map(String).filter(t => ok.has(t.toLowerCase()) && !STC_WHO.test(t));
+    const ok = new Set(tags.map(t => t.toLowerCase())); const ai = j.style.map(String).filter(t => ok.has(t.toLowerCase()) && !STC_WHO.test(t) && !STC_SCENE.test(t));
     if (ai.length) style = ai;
   } catch (e) {}
   const loraW = (id) => wf[id]?.inputs?.strength_model ?? wf[id]?.inputs?.strength ?? null;
