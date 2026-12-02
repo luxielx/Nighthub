@@ -1106,6 +1106,7 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'GET') { try { return json(res, 200, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (e) { return json(res, 200, {}); } }
       if (r.method === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); const b = JSON.parse(await readBody(r)); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} fs.writeFileSync(f, JSON.stringify({ ...d, ...b })); return json(res, 200, { ok: true }); }
     }
+    if (p.startsWith('/api/worlds/') && r.method === 'PUT' && !r.headers['x-nd-build']) { log('Refused a world save from an outdated NIGHTDECK window (reload it)'); return json(res, 409, { error: 'This NIGHTDECK window is outdated: reload the page.' }); }
     if (p.startsWith('/api/stories') && r.method === 'POST' && !r.headers['x-nd-build'] && (/^\/api\/stories\/?$/.test(p) || /\/start$/.test(p))) {   // an outdated window (e.g. one still running an old AFK) may not start stories
       log('Refused a story start from an outdated NIGHTDECK window (reload it)'); return json(res, 409, { error: 'This NIGHTDECK window is outdated: reload the page.' });
     }
