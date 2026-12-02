@@ -122,11 +122,18 @@ async function checkAway(d) {
   const me = cur, chatId = curChat;
   try {
     await ensureRoutine(me);
-    const text = await llmOnce(systemPrompt(),
-      `(OOC: ${S.user} has not talked to ${me.name} for ${gapText(gap)}. It is now ${nowText()}. Write the text message(s) ${me.name} sent him while he was away: phone texts, 1-3 short lines, ` +
-      `fitting her mood, her feelings about him (affection ${st.affection}/100) and what she was doing. If she is upset about being ignored, show it. Output only her texts.)`, 140, 0.9);
-    if (!text || curChat !== chatId) return;
-    msgs.push({ role: 'char', text: text.trim(), away: true }); renderMsgs(); saveChat(); renderRel(true);
+    // her texts land on the PHONE (in her thread, at the times she sent them); the chat gets a note so the two stay connected
+    const dev = typeof deviceOf === 'function' ? await deviceOf(me) : { name: 'phone', images: true };
+    const ask = `(${S.user} has not talked to ${me.name} for ${gapText(gap)}. It is now ${nowText()}. Write the text message(s) ${me.name} sent him while he was away: 1-3 short texts, ` +
+      `fitting her mood, her feelings about him (affection ${st.affection}/100) and what she was doing. If she is upset about being ignored, show it. Output only her texts, one per line.)`;
+    const raw = await llmOnce(typeof textSystem === 'function' ? textSystem(me, dev) : systemPrompt(), ask, 140, 0.9);
+    if (!raw || curChat !== chatId) return;
+    let texts = typeof parseTexts === 'function' ? parseTexts(raw, me, dev) : [{ from: 'her', text: raw.trim() }];
+    texts = texts.filter(m => m.text || m.media).slice(0, 4); if (!texts.length) return;
+    texts.forEach((m, i) => { m.t = last + Math.round(gap * (0.35 + 0.55 * (i + 1) / (texts.length + 1))); m.read = false; });   // sent while you were away, not now
+    if (typeof threadOf === 'function') { await threadOf(me.file); (PHONE.cache[me.file] ||= []).push(...texts); PHONE.cache[me.file].sort((a, b) => a.t - b.t); await saveThread(me.file); phoneRefresh?.(); }
+    const said = texts.map(m => m.text ? `"${m.text}"` : `(${m.media?.kind === 'video' ? 'a video' : 'a photo'}: ${m.media?.desc || ''})`).join(' ');
+    msgs.push({ role: 'user', sys: true, phone: me.file, n: texts.length, text: `📱 While you were away, ${me.name} texted you: ${said}` }); renderMsgs(); saveChat(); renderRel(true);
   } catch (e) {}
 }
 

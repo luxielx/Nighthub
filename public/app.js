@@ -251,6 +251,7 @@ function renderMsgs() {
   const el = $('#msgs');
   const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80 || renderedCount !== msgs.length;
   el.innerHTML = msgs.map((m, i) => {
+    if (m.sys && m.phone) return `<button class="sysline phoneln" data-openthread="${esc(m.phone)}">📱 While you were away, ${esc(charOf({ who: m.phone })?.name || 'she')} texted you ${m.n > 1 ? m.n + ' times' : ''} <b>Open the phone ›</b></button>`;
     if (m.sys) return m.card && typeof storyCardHtml === 'function' ? storyCardHtml(m) : `<div class="sysline">${esc(m.text)}</div>`;
     const isUser = m.role === 'user';
     const mc = charOf(m) || cur;
@@ -1166,3 +1167,5 @@ document.addEventListener('click', (e) => { if (!e.target.closest('.morewrap')) 
 setInterval(() => { const d = document.querySelector('#btnMore .mdot'); if (d) d.hidden = !(chatState?.director?.text || chatState?.mode === 'text'); }, 1500);
 
 document.querySelectorAll('[data-pwr]').forEach(b => b.onclick = () => { $('#modal').hidden = false; const t = $('#' + b.dataset.pwr); if (b.dataset.pwr === 'mOff') { t.dataset.armed = ''; t.querySelector('small').textContent = 'Tap to confirm: shuts down in 60 seconds, you can still cancel'; } t.focus(); t.classList.add('pulse'); setTimeout(() => t.classList.remove('pulse'), 900); });
+
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-openthread]'); if (!b) return; show('phone'); if (typeof openThread === 'function') openThread(b.dataset.openthread); });
