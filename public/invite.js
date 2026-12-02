@@ -17,10 +17,25 @@ const _textSystemInv = textSystem;
 textSystem = function (c, dev) {
   const p = _textSystemInv(c, dev), th = PHONE.cache[c.file] || [];
   const lastInv = th.filter(m => m.invite).slice(-1)[0], open = th.some(m => m.invite && ['open', 'pending'].includes(m.invite.status));
-  const herMayInvite = !open && (!lastInv || Date.now() - lastInv.t > 6 * 36e5);
+  const herMayInvite = !open && (!lastInv || Date.now() - lastInv.t > 6 * 36e5), pend = [...th].reverse().find(m => m.from === 'me' && m.invite?.status === 'pending');
   return p + `\n\n[Meeting up]` +
     (herMayInvite ? `\nIf it truly fits the conversation (you want to see him, a plan comes up naturally), you may invite ${S.user} to a real place in your world: put one line [invite: place | when | what you would do there] after your texts. Not often: only when it feels natural.` : '') +
-    `\nIf ${S.user} invites you somewhere or suggests meeting up, decide in character (how you feel about him, your mood, your plans). If you say yes, add one line [accept: place | when | what you will do]; if you say no, add [decline]. Your texts still answer him normally.`;
+    `\nIf ${S.user} invites you somewhere or suggests meeting up, decide in character (how you feel about him, your mood, your plans). If you say yes, add one line [accept: place | when | what you will do]; if you say no, add [decline]. Your texts still answer him normally.` +
+    (pend ? `\n[Right now] ${S.user} has just invited you: ${pend.invite.place}, ${pend.invite.when}${pend.invite.plan ? ' (' + pend.invite.plan + ')' : ''}. Answer this invitation in your texts now, and end with [accept: …] or [decline].` : '');
+};
+// her answer to your invitation, when she forgot the [accept]/[decline] line: one tiny yes/no question to the AI
+const _herReplyInv = herReply;
+herReply = async function (c, opener = false) {
+  const out = await _herReplyInv(c, opener);
+  try {
+    const th = PHONE.cache[c.file] || [], mine = [...th].reverse().find(m => m.from === 'me' && m.invite?.status === 'pending');
+    const said = (out || []).filter(m => m.text).map(m => m.text).join(' / ');
+    if (mine && said) {
+      const j = await strictJSON('You read text messages and answer one question with JSON only.', `He invited her: "${mine.text}"\nShe replied: "${said}"\nDid she accept the invitation? Return {"answer":"yes"|"no"|"unclear"}`, 40, 0.1, j => /yes|no|unclear/.test(j.answer || ''), 2);
+      if (j.answer === 'yes' || j.answer === 'no') { mine.invite.status = j.answer === 'yes' ? 'accepted' : 'declined'; await saveThread(c.file); if (PHONE.file === c.file) renderPhone(); }
+    }
+  } catch (e) {}
+  return out;
 };
 // ----- read the invitation lines out of her texts -----
 const _parseTextsInv = parseTexts;
