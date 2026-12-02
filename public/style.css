@@ -1171,3 +1171,8 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .dtpic{max-width:min(360px,90%);border-radius:14px;cursor:zoom-in;align-self:center}
 .dtin{display:flex;gap:8px}.dtin textarea{flex:1;resize:vertical}
 .dtm .typing span{display:inline-block;width:6px;height:6px;margin:0 2px;border-radius:50%;background:currentColor;opacity:.5;animation:blink 1.2s infinite}
+.pb.pinv,.pb.pinv .invcard{color:#f3eaff!important}
+.pb.pinv i{color:#cdb8e8!important}
+.dtav{width:38px!important;height:38px!important;min-width:38px;border-radius:50%;object-fit:cover;flex:none;display:flex;align-items:center;justify-content:center}
+.dtm>div:not(.dtav){min-width:0;overflow-wrap:anywhere}
+.dtlog{overflow-x:hidden}
