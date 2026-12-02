@@ -33,7 +33,7 @@ async function genPost(c) {
   const d = await socLoad(), others = socGirls().filter(x => x.file !== c.file).map(x => x.name);
   const act = typeof nowActivity === 'function' ? nowActivity(c) : null, last = d.posts.filter(p => p.by === c.file).slice(0, 3).map(p => p.text);
   const j = await strictJSON(`You are ${c.name} posting on Glimmer, a social app. One JSON object only. Never use double quotes inside strings.`,
-    `${c.name}: ${String(c.data?.description || '').slice(0, 600)}\nPersonality: ${String(c.data?.personality || '').slice(0, 300)}\nNow: ${typeof nowText === 'function' ? nowText() : ''}${act ? `, she is usually ${act.doing} at ${act.place}` : ''}.\nHer last posts: ${last.join(' | ') || 'none'}\n` +
+    `${c.name}: ${String(c.data?.description || '').slice(0, 600)}\nPersonality: ${String(c.data?.personality || '').slice(0, 300)}\nNow: ${typeof nowText === 'function' ? nowText() : ''}${typeof moodLine === 'function' ? `, she feels ${moodLine(c)}` : ''}${act ? `, she is usually ${act.doing} at ${act.place}` : ''}.\nHer last posts: ${last.join(' | ') || 'none'}\n` +
     `Other people on the app who might comment: ${others.join(', ') || 'nobody'}.\n\nWrite one new post in her voice (casual, emoji welcome). Return {"text":"the post, 1-3 sentences","photo":"what her attached photo shows, or empty","comments":[{"who":"one of the other names","text":"short comment"}]} with 0-2 comments.`,
     420, 0.95, j => j.text);
   const post = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), by: c.file, text: j.text, t: Date.now(), likes: [], comments: [],

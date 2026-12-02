@@ -43,11 +43,12 @@ function dateOdds(c, ticket = false) {
 // "Our story" sheet
 async function openOurStory(c) {
   await relLoad(); const s = relOf(c.file), st = (cur?.file === c.file ? chatState : null) || {};
+  const moodTxt = typeof moodOf === 'function' ? (() => { const x = moodOf(c); return `${MOOD_ICON?.[x.m] || ''} ${x.m}${x.why ? ' (' + x.why + ')' : ''}`; })() : st.mood;
   const aff = st.affection ?? META?.[c.file]?.mem?.rel?.a, stage = aff != null && typeof stageOf === 'function' ? stageOf(aff) : null;
   const days = Math.max(1, Math.round((Date.now() - (s.met || Date.now())) / 864e5));
   const tile = (n, label) => `<div class="rstat"><b>${n}</b><small>${label}</small></div>`;
   sheet(`<h3>${avatarHtml(c)} You & ${esc(c.name)}</h3>
-    ${stage ? `<div class="rstage"><b>${esc(stage[1])}</b><div class="cbar"><i style="width:${aff}%"></i></div><small>Affection ${aff}/100${st.trust != null ? ` · trust ${st.trust}/100` : ''}${st.mood ? ` · mood: ${esc(st.mood)}` : ''}</small></div>` : ''}
+    ${stage ? `<div class="rstage"><b>${esc(stage[1])}</b><div class="cbar"><i style="width:${aff}%"></i></div><small>Affection ${aff}/100${st.trust != null ? ` · trust ${st.trust}/100` : ''}${moodTxt ? ` · mood: ${esc(moodTxt)}` : ''}</small></div>` : ''}
     <div class="rgrid">${tile(days, days === 1 ? 'day known' : 'days known')}${tile(s.dates, 'dates')}${tile(s.kisses, 'kisses')}${tile(s.intimate, 'intimate nights')}${tile(s.gifts, `gifts (${s.giftsLoved} loved)`)}${tile(s.texts, 'texts sent')}${tile(`${s.photosSeen}/${s.photos}`, 'photos opened')}${tile(s.keepsakes, 'keepsakes')}</div>
     ${s.datesDeclined ? `<p class="hint">She turned down ${s.datesDeclined} invitation${s.datesDeclined > 1 ? 's' : ''}.</p>` : ''}
     <h4 class="hubsub">Moments</h4>${s.history.length ? `<div class="rhist">${s.history.slice(0, 15).map(h => `<div><small>${new Date(h.t).toLocaleDateString([], { month: 'short', day: 'numeric' })}</small>${esc(h.text)}</div>`).join('')}</div>` : '<p class="hint">Nothing yet.</p>'}`);

@@ -60,9 +60,10 @@ async function openWardrobe() {
       <div class="sr">${curO?.name === o.name ? '<span class="pill ok">wearing</span>' : `<button class="ghost sm" data-wear="${i}">Ask her to wear</button>`}</div></div>`).join('') || '<p class="hint">Could not make a wardrobe right now.</p>'}</div>
     <label class="glabel">🎁 Gift her an outfit<input id="giftTxt" placeholder="e.g. a red qipao with gold embroidery"></label>
     <div class="row end"><button class="ghost" id="wClose">Close</button><button class="primary" id="giftGo">Give gift</button></div>`);
-  document.querySelectorAll('[data-wear]').forEach(b => b.onclick = () => { const o = list[+b.dataset.wear];
+  document.querySelectorAll('[data-wear]').forEach(b => b.onclick = async () => { const o = list[+b.dataset.wear]; closeSheet();
+    if (typeof askWear === 'function') return askWear(c, o);   // mood + closeness (code), then her answer (AI)
     chatState.director = { text: `${S.user} asks ${c.name} to change into her ${o.name}. She decides in character whether she does it.`, keep: false };
-    setOutfit(c, o.name); renderDirector(); closeSheet(); toast(`Outfit: ${o.name} (she may still say no)`); });
+    setOutfit(c, o.name); renderDirector(); toast(`Outfit: ${o.name} (she may still say no)`); });
   $('#wClose').onclick = closeSheet;
   $('#giftGo').onclick = async () => {
     const d = $('#giftTxt').value.trim(); if (!d) return; const b = $('#giftGo'); b.disabled = true; b.textContent = 'Wrapping…';

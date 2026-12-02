@@ -193,7 +193,7 @@ async function phonePing() {
   const cands = contacts().filter(c => (CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n) && !(PHONE.threads[c.file]?.unread) && Date.now() - (PHONE.threads[c.file]?.last?.t || 0) > 4 * 36e5);
   if (!cands.length) return;
   const c = cands[Math.floor(Math.random() * cands.length)]; await loadMeta?.(c);
-  if (Math.random() > (0.15 + herAff(c) / 200) * (phoneWorld(c) ? 1 : 0.4)) return;
+  if (Math.random() > (0.15 + herAff(c) / 200) * (phoneWorld(c) ? 1 : 0.4) * (typeof moodPull === 'function' ? moodPull(c) : 1)) return;   // lonely: more likely; angry: less
   try { const out = await herReply(c, true); if (out.length) { toast(`📱 ${c.name}: ${out[0].text || (out[0].media ? 'sent you ' + (out[0].media.kind === 'video' ? 'a video' : 'a photo') : '')}`.slice(0, 90)); phoneRefresh(); if (PHONE.open && PHONE.view === 'list') renderPhone(); } } catch (e) {}
 }
 setTimeout(phonePing, 90e3); setInterval(phonePing, 20 * 60e3);
