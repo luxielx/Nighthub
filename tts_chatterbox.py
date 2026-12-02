@@ -26,6 +26,29 @@ if torch.version.hip:   # same as ComfyUI on AMD
     torch.backends.cudnn.enabled = False
 from chatterbox.tts_turbo import ChatterboxTurboTTS
 
+# newer numpy/librosa hand back float64 audio; Chatterbox's tokenizer wants float32
+import librosa as _lr
+_lr_load, _lr_res = _lr.load, _lr.resample
+def _load(*a, **k):
+    y, sr = _lr_load(*a, **k)
+    return np.asarray(y, dtype=np.float32), sr
+_lr.load = _load
+_lr.resample = lambda *a, **k: np.asarray(_lr_res(*a, **k), dtype=np.float32)
+try:
+    from chatterbox.models.s3tokenizer import s3tokenizer as _s3
+    _lms = _s3.S3Tokenizer.log_mel_spectrogram
+    def _lms32(self, audio, *a, **k):
+        if torch.is_tensor(audio):
+            audio = audio.float()
+        elif isinstance(audio, np.ndarray):
+            audio = audio.astype(np.float32)
+        if hasattr(self, '_mel_filters') and torch.is_tensor(self._mel_filters) and self._mel_filters.dtype != torch.float32:
+            self._mel_filters = self._mel_filters.float()
+        return _lms(self, audio, *a, **k)
+    _s3.S3Tokenizer.log_mel_spectrogram = _lms32
+except Exception as e:
+    print('s3tokenizer patch skipped:', e, flush=True)
+
 dev = 'cuda' if torch.cuda.is_available() else 'cpu'
 log('torch', torch.__version__, 'device', dev, torch.cuda.get_device_name(0) if dev != 'cpu' else '')
 t0 = time.time()
