@@ -1111,3 +1111,9 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 @media (hover:none){.pb .pdel{opacity:.55}}
 
 .afkmax{margin:10px 0;padding:8px 10px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:12px}.afkmax summary{cursor:pointer}.afkmax .switch{margin:6px 0}.afkapps{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow-y:auto;margin-top:6px}.afkapp{display:flex;align-items:center;gap:8px;font-size:13px}.afkapp small{color:var(--mut,#999)}
+
+.gdfx{margin:8px 0;padding:6px 10px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:12px}.gdfx summary{cursor:pointer}.gdfx .switch{display:inline-flex;margin:6px 12px 2px 0}.gdrefs{display:flex;flex-direction:column;gap:8px;margin-top:8px}.gdpick{display:flex;gap:6px;overflow-x:auto;padding:4px 0}.gdpick img{width:54px;height:72px;object-fit:cover;border-radius:8px;cursor:pointer;opacity:.75;border:2px solid transparent}.gdpick img.on{opacity:1;border-color:var(--acc)}
+
+.stylemore summary{cursor:pointer;font-size:12px;color:var(--acc);margin-top:2px}.stylemore p{margin:4px 0}
+
+.ipwrap{max-height:62vh;overflow:auto;border-radius:12px;background:#000;text-align:center}.ipwrap canvas{max-width:100%;max-height:60vh;touch-action:none;cursor:crosshair}

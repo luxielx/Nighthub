@@ -15,7 +15,7 @@ function renderAddons() {
     const right = a.installed ? '<span class="pill ok">✓ installed</span>'
       : d?.state === 'downloading' ? `<div class="pbar"><i style="width:${((d.progress || 0) * 100).toFixed(1)}%"></i></div><small>${esc(d.phase || '')}</small>`
       : `<button class="primary sm" data-ainst="${a.id}">⬇ ${a.mb >= 1000 ? (a.mb / 1000).toFixed(1) + ' GB' : a.mb + ' MB'}</button>${d?.state === 'error' ? `<small class="err">${esc(d.error || '')}</small>` : ''}`;
-    return `<div class="stylerow"><div><b>${esc(a.name)}</b><p class="hint">${esc(a.desc)}</p></div><div class="sr">${right}</div></div>`;
+    return `<div class="stylerow"><div><b>${esc(a.name)}</b><p class="hint">${esc(a.desc)}</p>${a.tips ? `<details class="stylemore"><summary>How to use it</summary><p class="hint">${esc(a.tips)}</p></details>` : ''}</div><div class="sr">${right}</div></div>`;
   }).join('') + (missing.length > 1 ? `<button class="primary" id="addonAll">⬇ Install all (${missing.map(a => a.mb).reduce((x, y) => x + y, 0) >= 1000 ? (missing.map(a => a.mb).reduce((x, y) => x + y, 0) / 1000).toFixed(1) + ' GB' : missing.map(a => a.mb).reduce((x, y) => x + y, 0) + ' MB'})</button>` : '');
   const go = async (ids) => { await fetch('/api/addons/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }); loadAddons(); };
   box.querySelectorAll('[data-ainst]').forEach(b => b.onclick = () => { b.disabled = true; go([b.dataset.ainst]); });
@@ -69,7 +69,7 @@ async function enhanceImage(url, mode) {
 }
 function lightboxExtras(src, tag) {   // called by zoom()
   if (tag === 'VIDEO') return '';
-  return `<button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
+  return `<button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
 }
 function bindLightboxExtras(src) {
   const run = async (mode, b) => {
@@ -79,8 +79,51 @@ function bindLightboxExtras(src) {
   };
   const e = $('#lbEnh'); if (e) e.onclick = () => run('enhance', e);
   const u = $('#lbUp'); if (u) u.onclick = () => run('upscale', u);
+  const fx = $('#lbFix'); if (fx) fx.onclick = () => { $('#lightbox').hidden = true; openInpaint(src); };
 }
 
+// ---------- 🖌 fix a part: paint over it, describe what it should be, only that part is redrawn (inpainting) ----------
+async function openInpaint(src) {
+  const img = new Image(); img.crossOrigin = 'anonymous'; img.src = src; await img.decode();
+  const W = img.naturalWidth, H = img.naturalHeight, meta = mediaMeta(src);
+  sheet(`<h3>🖌 Fix a part</h3><p class="hint">Paint over what should change (hands, an outfit piece, the face, the background…). Only the painted part is redrawn.</p>
+    <div class="ipwrap"><canvas id="ipC" width="${W}" height="${H}"></canvas></div>
+    <div class="row wrap" style="gap:10px;align-items:center"><label>Brush <input type="range" id="ipSize" min="10" max="160" value="${Math.round(W / 14)}"></label><button class="ghost sm" id="ipClear">Clear</button>
+      <label>Change <select id="ipStr"><option value="0.55">a little</option><option value="0.8" selected>clearly</option><option value="1">completely</option></select></label></div>
+    <label class="glabel">What should be there? <small>(tags; empty = the same, but better)</small><input id="ipPrompt" placeholder="e.g. detailed hands, holding a wine glass / red dress / smiling"></label>
+    <div class="row end"><button class="ghost" id="ipNo">Cancel</button><button class="primary" id="ipGo">🖌 Redraw the painted part</button></div><p class="hint" id="ipSt"></p>`, 'gen');
+  const c = $('#ipC'), g = c.getContext('2d'), mask = document.createElement('canvas'); mask.width = W; mask.height = H; const mg = mask.getContext('2d');
+  const draw = () => { g.clearRect(0, 0, W, H); g.drawImage(img, 0, 0); g.globalAlpha = 0.45; g.drawImage(mask, 0, 0); g.globalAlpha = 1; };
+  draw(); let down = false;
+  const at = (e) => { const r = c.getBoundingClientRect(), p = e.touches ? e.touches[0] : e; return [(p.clientX - r.left) * W / r.width, (p.clientY - r.top) * H / r.height]; };
+  const paint = (e) => { if (!down) return; e.preventDefault(); const [x, y] = at(e); mg.fillStyle = '#ff3b6b'; mg.beginPath(); mg.arc(x, y, +$('#ipSize').value / 2, 0, Math.PI * 2); mg.fill(); draw(); };
+  c.onpointerdown = (e) => { down = true; c.setPointerCapture?.(e.pointerId); paint(e); }; c.onpointermove = paint; c.onpointerup = c.onpointercancel = () => { down = false; };
+  $('#ipClear').onclick = () => { mg.clearRect(0, 0, W, H); draw(); };
+  $('#ipNo').onclick = closeSheet;
+  $('#ipGo').onclick = async () => {
+    const px = mg.getImageData(0, 0, W, H).data; let any = false; for (let i = 3; i < px.length; i += 16) if (px[i]) { any = true; break; } if (!any) return toast('Paint over the part to fix first');
+    // the picture with the painted part made transparent: ComfyUI reads transparency as the mask
+    const out = document.createElement('canvas'); out.width = W; out.height = H; const og = out.getContext('2d'); og.drawImage(img, 0, 0); og.globalCompositeOperation = 'destination-out'; og.drawImage(mask, 0, 0);
+    const blob = await new Promise(r => out.toBlob(r, 'image/png'));
+    const fd = new FormData(); fd.append('image', blob, `fix_${Date.now()}.png`); fd.append('overwrite', 'true');
+    const up = await fetch('/comfy/upload/image', { method: 'POST', body: fd }).then(r => r.json()); const name = up.subfolder ? `${up.subfolder}/${up.name}` : up.name;
+    const styleId = styleById(meta.style || S.style).id, st = styleById(styleId), clip = st.clipSkip > 1 ? ['10', 0] : ['4', 1];
+    const want = $('#ipPrompt').value.trim(), pos = `${stylePos(styleId)}, ${want ? want + ', ' : ''}${meta.prompt ? meta.prompt.slice(0, 600) : ''}, detailed hands, detailed face`;
+    const wf = { '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: st.file } }, '1': { class_type: 'LoadImage', inputs: { image: name } },
+      '6': { class_type: 'CLIPTextEncode', inputs: { text: pos, clip } }, '7': { class_type: 'CLIPTextEncode', inputs: { text: `${styleNeg(styleId)}, ${SAFE_NEG}`, clip } },
+      '11': { class_type: 'GrowMask', inputs: { mask: ['1', 1], expand: 6, tapered_corners: true } },
+      '20': { class_type: 'InpaintModelConditioning', inputs: { positive: ['6', 0], negative: ['7', 0], vae: ['4', 2], pixels: ['1', 0], mask: ['11', 0], noise_mask: true } },
+      '3': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: st.steps || 28, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: +$('#ipStr').value, model: ['4', 0], positive: ['20', 0], negative: ['20', 1], latent_image: ['20', 2] } },
+      '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } },
+      '12': { class_type: 'ImageCompositeMasked', inputs: { destination: ['1', 0], source: ['8', 0], x: 0, y: 0, resize_source: false, mask: ['11', 0] } },
+      '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/fix', images: ['12', 0] } } };
+    if (st.clipSkip > 1) wf['10'] = { class_type: 'CLIPSetLastLayer', inputs: { stop_at_clip_layer: -st.clipSkip, clip: ['4', 1] } };
+    const ready = (id) => addonOk(id); applyFx(wf, st, { speed: false }, ready); applyVae(wf, ready, st.fx?.vaefix ?? true);
+    $('#ipGo').disabled = true;
+    try { const o = await jobRun('image', wf, (l) => { const e = $('#ipSt'); if (e) e.textContent = l; }); const x = { ...o[0], prompt: meta.prompt || '', style: styleId }; addToGallery([x], meta.char || null); closeSheet(); zoom(x.url, 'IMG'); toast('🖌 Fixed · saved to gallery'); }
+    catch (e) { const el = $('#ipSt'); if (el) el.textContent = '⚠️ ' + e.message; $('#ipGo').disabled = false; }
+  };
+}
 // ---------- expressions: mood avatars ----------
 const EXPRESSIONS = {
   neutral: 'calm, slight smile', happy: 'happy, smile, open mouth, sparkling eyes', flirty: 'seductive smile, half-closed eyes, blush, looking at viewer',

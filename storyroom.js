@@ -409,6 +409,41 @@ function cleanTags(t, gender) {
     wf['45'] = { class_type: 'VAEDecode', inputs: { samples: ['44', 0], vae: ['4', 2] } };
     for (const id of ['30', '34', '9']) { const n = wf[id]?.inputs; if (!n) continue; for (const key of ['image', 'images']) if (Array.isArray(n[key]) && n[key][0] === '8') n[key] = ['45', 0]; }   // the face fix and the saved picture use the sharp version
   }
+  // ----- picture add-ons wired into every SDXL picture: detail LoRA, speed LoRA (DMD2), style / pose from a picture, fixed VAE, negative embeddings -----
+  // ready(id) = add-on installed. x = { speed, styleRef, pose } (uploaded ComfyUI image names). Settings come from each add-on's own page.
+  const ILL_FAMILY = (st) => !st.realism;   // the anime models are Illustrious / NoobAI / Animagine; the rest are plain SDXL
+  function applyFx(wf, st, x, ready) {
+    const ref = (n) => JSON.stringify(n) === '["4",0]';
+    let M = ['4', 0];
+    if ((x.detail ?? st.fx?.detail ?? true) && ready('detail')) { wf['52'] = { class_type: 'LoraLoaderModelOnly', inputs: { model: M, lora_name: ILL_FAMILY(st) ? 'detailer-il.safetensors' : 'add-detail-xl.safetensors', strength_model: x.detailW ?? st.fx?.detailW ?? (ILL_FAMILY(st) ? 0.5 : 1) } }; M = ['52', 0]; }   // Detail Tweaker XL works in [-3, 3]
+    const speed = x.speed && ready('speed') && (st.steps || 28) > 12;
+    if (speed) { wf['50'] = { class_type: 'LoraLoaderModelOnly', inputs: { model: M, lora_name: 'dmd2_sdxl_4step_lora_fp16.safetensors', strength_model: 1 } }; M = ['50', 0]; }
+    for (const n of Object.values(wf)) if (n.inputs && ref(n.inputs.model)) n.inputs.model = M;
+    if (speed) for (const id of ['3', '32']) { const k = wf[id]?.inputs; if (!k) continue; Object.assign(k, { sampler_name: 'lcm', scheduler: 'normal', cfg: 1.5, steps: id === '3' ? 8 : 6 }); }   // DMD2: LCM, 8 steps, CFG 1.4-1.8
+    if (x.styleRef && ready('styleref')) {   // copy the look of a picture (IP-Adapter Plus, "style transfer")
+      wf['55'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: 'ip-adapter-plus_sdxl_vit-h.safetensors' } };
+      wf['56'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors' } };
+      wf['57'] = { class_type: 'LoadImage', inputs: { image: x.styleRef } };
+      const base = wf['3'].inputs.model;
+      wf['58'] = { class_type: 'IPAdapterAdvanced', inputs: { model: base, ipadapter: ['55', 0], image: ['57', 0], clip_vision: ['56', 0], weight: x.styleWeight ?? 0.8, weight_type: 'style transfer', combine_embeds: 'concat', start_at: 0, end_at: 1, embeds_scaling: 'V only' } };
+      for (const id of ['3', '32']) if (wf[id] && JSON.stringify(wf[id].inputs.model) === JSON.stringify(base)) wf[id].inputs.model = ['58', 0];
+    }
+    if (x.pose && ready('pose')) {   // copy the pose of a picture (DWPose skeleton + ControlNet Union ProMax, openpose mode)
+      wf['60'] = { class_type: 'LoadImage', inputs: { image: x.pose } };
+      wf['61'] = { class_type: 'DWPreprocessor', inputs: { image: ['60', 0], detect_hand: 'enable', detect_body: 'enable', detect_face: 'enable', resolution: 1024, bbox_detector: 'yolox_l.onnx', pose_estimator: 'dw-ll_ucoco_384_bs5.torchscript.pt' } };
+      wf['62'] = { class_type: 'ControlNetLoader', inputs: { control_net_name: 'controlnet-union-sdxl-promax.safetensors' } };
+      wf['63'] = { class_type: 'SetUnionControlNetType', inputs: { control_net: ['62', 0], type: 'openpose' } };
+      wf['64'] = { class_type: 'ControlNetApplyAdvanced', inputs: { positive: wf['3'].inputs.positive, negative: wf['3'].inputs.negative, control_net: ['63', 0], image: ['61', 0], strength: 0.85, start_percent: 0, end_percent: 0.8, vae: ['4', 2] } };
+      wf['3'].inputs.positive = ['64', 0]; wf['3'].inputs.negative = ['64', 1];
+    }
+    if ((x.negemb ?? st.fx?.negemb ?? true) && ready('negemb') && wf['7']) wf['7'].inputs.text = `embedding:${ILL_FAMILY(st) ? 'aidxlv05_neg' : 'negativeXL_D'}, ` + wf['7'].inputs.text;   // negative embeddings: anime / photo
+    return speed;
+  }
+  function applyVae(wf, ready) {   // the fixed SDXL VAE: no black / NaN pictures in half precision, less VRAM (AMD)
+    if (!ready('vaefix')) return;
+    wf['51'] = { class_type: 'VAELoader', inputs: { vae_name: 'sdxl_vae_fp16_fix.safetensors' } };
+    for (const n of Object.values(wf)) for (const k of ['vae']) if (n.inputs && JSON.stringify(n.inputs[k]) === '["4",2]') n.inputs[k] = ['51', 0];
+  }
   function sdxl(s, pos, w, h, face, opt = {}) {
     const OV = curAsset?.artStyle?.model ? curAsset.artStyle : null;   // a redo drawn in another style / model than the story
     const st = (ctx.STYLES || []).find(x => x.id === (OV?.model || s.art?.style)) || (ctx.STYLES || [])[0] || {};
@@ -442,8 +477,11 @@ function cleanTags(t, gender) {
     }
     if (wf.__fix) { wf['32'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: 20, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 0.38, model: wf.__fix(), positive: ['6', 0], negative: ['7', 0], latent_image: ['31', 0] } }; delete wf.__fix; }
     if (opt.faceDetailOnly && wf['23'] && wf['32']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }   // full body: face lock only in the face pass
-    const shot = shotOf(pos), q = ctx.CFG?.picQuality || 'auto'; tuneShot(wf, shot);
-    if (opt.hires !== false && (q === 'high' || (q === 'auto' && shot !== 'place'))) hiresPass(wf, ctx.addonReady?.('upscale'));
+    const ready = (id) => !!ctx.addonReady?.(id);
+    const fast = applyFx(wf, st, { speed: !!ctx.CFG?.picSpeed }, ready);
+    const shot = shotOf(pos), q = ctx.CFG?.picQuality || 'auto'; if (!fast) tuneShot(wf, shot);
+    if (opt.hires !== false && (q === 'high' || (q === 'auto' && shot !== 'place'))) hiresPass(wf, false);
+    applyVae(wf, ready);
     return wf;
   }
   let curAsset = null;   // the picture job being painted (its last prompt is kept so you can edit it before a redo)

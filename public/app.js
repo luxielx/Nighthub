@@ -579,8 +579,43 @@ function hiresPass(wf, upscaler) {
   wf['45'] = { class_type: 'VAEDecode', inputs: { samples: ['44', 0], vae: ['4', 2] } };
   for (const id of ['30', '34', '9']) { const n = wf[id]?.inputs; if (!n) continue; for (const key of ['image', 'images']) if (Array.isArray(n[key]) && n[key][0] === '8') n[key] = ['45', 0]; }   // the face fix and the saved picture use the sharp version
 }
+// ----- picture add-ons wired into every SDXL picture: detail LoRA, speed LoRA (DMD2), style / pose from a picture, fixed VAE, negative embeddings -----
+// ready(id) = add-on installed. x = { speed, styleRef, pose } (uploaded ComfyUI image names). Settings come from each add-on's own page.
+const ILL_FAMILY = (st) => !st.realism;   // the anime models are Illustrious / NoobAI / Animagine; the rest are plain SDXL
+function applyFx(wf, st, x, ready) {
+  const ref = (n) => JSON.stringify(n) === '["4",0]';
+  let M = ['4', 0];
+  if ((x.detail ?? st.fx?.detail ?? true) && ready('detail')) { wf['52'] = { class_type: 'LoraLoaderModelOnly', inputs: { model: M, lora_name: ILL_FAMILY(st) ? 'detailer-il.safetensors' : 'add-detail-xl.safetensors', strength_model: x.detailW ?? st.fx?.detailW ?? (ILL_FAMILY(st) ? 0.5 : 1) } }; M = ['52', 0]; }   // Detail Tweaker XL works in [-3, 3]
+  const speed = x.speed && ready('speed') && (st.steps || 28) > 12;
+  if (speed) { wf['50'] = { class_type: 'LoraLoaderModelOnly', inputs: { model: M, lora_name: 'dmd2_sdxl_4step_lora_fp16.safetensors', strength_model: 1 } }; M = ['50', 0]; }
+  for (const n of Object.values(wf)) if (n.inputs && ref(n.inputs.model)) n.inputs.model = M;
+  if (speed) for (const id of ['3', '32']) { const k = wf[id]?.inputs; if (!k) continue; Object.assign(k, { sampler_name: 'lcm', scheduler: 'normal', cfg: 1.5, steps: id === '3' ? 8 : 6 }); }   // DMD2: LCM, 8 steps, CFG 1.4-1.8
+  if (x.styleRef && ready('styleref')) {   // copy the look of a picture (IP-Adapter Plus, "style transfer")
+    wf['55'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: 'ip-adapter-plus_sdxl_vit-h.safetensors' } };
+    wf['56'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors' } };
+    wf['57'] = { class_type: 'LoadImage', inputs: { image: x.styleRef } };
+    const base = wf['3'].inputs.model;
+    wf['58'] = { class_type: 'IPAdapterAdvanced', inputs: { model: base, ipadapter: ['55', 0], image: ['57', 0], clip_vision: ['56', 0], weight: x.styleWeight ?? 0.8, weight_type: 'style transfer', combine_embeds: 'concat', start_at: 0, end_at: 1, embeds_scaling: 'V only' } };
+    for (const id of ['3', '32']) if (wf[id] && JSON.stringify(wf[id].inputs.model) === JSON.stringify(base)) wf[id].inputs.model = ['58', 0];
+  }
+  if (x.pose && ready('pose')) {   // copy the pose of a picture (DWPose skeleton + ControlNet Union ProMax, openpose mode)
+    wf['60'] = { class_type: 'LoadImage', inputs: { image: x.pose } };
+    wf['61'] = { class_type: 'DWPreprocessor', inputs: { image: ['60', 0], detect_hand: 'enable', detect_body: 'enable', detect_face: 'enable', resolution: 1024, bbox_detector: 'yolox_l.onnx', pose_estimator: 'dw-ll_ucoco_384_bs5.torchscript.pt' } };
+    wf['62'] = { class_type: 'ControlNetLoader', inputs: { control_net_name: 'controlnet-union-sdxl-promax.safetensors' } };
+    wf['63'] = { class_type: 'SetUnionControlNetType', inputs: { control_net: ['62', 0], type: 'openpose' } };
+    wf['64'] = { class_type: 'ControlNetApplyAdvanced', inputs: { positive: wf['3'].inputs.positive, negative: wf['3'].inputs.negative, control_net: ['63', 0], image: ['61', 0], strength: 0.85, start_percent: 0, end_percent: 0.8, vae: ['4', 2] } };
+    wf['3'].inputs.positive = ['64', 0]; wf['3'].inputs.negative = ['64', 1];
+  }
+  if ((x.negemb ?? st.fx?.negemb ?? true) && ready('negemb') && wf['7']) wf['7'].inputs.text = `embedding:${ILL_FAMILY(st) ? 'aidxlv05_neg' : 'negativeXL_D'}, ` + wf['7'].inputs.text;   // negative embeddings: anime / photo
+  return speed;
+}
+function applyVae(wf, ready, on = true) {   // the fixed SDXL VAE: no black / NaN pictures in half precision, less VRAM (AMD)
+  if (!on || !ready('vaefix')) return;
+  wf['51'] = { class_type: 'VAELoader', inputs: { vae_name: 'sdxl_vae_fp16_fix.safetensors' } };
+  for (const n of Object.values(wf)) for (const k of ['vae']) if (n.inputs && JSON.stringify(n.inputs[k]) === '["4",2]') n.inputs[k] = ['51', 0];
+}
 // quality: 'auto' = hi-res for pictures of people (not backgrounds), 'high' = everything, 'fast' = one pass
-let PICQ = 'auto'; fetch('/api/picquality').then(r => r.json()).then(j => { PICQ = j.q || 'auto'; }).catch(() => {});
+let PICQ = 'auto', PICSPEED = false; fetch('/api/picquality').then(r => r.json()).then(j => { PICQ = j.q || 'auto'; PICSPEED = !!j.speed; }).catch(() => {});
 function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
   const st = styleById(styleId);
   const art = extra.art === false ? null : (extra.art || currentArt());
@@ -620,8 +655,11 @@ function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
     // full-body shots: lock her face ONLY in the close-up face pass (a small face + face lock on the whole canvas makes extra heads and odd poses)
     if (extra.faceDetailOnly && wf['23']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }
   }
-  const shot = shotOf(pos); tuneShot(wf, shot);
-  if (extra.hires !== false && (PICQ === 'high' || (PICQ === 'auto' && shot !== 'place'))) hiresPass(wf, typeof addonOk === 'function' && addonOk('upscale'));
+  const ready = (id) => typeof addonOk === 'function' && addonOk(id);
+  const fast = applyFx(wf, st, { speed: extra.speed ?? PICSPEED, styleRef: extra.styleRef, styleWeight: extra.styleWeight, pose: extra.pose, detail: extra.detail, negemb: extra.negemb }, ready);
+  const shot = shotOf(pos); if (!fast) tuneShot(wf, shot);
+  if (extra.hires !== false && (PICQ === 'high' || (PICQ === 'auto' && shot !== 'place'))) hiresPass(wf, false);
+  applyVae(wf, ready, extra.vaefix ?? st.fx?.vaefix ?? true);
   return wf;
 }
 function styleOptions(sel) {
@@ -634,7 +672,11 @@ function renderStyles() {
       const right = x.installed ? `<span class="pill ok">✓ installed</span>`
         : d?.state === 'downloading' ? `<div class="pbar"><i style="width:${(d.progress * 100).toFixed(1)}%"></i></div><small>${d.gotGB} / ${x.gb} GB</small>`
         : `<button class="primary sm" data-sinst="${x.id}">⬇ Install · ${x.gb} GB</button>${d?.state === 'error' ? `<small class="err">${esc(d.error)}</small>` : ''}`;
-      return `<div class="stylerow"><div><b>${esc(x.name)}</b> <small>${esc(x.model)}</small><p class="hint">${esc(x.desc || '')}</p></div><div class="sr">${right}</div></div>`;
+      const arts = typeof bestFor === 'function' ? bestFor(x.id).map(a => a.name) : [], fxOn = Object.entries(x.fx || {}).filter(([k, v]) => v === true).map(([k]) => ({ detail: 'Detail LoRA', negemb: 'negative embeddings', vaefix: 'fixed VAE' }[k])).filter(Boolean);
+      return `<div class="stylerow"><div><b>${esc(x.name)}</b> <small>${esc(x.model)}</small><p class="hint">${esc(x.desc || '')}</p>
+        <details class="stylemore"><summary>Recommended</summary>${arts.length ? `<p class="hint"><b>Art styles:</b> ${esc(arts.join(', '))}</p>` : ''}<p class="hint"><b>Prompt starts with:</b> ${esc(x.pos || stylePos(x.id) || '')}</p>
+          <p class="hint"><b>Settings:</b> ${esc(x.sampler || 'euler_ancestral')}${x.scheduler && x.scheduler !== 'normal' ? ' ' + esc(x.scheduler) : ''}, ${x.steps || 28} steps, CFG ${x.cfg ?? 5}${x.clipSkip > 1 ? ', clip skip ' + x.clipSkip : ''}</p>
+          <p class="hint"><b>Add-ons used automatically:</b> ${fxOn.length ? esc(fxOn.join(', ')) : 'none'}${x.fxNote ? ' (' + esc(x.fxNote) + ')' : ''}</p>${x.guide ? `<p class="hint"><b>How to prompt it:</b> ${esc(x.guide)}</p>` : ''}</details></div><div class="sr">${right}</div></div>`;
     }).join('') + (styleFree != null ? `<p class="hint">Free disk space: ${styleFree} GB</p>` : '');
     box.querySelectorAll('[data-sinst]').forEach(b => b.onclick = async () => {
       b.disabled = true; b.textContent = 'Starting…';
@@ -783,14 +825,29 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
           ${ctx === 'chat' && who()?.avatar ? `<label class="switch" title="Uses her avatar as a face reference"><input type="checkbox" id="gdFace" ${addonOk('face') ? 'checked' : 'disabled'}><span></span> Keep her face${addonOk('face') ? '' : ' (install in Settings)'}</label>` : ''}`}
         <button class="ghost sm" id="gdReset" title="Use your default prompts">Reset to defaults</button>
       </div>
+      ${isVid ? '' : `<details class="gdfx" id="gdFxD"><summary>🧩 Add-ons for this picture <small class="hint" id="gdFxSum"></small></summary><div id="gdFx"></div>
+        <div class="gdrefs"><div><b>🕺 Pose from</b> <small class="hint">${addonOk('pose') ? 'tap a picture' : '(install "Pose from a picture" in Settings)'}</small><div class="gdpick" data-ref="pose"></div></div>
+        <div><b>🎨 Style from</b> <small class="hint">${addonOk('styleref') ? 'tap a picture' : '(install "Style from a picture" in Settings)'}</small><div class="gdpick" data-ref="style"></div></div></div></details>`}
       <div class="row end"><button class="ghost" id="gdCancel">Cancel</button><button class="primary" id="gdGo">${isVid ? '🎬 Animate' : '🎨 Generate'}</button></div>`, 'gen');
     $('#gdPos').value = fullPos(base); $('#gdNeg').value = isVid ? S.vidNeg : styleNeg(styleId);
+    const FXL = [['speed', '⚡ Speed LoRA', 'speed'], ['detail', '✨ Detail LoRA', 'detail'], ['negemb', '🧹 Negative embeddings', 'negemb'], ['vaefix', '🧩 Fixed VAE', 'vaefix']];
+    const fxOf = () => Object.fromEntries(FXL.map(([k]) => [k, !!document.querySelector(`[data-gfx="${k}"]`)?.checked]));
+    const renderFx = () => { const box = $('#gdFx'); if (!box) return; const st = styleById(styleId), rec = { ...(st.fx || {}), speed: PICSPEED && (st.steps || 28) > 12 };
+      box.innerHTML = FXL.map(([k, label, add]) => `<label class="switch" title="${addonOk(add) ? 'Recommended for ' + esc(st.name) + ': ' + (rec[k] ?? true ? 'on' : 'off') : 'Install it in Settings → Add-ons'}"><input type="checkbox" data-gfx="${k}" ${addonOk(add) ? '' : 'disabled'} ${addonOk(add) && (rec[k] ?? (k !== 'speed')) ? 'checked' : ''}><span></span> ${label}${addonOk(add) ? '' : ' <small>(not installed)</small>'}</label>`).join('') + `<p class="hint">Ticked = recommended for ${esc(st.name)}${st.fxNote ? ': ' + esc(st.fxNote) : ''}. Change anything for this picture only.</p>`;
+      $('#gdFxSum').textContent = FXL.filter(([k, , a]) => addonOk(a) && document.querySelector(`[data-gfx="${k}"]`)?.checked).map(([, l]) => l.split(' ')[0]).join(' ') || 'none'; box.querySelectorAll('input').forEach(i => i.onchange = () => { $('#gdFxSum').textContent = FXL.filter(([k, , a]) => addonOk(a) && document.querySelector(`[data-gfx="${k}"]`)?.checked).map(([, l]) => l.split(' ')[0]).join(' ') || 'none'; }); };
+    const REFS = { pose: null, style: null };
+    const pics = (typeof gallery !== 'undefined' ? gallery : []).filter(x => x.kind === 'img' && x.url).slice(0, 12);
+    document.querySelectorAll('.gdpick').forEach(p => { const k = p.dataset.ref, ok = addonOk(k === 'pose' ? 'pose' : 'styleref');
+      p.innerHTML = ok ? (pics.length ? pics.map((x, i) => `<img src="${x.url}" data-pi="${i}" data-nozoom>`).join('') : '<small class="hint">No pictures in your gallery yet.</small>') : '';
+      p.querySelectorAll('img').forEach(im => im.onclick = () => { const on = REFS[k] === pics[+im.dataset.pi].url; REFS[k] = on ? null : pics[+im.dataset.pi].url; p.querySelectorAll('img').forEach(x => x.classList.toggle('on', !on && x === im)); }); });
     if (!isVid) {
+      renderFx();
       $('#gdSize').value = size; $('#gdCount').value = String(count);
       $('#gdStyle').onchange = () => {   // swap the quality prefix / negative for the new style, keep the user's own tags
         const oldPos = stylePos(styleId), oldNeg = styleNeg(styleId); styleId = $('#gdStyle').value;
         const p = $('#gdPos').value; $('#gdPos').value = p.startsWith(oldPos) ? stylePos(styleId) + p.slice(oldPos.length) : `${stylePos(styleId)}, ${p}`;
         if ($('#gdNeg').value.trim() === oldNeg.trim()) $('#gdNeg').value = styleNeg(styleId);
+        renderFx();
       };
     }
     let done = false; const finish = (v) => { if (done) return; done = true; closeSheet(); resolve(v); };
@@ -801,7 +858,7 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
       const o = { pos: $('#gdPos').value.trim(), neg: $('#gdNeg').value.trim() };
       if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number); o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.turbo = $('#gdTurbo').value === '1'; o.hq = $('#gdTurbo').value === 'hq'; o.smooth = $('#gdSmooth').checked; o.fastDecode = $('#gdDec').value === 'fast'; }
       else {
-        [o.w, o.h] = $('#gdSize').value.split('x').map(Number); o.count = +$('#gdCount').value; o.style = styleId;
+        [o.w, o.h] = $('#gdSize').value.split('x').map(Number); o.count = +$('#gdCount').value; o.style = styleId; o.fx = fxOf(); o.poseUrl = REFS.pose; o.styleUrl = REFS.style;
         if ($('#gdFace')?.checked) o.face = who();
         if (ctx === 'chat' && cur) { S.charStyle = { ...(S.charStyle || {}), [cur.file]: styleId }; } else S.style = styleId;
         saveSettings(); renderStyles();
@@ -826,8 +883,9 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
 async function runImages(o, onSlot) {   // queue o.count images, report each slot
   const styleId = styleById(o.style || S.style).id;
   if (o.face && !o.faceRef) { try { o.faceRef = await faceRefFor(o.face); } catch (e) { o.faceRef = null; } }
+  try { if (o.poseUrl && !o.poseRef) o.poseRef = (await uploadToComfy(o.poseUrl)).name; if (o.styleUrl && !o.styleRefName) o.styleRefName = (await uploadToComfy(o.styleUrl)).name; } catch (e) {}
   return Promise.all(Array.from({ length: o.count || 1 }, (_, i) =>
-    jobRun(o.faceRef ? 'imageface' : 'image', sdxlWF(o.pos, o.neg, o.w, o.h, styleId, { face: o.faceRef, faceWeight: o.faceWeight }), l => onSlot(i, { kind: 'job', label: l }))
+    jobRun(o.faceRef ? 'imageface' : 'image', sdxlWF(o.pos, o.neg, o.w, o.h, styleId, { face: o.faceRef, faceWeight: o.faceWeight, pose: o.poseRef, styleRef: o.styleRefName, ...(o.fx || {}) }), l => onSlot(i, { kind: 'job', label: l }))
       .then(out => { const x = { ...out[0], prompt: o.pos, style: styleId }; onSlot(i, x); return x; })
       .catch(e => { onSlot(i, null, e); return null; })));
 }
