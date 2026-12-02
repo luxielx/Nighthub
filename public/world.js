@@ -314,14 +314,25 @@ async function openWorldBuilder(id = null, then = null) {
 }
 
 // ---------- "Who are you?" (used by new adventures and the Story Studio) ----------
+// stats from the player's own words (code), when the model does not set them
+function statsFromWords(t) {
+  t = String(t).toLowerCase(); const st = { STR: 10, DEX: 10, INT: 10, CHA: 10 }, hit = (re) => (t.match(re) || []).length;
+  st.DEX += 2 * hit(/agil|speed|fast|quick|nimble|stealth|assassin|dodge|blade|sword|katana|dagger/g);
+  st.INT += 2 * hit(/magic|arcane|spell|mana|sorcer|forbidden|cosmic|space|time|rune|scholar|genius|smart/g);
+  st.STR += 2 * hit(/strong|strength|brute|tank|heavy|axe|hammer|muscle|giant/g);
+  st.CHA += 2 * hit(/charm|charis|talkative|leader|persua|popular|flirt|smooth/g) - 3 * hit(/cold|emotionless|not talk|quiet|silent|loner|unsocial|aloof/g);
+  if (/high.?level|s.?rank|strongest|legend|veteran|elite/.test(t)) { st.DEX += 1; st.INT += 1; }
+  return st;   // normRole clamps to 8-16 and the point budget
+}
 async function aiRoles(w, who, n) {   // used by the role picker and AFK mode
   const j = await strictJSON('You design player characters for a mature text RPG. The player is an adult. One JSON object only. Never use double quotes inside strings.',
       `World: ${w.name}. ${w.tagline || ''}\nLore: ${(w.lore || '').slice(0, 600)}\nMagic: ${w.rules?.magic || '-'} Tech: ${w.rules?.tech || '-'}\nConflict: ${w.conflict || '-'}\nFactions: ${(w.factions || []).map(f => f.name).join(', ')}\nStart: ${w.start?.region || ''}. ${w.start?.hook || ''}\n` +
-      (who ? `The player describes his character: ${who}\nTurn exactly that into ${n === 1 ? 'one character' : n + ' variations'}. Keep EVERY detail he wrote (rank, attitude, habits, reputation, fighting style, powers, secrets) in the fitting fields below; only fill gaps, never soften or drop anything.\n` : `Suggest ${n} very different roles a newcomer could play in THIS world (not generic warrior/rogue/mage; use the world's own jobs, sects, trades and outcasts).\n`) +
+      (who ? `The player describes his character: ${who}\nTurn exactly that into ${n === 1 ? 'one character' : n + ' variations'}. Keep EVERY detail he wrote (rank, attitude, habits, reputation, fighting style, powers, secrets) in the fitting fields below; only fill gaps, never soften or drop anything.\nRules: his rank and power stay exactly as strong as he says (never demote him or invent a downfall, injury or hiatus he did not mention). Whatever he calls secret or hidden goes in \"secret\" with the same meaning (do not invent a different secret). Stats follow his description (agility or speed -> DEX high, magic -> INT high, strength -> STR high, cold, quiet or unsocial -> CHA low).\n` : `Suggest ${n} very different roles a newcomer could play in THIS world (not generic warrior/rogue/mage; use the world's own jobs, sects, trades and outcasts).\n`) +
       `Return {"roles":[{"name":"what people call him: a job or title, 2-4 words, e.g. Freelance Exorcist, Disgraced Knight (not a poetic phrase)","concept":"2-3 sentences: who he is, a past, a reason to be in this story","personality":"how he acts, talks and treats people","reputation":"how others see him, who knows him and who does not","abilities":"fighting style, weapon, powers","secret":"what he hides, or empty","main":"STR|DEX|INT|CHA","stats":{"STR":10,"DEX":10,"INT":10,"CHA":10},` +
       `"move":{"name":"signature move name","kind":"strike|precise|blast|sway","stat":"STR|DEX|INT","desc":"what it looks like, few words"},"weapon":{"name":"","bonus":1},"armor":{"name":"","bonus":0},"items":["1-2 personal items"]}]}\n` +
       `Stats 8-16 each, total ${STAT_BUDGET}. Kinds: strike = heavy blow, precise = quick or hidden attack, blast = magic/tech/explosive, sway = words and charm. Weapon bonus 1-3, armor 0-2.`, n === 1 ? 900 : 1600, 0.85, j => Array.isArray(j.roles) && j.roles.length);
-  return j.roles.map(r => normRole({ ...r, words: who || '' }));
+  return j.roles.map(r => { const st = r.stats || {}, flat = new Set(STATS4.map(k => +st[k] || 10)).size <= 1;
+    return normRole({ ...r, stats: who && flat ? statsFromWords(who) : st, words: who || '' }); });   // the AI left stats flat: read them from his words
 }
 function rolePicker(px, getWorld, initial = null) {
   let role = initial ? normRole({ ...initial, stats: initial.st, weapon: initial.gear?.[0], armor: initial.gear?.[1], move: { ...initial.move, name: initial.move?.n } }) : null, ideas = role ? [role] : [];
