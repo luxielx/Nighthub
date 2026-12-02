@@ -46,12 +46,19 @@ async function saveStyleCard(src) {
   };
 }
 // ----- in every picture window: pick a style card -----
+const STC_STRIP = /\b(style|art|artist|painting|painted|watercolou?r|oil|ink|sketch|lineart|line art|cel|shading|shaded|render(ing)?|3d|2d|realistic|photorealistic|photograph|cinematic|film|grain|bokeh|lighting|lights?|glow(ing)?|rim light|shadows?|contrast|saturat\w*|desaturat\w*|pastel|vibrant|muted|palette|colou?rs?|toned?|monochrome|sepia|neon|focus|detailed|detail|intricate|masterpiece|quality|score_\w+|absurdres|highres|aesthetic|newest|official|splash|key visual|game cg|visual novel|screencap|hdr|volumetric|chromatic|bloom|halftone|gradient|glossy|highlights|hoyoverse|honkai|genshin|very awa|dramatic|ethereal|dreamy|moody|vintage|retro|particles|depth of field)\b/i;
+const STC_FRAME = /\b(portrait|close-up|upper body|full body|cowboy shot|head and shoulders|face focus|from (above|below|side|behind)|wide shot|looking at|centered|solo|1girl|adult)\b/i;
+const isStyleTag = (t) => STC_STRIP.test(t) && !STC_WHO.test(t) && !STC_FRAME.test(t);
 function stcApply(card, prevCard) {
   const sel = $('#gdStyle'); if (!sel) return;
   if (card?.styleId && [...sel.options].some(o => o.value === card.styleId && !o.disabled)) { sel.value = card.styleId; sel.onchange?.(); }
   const pos = $('#gdPos'), strip = (txt, tags) => { if (!tags) return txt; const drop = new Set(tags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)); return txt.split(',').map(t => t.trim()).filter(t => t && !drop.has(t.toLowerCase())).join(', '); };
   let p = strip(pos.value, prevCard?.tags);
-  if (card?.tags) { const have = new Set(p.split(',').map(t => t.trim().toLowerCase())); const add = card.tags.split(',').map(t => t.trim()).filter(t => t && !have.has(t.toLowerCase())); if (add.length) p = `${p}, ${add.join(', ')}`; }
+  if (card) {   // the card TAKES OVER the look: style words already in the prompt (other art styles, lighting, rendering, quality words) go; who she is and the framing stay
+    const pre = stylePos(sel.value), body = pre && p.startsWith(pre) ? p.slice(pre.length) : p;
+    const content = splitTags(body).filter(t => !isStyleTag(t));
+    p = [pre, card.tags, content.join(', ')].filter(x => x && x.trim()).join(', ');
+  }
   pos.value = p;
   if (card?.neg) $('#gdNeg').value = card.neg; else if (prevCard?.neg) $('#gdNeg').value = styleNeg($('#gdStyle').value);
   const root = $('#gdFxD'); if (!root) return;
@@ -177,7 +184,9 @@ function artSwap(posEl, negEl, from, to) {   // replace one art style's tags (an
   let p = posEl.value;
   if (from?.model && to?.model && from.model !== to.model) { const a = stylePos(from.model), b = stylePos(to.model); if (a && p.startsWith(a)) p = b + p.slice(a.length); }
   p = drop(p, from?.tags);
-  if (to?.tags) { const pre = to.model ? stylePos(to.model) : ''; const rest = pre && p.startsWith(pre) ? p.slice(pre.length).replace(/^\s*,\s*/, '') : p; p = [pre, to.tags, rest].filter(Boolean).join(', '); }
+  if (to?.tags) { const pre = to.model ? stylePos(to.model) : ''; let rest = pre && p.startsWith(pre) ? p.slice(pre.length).replace(/^\s*,\s*/, '') : p;
+    if (to.card) rest = splitTags(rest).filter(t => !isStyleTag(t)).join(', ');   // a style card takes over the look
+    p = [pre, to.tags, rest].filter(Boolean).join(', '); }
   posEl.value = p;
   if (negEl) { let n = drop(negEl.value, from?.neg); if (to?.neg) { const have = new Set(splitTags(n).map(tagKey)); const add = splitTags(to.neg).filter(t => !have.has(tagKey(t))); if (add.length) n = `${n}, ${add.join(', ')}`; } negEl.value = n; }
 }
