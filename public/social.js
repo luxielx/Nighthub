@@ -130,7 +130,7 @@ async function socPhoto(p) {
   const o = await genDialog({ kind: 'image', ctx: 'glimmer', title: `📷 ${c ? c.name + "'s" : 'Glimmer'} photo`, base: `${c ? 'solo, 1girl, ' + tags + ', ' : ''}${p.photo.desc}, social media photo, candid`, char: c, go: '📷 Load the photo' });
   if (!o) return;
   p.photo.state = 'loading'; renderSocialIf();
-  try { o.count = 1; o.faceWeight = 0.45; const r = await runImages(o, () => {}); if (!r[0]) throw new Error('The picture failed'); p.photo = { ...p.photo, state: 'ready', url: r[0].url }; }
+  try { o.count = 1; o.faceWeight = 0.45; const r = await runImages(o, () => {}); if (!r[0]) throw new Error('The picture failed'); p.photo = { ...p.photo, state: 'ready', url: r[0].url }; addToGallery?.([{ ...r[0], kind: 'img', place: 'glimmer' }], c?.file || null); }
   catch (e) { p.photo.state = 'locked'; toast('⚠️ ' + e.message); }
   socSave(); renderSocialIf();
 }

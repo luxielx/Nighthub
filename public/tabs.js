@@ -30,7 +30,7 @@ show = function (v, keep) {
   if (v === 'gacha') renderGacha();
   // the gallery lives in its own tab, and inside the picture studio when that is open
   const host = v === 'gallery' ? $('#view-gallery .galhost') : v === 'studio' ? $('#view-studio') : null;
-  if (host) { const gt = $('#galTabs'), g = $('#gallery'); if (gt && g && gt.parentElement !== host) { host.appendChild(gt); host.appendChild(g); } if (v === 'gallery' && !window.__allPics) { window.__allPics = true; fetch('/api/allpics').then(r => r.json()).then(j => { const have = new Set(gallery.map(x => String(x.url || '').split('?')[1])); const jobs = gallery.filter(x => x.kind === 'job'); gallery = [...jobs, ...(j.items || [])]; void have; renderGallery(); }).catch(() => {}); }
+  if (host) { const gt = $('#galTabs'), g = $('#gallery'); if (gt && g && gt.parentElement !== host) { host.appendChild(gt); host.appendChild(g); } if (v === 'gallery') { window.__allPics = true; fetch('/api/allpics').then(r => r.json()).then(j => { const have = new Set(gallery.map(x => String(x.url || '').split('?')[1])); const jobs = gallery.filter(x => x.kind === 'job'); gallery = [...jobs, ...(j.items || [])]; void have; renderGallery(); }).catch(() => {}); }
     if (typeof renderGallery === 'function') renderGallery(); }
   if (typeof INVT !== 'undefined') { INVT.open = v === 'inv'; if (v === 'inv') renderInvTab(); }
 };

@@ -147,7 +147,7 @@ async function unveil(c, i) {
       m.media.poster = m.media.url; m.media.url = v[0].url;
     }
     m.media.state = 'ready'; m.media.seen = true; m.media.seenAt = Date.now(); relBump?.(c.file, 'photosSeen');
-    addToGallery?.([{ kind: m.media.kind === 'video' ? 'video' : 'image', url: m.media.url }], c.file);
+    addToGallery?.([{ kind: m.media.kind === 'video' ? 'vid' : 'img', url: m.media.url }], c.file);
   } catch (e) { m.media.state = 'locked'; toast('⚠️ ' + e.message); }
   await saveThread(c.file); if (PHONE.file === c.file) renderPhone();
 }
