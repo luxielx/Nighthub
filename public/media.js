@@ -69,7 +69,7 @@ async function enhanceImage(url, mode) {
 }
 function lightboxExtras(src, tag) {   // called by zoom()
   if (tag === 'VIDEO') return '';
-  return `<button class="ghost" id="lbInfo" title="See exactly how this picture was made: prompt, model, seed, settings">📝 Prompt</button><button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
+  return `<button class="ghost" id="lbStyle" title="Keep this picture's look (not the girl) as a style card for other characters">🎨 Save style</button><button class="ghost" id="lbInfo" title="See exactly how this picture was made: prompt, model, seed, settings">📝 Prompt</button><button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
 }
 function bindLightboxExtras(src) {
   const run = async (mode, b) => {
@@ -81,6 +81,7 @@ function bindLightboxExtras(src) {
   const u = $('#lbUp'); if (u) u.onclick = () => run('upscale', u);
   const fx = $('#lbFix'); if (fx) fx.onclick = () => { $('#lightbox').hidden = true; openInpaint(src); };
   const rm = $('#lbRemake'); if (rm) rm.onclick = () => { $('#lightbox').hidden = true; remakePicture(src); };
+  const sst = $('#lbStyle'); if (sst) sst.onclick = () => { $('#lightbox').hidden = true; saveStyleCard(src); };
   const inf = $('#lbInfo'); if (inf) inf.onclick = () => { $('#lightbox').hidden = true; showRecipe(src); };
 }
 
@@ -108,12 +109,13 @@ async function showRecipe(src) {
     <table class="recipe">${row('Model', st ? `${st.name} (${ck})` : ck)}${row('Size', `${lat.width || '?'} × ${lat.height || '?'}`)}${row('Seed', k.seed ?? '?')}${row('Steps · CFG', `${k.steps ?? '?'} · ${k.cfg ?? '?'}`)}${row('Sampler', `${k.sampler_name || '?'} · ${k.scheduler || '?'}`)}${extras.length ? row('Add-ons', extras.join(' · ')) : ''}</table>
     <label class="glabel">Prompt <button class="ghost sm" data-copy="pos">Copy</button><textarea id="rcPos" readonly rows="6">${esc(pos)}</textarea></label>
     <label class="glabel">Negative prompt <button class="ghost sm" data-copy="neg">Copy</button><textarea id="rcNeg" readonly rows="3">${esc(neg)}</textarea></label>
-    <div class="row end"><button class="ghost" id="rcSeed">Copy seed</button><button class="ghost" onclick="closeSheet()">Close</button><button class="primary" id="rcRemake">🎛 Remake with this</button></div>`);
+    <div class="row end"><button class="ghost" id="rcStyle">🎨 Save style</button><button class="ghost" id="rcSeed">Copy seed</button><button class="ghost" onclick="closeSheet()">Close</button><button class="primary" id="rcRemake">🎛 Remake with this</button></div>`);
   const cp = async (t, what) => { try { await navigator.clipboard.writeText(t); toast(`${what} copied`); } catch (e) { toast('Could not copy: select the text and copy it'); } };
   document.querySelector('[data-copy="pos"]').onclick = (e) => { e.preventDefault(); cp(pos, 'Prompt'); };
   document.querySelector('[data-copy="neg"]').onclick = (e) => { e.preventDefault(); cp(neg, 'Negative prompt'); };
   $('#rcSeed').onclick = () => cp(String(k.seed ?? ''), 'Seed');
   $('#rcRemake').onclick = () => { closeSheet(); remakePicture(src); };
+  $('#rcStyle').onclick = () => { closeSheet(); saveStyleCard(src); };
 }
 async function remakePicture(src) {
   const meta = mediaMeta(src), c = meta.char ? chars.find(x => x.file === meta.char) : null;

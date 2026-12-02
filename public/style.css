@@ -1187,3 +1187,10 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .vspin{width:14px;height:14px;border:2px solid #1a0f24;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .recipe{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px}.recipe td{padding:4px 6px;border-bottom:1px solid var(--line,#ffffff14);vertical-align:top}.recipe td:first-child{opacity:.7;white-space:nowrap;width:1%}
+/* 🎨 style cards */
+.stcprev{display:flex;gap:12px;align-items:flex-start;margin-bottom:8px}.stcprev img{width:96px;border-radius:10px;flex:none}.stcprev>div{flex:1;display:flex;flex-direction:column;gap:4px}.stcprev small{opacity:.75}
+.stcpick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%}
+.stcmgr{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+.stcmgrin{background:var(--bg2,#14111b);border:1px solid var(--line,#ffffff1a);border-radius:18px;padding:16px;width:min(620px,100%);max-height:85vh;overflow:auto}
+.stcrow{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line,#ffffff14)}.stcrow img{width:56px;height:72px;object-fit:cover;border-radius:8px}
+.stcrow>div{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}.stcrow small{opacity:.7;font-size:12px}.stcrow .stctags{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
