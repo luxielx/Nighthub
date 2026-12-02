@@ -43,7 +43,6 @@ async function queuePause(on, freeChat = false) {
   const r = await fetch('/api/queue/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on, freeChat }) }).then(r => r.json()).catch(() => null);
   if (!r) return toast('⚠️ Could not reach the server');
   WORK.qp = r.paused ? { since: Date.now(), freeChat: r.freeChat } : null;
-  if (on && typeof AFK !== 'undefined' && AFK?.on) { AFK.paused = true; }
   toast(on ? `⏸ Everything paused${freeChat ? ': GPU fully freed (chat AI stopped, it starts again when you chat)' : ': picture models unloaded from the GPU'}` : '▶ Queue resumed');
   renderWorkBar(); ctlRefresh?.();
 }
@@ -71,25 +70,8 @@ function openSilentSheet() {
 let lastInput = Date.now(); ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(e => addEventListener(e, () => { lastInput = Date.now(); }, { passive: true }));
 const idleLife = () => S.idleLife !== false && Date.now() - lastInput > 120e3;
 function setIdleLife(on) { S.idleLife = on; saveSettings(); toast(on ? '💤 Idle life on: while you are away she may text you and post on Glimmer' : '💤 Idle life off: nothing happens on its own'); ctlRefresh?.(); }
-// 🌙 AFK is one switch for every window and device: whoever turned it on runs it, anyone can see and stop it
-const AFK_TAB = (() => { try { return sessionStorage.nd_tab ||= Math.random().toString(36).slice(2); } catch (e) { return Math.random().toString(36).slice(2); } })();
 let AFK_SRV = null;
-const _afkSaveQ = afkSave;
-afkSave = function () {
-  _afkSaveQ();
-  if (AFK?.on && (!AFK.runner || AFK.runner === AFK_TAB)) { AFK.runner = AFK_TAB; try { localStorage.setItem(AFK_KEY, JSON.stringify(AFK)); } catch (e) {} }
-  const mine = !AFK?.on || AFK.runner === AFK_TAB;
-  if (mine) fetch('/api/kv/afk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: { state: AFK ? { on: !!AFK.on, runner: AFK.runner || null, phase: AFK.phase || '', made: (AFK.made || []).length, beat: Date.now(), device: navigator.userAgent.includes('Mobile') ? 'phone' : 'PC' } : null } }) }).catch(() => {});
-};
-const _afkRunQ = afkRun;
-afkRun = async function () { if (AFK?.on && AFK.runner && AFK.runner !== AFK_TAB) return; if (AFK?.on && !AFK.runner) { AFK.runner = AFK_TAB; afkSave(); } return _afkRunQ(); };
-async function afkSync() {
-  const d = await fetch('/api/kv/afk').then(r => r.json()).catch(() => null); AFK_SRV = d?.state || null;
-  if (AFK?.on && AFK.runner === AFK_TAB) { if (AFK_SRV && !AFK_SRV.on) { AFK.on = false; _afkSaveQ(); toast('🌙 AFK mode was stopped from another window'); } else afkSave(); }   // heartbeat
-  else if (AFK?.on && AFK_SRV && !AFK_SRV.on) { AFK.on = false; _afkSaveQ(); }   // an old local copy: obey the shared switch
-}
-setInterval(afkSync, 30e3); setTimeout(afkSync, 1500);
-async function afkStopEverywhere() { AFK_SRV = { ...(AFK_SRV || {}), on: false }; await fetch('/api/kv/afk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: { state: { on: false, beat: Date.now() } } }) }); if (AFK?.on) { AFK.on = false; _afkSaveQ(); } await afkPower({ action: 'awake', on: false }); toast('🌙 AFK mode stopped everywhere'); ctlRefresh?.(); }
+async function afkStopEverywhere() { await afkPower({ action: 'awake', on: false }); toast('Outdated windows cannot start stories any more: reload or close them'); ctlRefresh?.(); }
 // status from the server (polled with the work bar)
 async function pollQP() { try { const st = await fetch('/api/status').then(r => r.json()); WORK.qp = st.queuePaused || null; WORK.silent = st.queueSilent || null; } catch (e) {} renderWorkBar(); }
 const _renderWorkBarQ = renderWorkBar;
@@ -128,9 +110,9 @@ ctlRender = function (d) {
   aw.innerHTML = `<div class="ci"><b>💤 Idle life: ${S.idleLife !== false ? 'on' : 'off'}</b><small>${S.idleLife !== false ? 'While you are away for 2+ minutes she may text you first and post on Glimmer. Never while you are using the app.' : 'Off: texts and Glimmer only answer you, nothing happens on its own.'}</small></div><div class="ca"><button class="ghost sm" id="awT">${S.idleLife !== false ? 'Turn off' : 'Turn on'}</button></div>`;
   top.after(aw); $('#awT').onclick = () => setIdleLife(S.idleLife === false);
   // AFK, as seen from every window: the one that makes new stories by itself
-  const ghost = d.status?.afkGhost, afkOn = AFK_SRV?.on && Date.now() - (AFK_SRV.beat || 0) < 120e3;
-  if (afkOn || ghost) { const a = document.createElement('div'); a.className = 'ctlitem warn';
-    a.innerHTML = `<div class="ci"><b>🌙 AFK mode is making new stories by itself</b><small>${afkOn ? `Running in ${AFK_SRV.runner === AFK_TAB ? 'this window' : 'another window (' + esc(AFK_SRV.device || 'PC') + ')'} · ${AFK_SRV.made || 0} made · ${esc(AFK_SRV.phase || '')}` : 'An older window still runs it (it keeps the PC awake and starts stories). Reload or close your other NIGHTDECK windows, or stop it here.'}</small></div><div class="ca"><button class="primary sm" id="afkAll">⏹ Stop AFK everywhere</button></div>`;
+  const ghost = d.status?.afkGhost, afkOn = false;
+  if (ghost) { const a = document.createElement('div'); a.className = 'ctlitem warn';
+    a.innerHTML = `<div class="ci"><b>🌙 An old window is still running AFK mode</b><small>${afkOn ? `Running in ${AFK_SRV.runner === AFK_TAB ? 'this window' : 'another window (' + esc(AFK_SRV.device || 'PC') + ')'} · ${AFK_SRV.made || 0} made · ${esc(AFK_SRV.phase || '')}` : 'An outdated NIGHTDECK window (Chrome or phone) still runs the old AFK mode. It can no longer start stories; reload or close that window.'}</small></div><div class="ca"><button class="primary sm" id="afkAll">Let the PC sleep</button></div>`;
     aw.after(a); $('#afkAll').onclick = afkStopEverywhere; }
   box.querySelectorAll('[data-fstop]').forEach(b => b.onclick = () => { if (typeof FILL !== 'undefined') FILL.stop = true; toast('Stopping after the current item'); });
 };

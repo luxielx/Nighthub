@@ -73,7 +73,7 @@ function ctlRender(d) {
       return `<div class="ctlitem"><div class="ci"><b><span class="cdot ${on ? 'on' : s === 'paused' ? 'mid' : ''}"></span>${n}</b><small>${esc(s)}${k === 'kobold' && st.chatModel ? ' · ' + esc(st.chatModel) : ''}${s === 'paused' ? ' (lent the GPU to pictures; comes back by itself)' : ''}</small></div>
       <div class="ca">${on ? `<button class="ghost sm" data-svc="${k}" data-act="restart">↻ Restart</button><button class="ghost sm" data-svc="${k}" data-act="stop">⏹ Stop</button>` : `<button class="ghost sm" data-svc="${k}" data-act="start">▶ Start</button>`}</div></div>`; }).join('')}
     <h3>🌙 Automation</h3>
-    <div class="ctlitem"><div class="ci"><b>AFK mode</b><small>${afk ? esc(AFK.phase || 'running') : 'Off'}</small></div><div class="ca">${afk ? '<button class="ghost sm" id="ctlAfkStop">⏹ Stop AFK</button>' : '<button class="ghost sm" id="ctlAfk">Set up</button>'}</div></div>
+    <div class="ctlitem ${BATCH.on ? 'now' : ''}"><div class="ci"><b>🌙 AFK mode</b><small>${BATCH.on ? esc(BATCH.phase) + ` · ${BATCH.done}/${BATCH.total} queued` : 'Plan several stories and add them to the queue, optionally shut the PC down after'}</small></div><div class="ca">${BATCH.on ? '<button class="ghost sm" id="ctlAfkStop">⏹ Stop planning</button>' : '<button class="ghost sm" id="ctlAfk">Set up</button>'}</div></div>
     <div class="ctlitem"><div class="ci"><b>Shut down after the queue</b><small>${st.afterQueue ? 'On: the PC turns off when the writers\' room is done' : 'Off'}</small></div><div class="ca"><button class="ghost sm" id="ctlAQ">${st.afterQueue ? 'Turn off' : 'Turn on'}</button></div></div>
     ${st.pcShutdownAt ? `<div class="ctlitem warn"><div class="ci"><b>⏻ The PC shuts down at ${new Date(st.pcShutdownAt).toLocaleTimeString()}</b></div><div class="ca"><button class="primary sm" id="ctlNoOff">Cancel shutdown</button></div></div>` : ''}`;
   const B = (sel, fn) => el.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
@@ -88,7 +88,7 @@ function ctlRender(d) {
     await ctlPost(`/api/service/${k}/${a}`); toast(`${SVC_NAME[k]}: ${a}`); setTimeout(ctlRefresh, 800); });
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   on('ctlAfk', () => { closeCtl(); openAfkSheet(); });
-  on('ctlAfkStop', async () => { if (await warnFirst('Stop AFK mode?', ['It stops starting new stories. The story being written now keeps going in the writers\' room; the PC will not shut down by itself.'], 'Stop AFK')) { AFK.on = false; afkSave?.(); afkPower?.({ action: 'awake', on: false }); toast('AFK mode stopped'); } ctlRefresh(); });
+  on('ctlAfkStop', () => { BATCH.stop = true; toast('Stops after the story being planned now'); ctlRefresh(); });
   on('ctlAQ', async () => { await ctlPost('/api/power', { action: 'afterQueue', on: !st.afterQueue }); ctlRefresh(); });
   on('ctlNoOff', async () => { await ctlPost('/api/power', { action: 'cancel' }); toast('Shutdown cancelled'); ctlRefresh(); });
 }
