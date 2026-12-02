@@ -387,6 +387,25 @@ function cleanTags(t, gender) {
     const seen = new Set(); return out.filter(x => { const k = x.toLowerCase().replace(/\s*art style$/, ''); if (seen.has(k)) return false; seen.add(k); return true; }).join(', ');
   }
   const avoidTags = (v, kind) => { const a = artList(v).filter(x => x.split(/\s+/).length <= 3 && !(kind === 'person' && /background|lighting|light|landscape|outdoor/i.test(x))); return a.length ? ', ' + a.join(', ') : ''; };
+  // ----- picture quality: hi-res pass + settings per kind of shot (shared by chat pictures and story art) -----
+  // shot: 'place' | 'close' | 'full' | 'person'. Hi-res: draw, upscale 1.5x (anime upscaler when installed), then a light redraw for real detail.
+  function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
+  function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch lower CFG (softer skin); full body a few more steps (hands, feet)
+    const k = wf['3']?.inputs; if (!k) return;
+    if (shot === 'place') k.steps = Math.max(18, Math.round(k.steps * 0.8));
+    else if (shot === 'close') k.cfg = Math.max(3.5, +(k.cfg - 0.5).toFixed(1));
+    else if (shot === 'full') k.steps = Math.min(36, k.steps + 4);
+  }
+  function hiresPass(wf, upscaler) {
+    const k = wf['3'].inputs, lat = wf['5']?.inputs; if (!lat || lat.width * lat.height > 1300000) return;   // already big
+    if (upscaler) { wf['41'] = { class_type: 'UpscaleModelLoader', inputs: { model_name: 'RealESRGAN_x4plus_anime_6B.pth' } }; wf['40'] = { class_type: 'ImageUpscaleWithModel', inputs: { upscale_model: ['41', 0], image: ['8', 0] } };
+      wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['40', 0], upscale_method: 'lanczos', scale_by: 0.375 } }; }
+    else wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['8', 0], upscale_method: 'lanczos', scale_by: 1.5 } };
+    wf['43'] = { class_type: 'VAEEncode', inputs: { pixels: ['42', 0], vae: ['4', 2] } };
+    wf['44'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: Math.max(12, Math.round(k.steps * 0.55)), cfg: k.cfg, sampler_name: k.sampler_name, scheduler: k.scheduler, denoise: 0.4, model: k.model, positive: k.positive, negative: k.negative, latent_image: ['43', 0] } };
+    wf['45'] = { class_type: 'VAEDecode', inputs: { samples: ['44', 0], vae: ['4', 2] } };
+    for (const id of ['30', '34', '9']) { const n = wf[id]?.inputs; if (!n) continue; for (const key of ['image', 'images']) if (Array.isArray(n[key]) && n[key][0] === '8') n[key] = ['45', 0]; }   // the face fix and the saved picture use the sharp version
+  }
   function sdxl(s, pos, w, h, face, opt = {}) {
     const st = (ctx.STYLES || []).find(x => x.id === s.art?.style) || (ctx.STYLES || [])[0] || {};
     const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : 'person';
@@ -410,14 +429,17 @@ function cleanTags(t, gender) {
       wf.__fix = model;
     }
     if (face && s.art?.face) {
-      wf['20'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: 'ip-adapter-plus-face_sdxl_vit-h.safetensors' } };
-      wf['21'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors' } };
+      const noobIP = st.id === 'noob' && ctx.addonReady?.('facenoob');   // NoobAI's own IP-Adapter when installed
+      wf['20'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: noobIP ? 'noobIPAMARK1_mark1.safetensors' : 'ip-adapter-plus-face_sdxl_vit-h.safetensors' } };
+      wf['21'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: noobIP ? 'CLIP-ViT-bigG-14-laion2B-39B-b160k.safetensors' : 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors' } };
       wf['22'] = { class_type: 'LoadImage', inputs: { image: face } };
       wf['23'] = { class_type: 'IPAdapterAdvanced', inputs: { model: ['4', 0], ipadapter: ['20', 0], image: ['22', 0], clip_vision: ['21', 0], weight: 0.45, weight_type: 'linear', combine_embeds: 'concat', start_at: 0, end_at: 0.6, embeds_scaling: 'V only' } };
       wf['3'].inputs.model = ['23', 0];
     }
     if (wf.__fix) { wf['32'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: 20, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 0.38, model: wf.__fix(), positive: ['6', 0], negative: ['7', 0], latent_image: ['31', 0] } }; delete wf.__fix; }
     if (opt.faceDetailOnly && wf['23'] && wf['32']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }   // full body: face lock only in the face pass
+    const shot = shotOf(pos), q = ctx.CFG?.picQuality || 'auto'; tuneShot(wf, shot);
+    if (opt.hires !== false && (q === 'high' || (q === 'auto' && shot !== 'place'))) hiresPass(wf, ctx.addonReady?.('upscale'));
     return wf;
   }
   let curAsset = null;   // the picture job being painted (its last prompt is kept so you can edit it before a redo)

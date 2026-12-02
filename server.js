@@ -126,6 +126,10 @@ const ADDONS = [
     zip: 'https://codeload.github.com/cubiq/ComfyUI_IPAdapter_plus/zip/refs/heads/main',
     files: [{ url: 'https://huggingface.co/h94/IP-Adapter/resolve/main/sdxl_models/ip-adapter-plus-face_sdxl_vit-h.safetensors', dest: () => path.join(SM(), 'ipadapter', 'ip-adapter-plus-face_sdxl_vit-h.safetensors') },
       { url: 'https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors', dest: () => path.join(SM(), 'clip_vision', 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors') }] },
+  { id: 'facenoob', name: 'Same face for NoobAI (Noob IP-Adapter)', desc: 'NoobAI\'s own face/reference adapter: much stronger face lock with the "Anime (wide knowledge)" style. Needs the IP-Adapter add-on above.', mb: 5100, node: 'ComfyUI_IPAdapter_plus',
+    zip: 'https://codeload.github.com/cubiq/ComfyUI_IPAdapter_plus/zip/refs/heads/main',
+    files: [{ url: 'https://huggingface.co/subby2006/noob-ipa/resolve/main/noobIPAMARK1_mark1.safetensors', dest: () => path.join(SM(), 'ipadapter', 'noobIPAMARK1_mark1.safetensors') },
+      { url: 'https://huggingface.co/h94/IP-Adapter/resolve/main/sdxl_models/image_encoder/model.safetensors', dest: () => path.join(SM(), 'clip_vision', 'CLIP-ViT-bigG-14-laion2B-39B-b160k.safetensors') }] },
   { id: 'facefix', name: 'Face detailer', desc: 'Redraws faces at full resolution in wide shots and scene art (anime face detector + a light second pass).', mb: 60, pip: ['onnxruntime'], restartComfy: true,
     files: [{ url: 'https://raw.githubusercontent.com/luxielx/Nighthub/main/comfy_nodes/nightdeck_tools/__init__.py', dest: () => path.join(CFG.comfy.dir, 'custom_nodes', 'nightdeck_tools', '__init__.py') },
       { url: 'https://huggingface.co/deepghs/anime_face_detection/resolve/main/face_detect_v1.4_s/model.onnx', dest: () => path.join(SM(), 'nightdeck', 'anime_face_v1.4_s.onnx') }] },
@@ -1291,6 +1295,8 @@ const server = http.createServer(async (r, res) => {
       }
       return json(res, 200, { deleted: out, freeGB: await diskFreeGB(chatModelDir()) });
     }
+    if (p === '/api/picquality' && r.method === 'GET') return json(res, 200, { q: CFG.picQuality || 'auto' });
+    if (p === '/api/picquality' && r.method === 'POST') { const b = JSON.parse(await readBody(r)); const q = ['auto', 'high', 'fast'].includes(b.q) ? b.q : 'auto'; saveCfgPatch({ picQuality: q }); log(`Picture quality: ${q}`); return json(res, 200, { q }); }
     if (p === '/api/gpusafe' && r.method === 'GET') return json(res, 200, { on: CFG.gpuSafe !== false });
     if (p === '/api/gpusafe' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r)); saveCfgPatch({ gpuSafe: !!b.on }); log(`GPU-safe mode ${b.on ? 'on' : 'off'}`);

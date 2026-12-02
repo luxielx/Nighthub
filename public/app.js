@@ -547,6 +547,27 @@ function currentArt() {
   } catch (e) {}
   return null;
 }
+// ----- picture quality: hi-res pass + settings per kind of shot (shared by chat pictures and story art) -----
+// shot: 'place' | 'close' | 'full' | 'person'. Hi-res: draw, upscale 1.5x (anime upscaler when installed), then a light redraw for real detail.
+function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
+function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch lower CFG (softer skin); full body a few more steps (hands, feet)
+  const k = wf['3']?.inputs; if (!k) return;
+  if (shot === 'place') k.steps = Math.max(18, Math.round(k.steps * 0.8));
+  else if (shot === 'close') k.cfg = Math.max(3.5, +(k.cfg - 0.5).toFixed(1));
+  else if (shot === 'full') k.steps = Math.min(36, k.steps + 4);
+}
+function hiresPass(wf, upscaler) {
+  const k = wf['3'].inputs, lat = wf['5']?.inputs; if (!lat || lat.width * lat.height > 1300000) return;   // already big
+  if (upscaler) { wf['41'] = { class_type: 'UpscaleModelLoader', inputs: { model_name: 'RealESRGAN_x4plus_anime_6B.pth' } }; wf['40'] = { class_type: 'ImageUpscaleWithModel', inputs: { upscale_model: ['41', 0], image: ['8', 0] } };
+    wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['40', 0], upscale_method: 'lanczos', scale_by: 0.375 } }; }
+  else wf['42'] = { class_type: 'ImageScaleBy', inputs: { image: ['8', 0], upscale_method: 'lanczos', scale_by: 1.5 } };
+  wf['43'] = { class_type: 'VAEEncode', inputs: { pixels: ['42', 0], vae: ['4', 2] } };
+  wf['44'] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: Math.max(12, Math.round(k.steps * 0.55)), cfg: k.cfg, sampler_name: k.sampler_name, scheduler: k.scheduler, denoise: 0.4, model: k.model, positive: k.positive, negative: k.negative, latent_image: ['43', 0] } };
+  wf['45'] = { class_type: 'VAEDecode', inputs: { samples: ['44', 0], vae: ['4', 2] } };
+  for (const id of ['30', '34', '9']) { const n = wf[id]?.inputs; if (!n) continue; for (const key of ['image', 'images']) if (Array.isArray(n[key]) && n[key][0] === '8') n[key] = ['45', 0]; }   // the face fix and the saved picture use the sharp version
+}
+// quality: 'auto' = hi-res for pictures of people (not backgrounds), 'high' = everything, 'fast' = one pass
+let PICQ = 'auto'; fetch('/api/picquality').then(r => r.json()).then(j => { PICQ = j.q || 'auto'; }).catch(() => {});
 function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
   const st = styleById(styleId);
   const art = extra.art === false ? null : (extra.art || currentArt());
@@ -569,8 +590,9 @@ function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
   };
   if (st.clipSkip > 1) wf['10'] = { class_type: 'CLIPSetLastLayer', inputs: { stop_at_clip_layer: -st.clipSkip, clip: ['4', 1] } };
   if (extra.face) {   // IP-Adapter face reference (her avatar)
-    wf['20'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: 'ip-adapter-plus-face_sdxl_vit-h.safetensors' } };
-    wf['21'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors' } };
+    const noobIP = st.id === 'noob' && typeof addonOk === 'function' && addonOk('facenoob');   // NoobAI's own IP-Adapter (bigG vision): locks faces far better on that model
+    wf['20'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: noobIP ? 'noobIPAMARK1_mark1.safetensors' : 'ip-adapter-plus-face_sdxl_vit-h.safetensors' } };
+    wf['21'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: noobIP ? 'CLIP-ViT-bigG-14-laion2B-39B-b160k.safetensors' : 'CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors' } };
     wf['22'] = { class_type: 'LoadImage', inputs: { image: extra.face } };
     wf['23'] = { class_type: 'IPAdapterAdvanced', inputs: { model: ['4', 0], ipadapter: ['20', 0], image: ['22', 0], clip_vision: ['21', 0], weight: extra.faceWeight ?? 0.6, weight_type: 'linear', combine_embeds: 'concat', start_at: 0, end_at: extra.faceEnd ?? 1, embeds_scaling: 'V only' } };
     wf['3'].inputs.model = ['23', 0];
@@ -585,6 +607,8 @@ function sdxlWF(pos, neg, w, h, styleId, extra = {}) {
     // full-body shots: lock her face ONLY in the close-up face pass (a small face + face lock on the whole canvas makes extra heads and odd poses)
     if (extra.faceDetailOnly && wf['23']) { wf['3'].inputs.model = ['4', 0]; wf['32'].inputs.model = ['23', 0]; wf['32'].inputs.denoise = 0.5; wf['23'].inputs.weight = 0.8; wf['23'].inputs.end_at = 1; }
   }
+  const shot = shotOf(pos); tuneShot(wf, shot);
+  if (extra.hires !== false && (PICQ === 'high' || (PICQ === 'auto' && shot !== 'place'))) hiresPass(wf, typeof addonOk === 'function' && addonOk('upscale'));
   return wf;
 }
 function styleOptions(sel) {
