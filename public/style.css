@@ -1176,3 +1176,14 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .dtav{width:38px!important;height:38px!important;min-width:38px;border-radius:50%;object-fit:cover;flex:none;display:flex;align-items:center;justify-content:center}
 .dtm>div:not(.dtav){min-width:0;overflow-wrap:anywhere}
 .dtlog{overflow-x:hidden}
+/* 🎤 voice messages */
+.vmsg{display:flex;align-items:center;gap:8px;min-width:200px}
+.vplay{width:34px;height:34px;border-radius:50%;border:0;background:#c77dff;color:#1a0f24;font-size:13px;cursor:pointer;flex:none;display:flex;align-items:center;justify-content:center}
+.vwave{display:flex;align-items:center;gap:2px;height:24px}.vwave i{display:block;width:3px;border-radius:2px;background:currentColor;opacity:.55}
+.vmsg.ready .vwave i{opacity:.85}
+.vmsg small{font-size:11.5px;opacity:.8;white-space:nowrap}
+.vtext{font-size:13px;opacity:.9;margin-top:6px;font-style:italic}
+.vtx{background:none;border:0;color:inherit;opacity:.6;font-size:11px;padding:2px 0;cursor:pointer;text-decoration:underline}
+.vspin{width:14px;height:14px;border:2px solid #1a0f24;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.recipe{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px}.recipe td{padding:4px 6px;border-bottom:1px solid var(--line,#ffffff14);vertical-align:top}.recipe td:first-child{opacity:.7;white-space:nowrap;width:1%}

@@ -197,7 +197,7 @@ function renderPhone() {
     $('#phClear').onclick = async () => { const b = $('#phClear'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Delete all?'; b.classList.add('danger-b'); setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = '🗑'; b.classList.remove('danger-b'); } }, 3000); return; }
       PHONE.cache[c.file] = []; await saveThread(c.file); await phoneRefresh(); toast(`Conversation with ${c.name} deleted`); renderPhone(); };
     box.querySelectorAll('[data-unveil]').forEach(b => b.onclick = () => unveil(c, +b.dataset.unveil));
-    box.querySelectorAll('img.pimg').forEach(i => i.onclick = () => window.open(i.src, '_blank'));
+    box.querySelectorAll('img.pimg').forEach(i => i.onclick = () => zoom(i.src, 'IMG'));
     const go = () => phoneSend(c); $('#phSend').onclick = go; $('#phIn').onkeydown = (e) => { if (e.key === 'Enter') go(); }; $('#phIn').focus();
   }
 }

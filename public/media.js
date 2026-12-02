@@ -69,7 +69,7 @@ async function enhanceImage(url, mode) {
 }
 function lightboxExtras(src, tag) {   // called by zoom()
   if (tag === 'VIDEO') return '';
-  return `<button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
+  return `<button class="ghost" id="lbInfo" title="See exactly how this picture was made: prompt, model, seed, settings">📝 Prompt</button><button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
 }
 function bindLightboxExtras(src) {
   const run = async (mode, b) => {
@@ -81,6 +81,7 @@ function bindLightboxExtras(src) {
   const u = $('#lbUp'); if (u) u.onclick = () => run('upscale', u);
   const fx = $('#lbFix'); if (fx) fx.onclick = () => { $('#lightbox').hidden = true; openInpaint(src); };
   const rm = $('#lbRemake'); if (rm) rm.onclick = () => { $('#lightbox').hidden = true; remakePicture(src); };
+  const inf = $('#lbInfo'); if (inf) inf.onclick = () => { $('#lightbox').hidden = true; showRecipe(src); };
 }
 
 // ---------- 🎛 remake: any picture (auto ones too: moments, chat pictures, backgrounds, Glimmer) back through the full picture dialog ----------
@@ -90,6 +91,29 @@ async function pngPrompt(src) {   // read the 'prompt' text chunk ComfyUI writes
       if (type === 'tEXt') { const d = b.slice(i + 8, i + 8 + len), z = d.indexOf(0), key = new TextDecoder().decode(d.slice(0, z)); if (key === 'prompt') return JSON.parse(new TextDecoder().decode(d.slice(z + 1))); }
       if (type === 'IEND') break; i += 12 + len; } } catch (e) {}
   return null;
+}
+// ---------- 📝 the recipe of a picture: everything ComfyUI saved inside it ----------
+async function showRecipe(src) {
+  const wf = await pngPrompt(src), meta = mediaMeta(src);
+  if (!wf) return sheet(`<h3>📝 How this picture was made</h3><p class="hint">This file carries no recipe (it was not made by ComfyUI, or it was edited/converted).</p>${meta.prompt ? `<label class="glabel">Prompt we noted<textarea readonly rows="5">${esc(meta.prompt)}</textarea></label>` : ''}<div class="row end"><button class="primary" onclick="closeSheet()">Close</button></div>`);
+  const by = (t) => Object.entries(wf).filter(([, n]) => n.class_type === t).map(([id, n]) => ({ id, ...n.inputs }));
+  const k = wf['3']?.inputs || by('KSampler')[0] || {}, pos = wf['6']?.inputs?.text || '', neg = wf['7']?.inputs?.text || '', ck = wf['4']?.inputs?.ckpt_name || by('CheckpointLoaderSimple')[0]?.ckpt_name || '?';
+  const lat = wf['5']?.inputs || {}, st = typeof STY !== 'undefined' ? STY.find(x => x.file === ck) : null;
+  const loras = by('LoraLoader').concat(by('LoraLoaderModelOnly')).map(l => `${String(l.lora_name).split(/[\\/]/).pop()} (${l.strength_model ?? l.strength ?? 1})`);
+  const extras = [loras.length && `LoRAs: ${loras.join(', ')}`, wf['23'] && `Face lock (IP-Adapter) ${wf['23'].inputs.weight}`, wf['34'] && `Face fix pass (redraw ${wf['32']?.inputs?.denoise ?? '?'})`,
+    wf['45'] && `Hi-res pass${wf['44']?.inputs?.steps ? ` (${wf['44'].inputs.steps} steps, denoise ${wf['44'].inputs.denoise})` : ''}`, wf['51'] && 'Fixed VAE', wf['58'] && `Style from a picture (${wf['58']?.inputs?.weight ?? ''})`, wf['64'] && 'Pose from a picture',
+    /embedding:/i.test(neg) && 'Negative embeddings'].filter(Boolean);
+  const row = (a, b) => `<tr><td>${a}</td><td>${esc(String(b))}</td></tr>`;
+  sheet(`<h3>📝 How this picture was made</h3>
+    <table class="recipe">${row('Model', st ? `${st.name} (${ck})` : ck)}${row('Size', `${lat.width || '?'} × ${lat.height || '?'}`)}${row('Seed', k.seed ?? '?')}${row('Steps · CFG', `${k.steps ?? '?'} · ${k.cfg ?? '?'}`)}${row('Sampler', `${k.sampler_name || '?'} · ${k.scheduler || '?'}`)}${extras.length ? row('Add-ons', extras.join(' · ')) : ''}</table>
+    <label class="glabel">Prompt <button class="ghost sm" data-copy="pos">Copy</button><textarea id="rcPos" readonly rows="6">${esc(pos)}</textarea></label>
+    <label class="glabel">Negative prompt <button class="ghost sm" data-copy="neg">Copy</button><textarea id="rcNeg" readonly rows="3">${esc(neg)}</textarea></label>
+    <div class="row end"><button class="ghost" id="rcSeed">Copy seed</button><button class="ghost" onclick="closeSheet()">Close</button><button class="primary" id="rcRemake">🎛 Remake with this</button></div>`);
+  const cp = async (t, what) => { try { await navigator.clipboard.writeText(t); toast(`${what} copied`); } catch (e) { toast('Could not copy: select the text and copy it'); } };
+  document.querySelector('[data-copy="pos"]').onclick = (e) => { e.preventDefault(); cp(pos, 'Prompt'); };
+  document.querySelector('[data-copy="neg"]').onclick = (e) => { e.preventDefault(); cp(neg, 'Negative prompt'); };
+  $('#rcSeed').onclick = () => cp(String(k.seed ?? ''), 'Seed');
+  $('#rcRemake').onclick = () => { closeSheet(); remakePicture(src); };
 }
 async function remakePicture(src) {
   const meta = mediaMeta(src), c = meta.char ? chars.find(x => x.file === meta.char) : null;
