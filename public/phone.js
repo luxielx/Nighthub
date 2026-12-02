@@ -198,6 +198,8 @@ async function openThread(file) {
   PHONE.view = 'thread'; PHONE.file = file; const c = chars.find(x => x.file === file);
   await Promise.all([threadOf(file), c ? deviceOf(c) : null]); renderPhone();
   await pApi('/read', { file }); (PHONE.cache[file] || []).forEach(m => m.read = true); phoneRefresh();
+  const last = (PHONE.cache[file] || []).slice(-1)[0];   // your last text never got an answer (the app closed, the AI restarted…): she answers now
+  if (c && last?.from === 'me' && Date.now() - last.t > 3 * 60e3 && !c.__late && !PHONE.busy) { PHONE.busy = true; renderPhone(); try { await herReply(c); } catch (e) {} finally { PHONE.busy = false; } if (PHONE.file === file) renderPhone(); phoneRefresh(); }
 }
 async function phoneSend(c) {
   const inp = $('#phIn'), text = inp.value.trim(); if (!text || PHONE.busy) return; inp.value = '';
