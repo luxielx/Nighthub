@@ -1056,3 +1056,7 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 #phoneScr.intab .phomebar,#phoneScr.intab .gtop #gBack{display:none}
 #phoneScr.intab .gtop{padding-left:18px}
 .pempty{margin:auto;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--dim);text-align:center;padding:30px}.pempty .av,.pempty img{width:64px;height:64px;border-radius:50%}.pempty b{color:var(--txt)}
+
+/* v38 one queue */
+.ctlitem.uq{align-items:center}.uqn{flex:none;width:22px;text-align:center;color:var(--dim);font-size:12px;font-weight:600}.ctlitem.uq.now .uqn{color:var(--acc)}
+.uqidle{margin-top:10px}.uqidle summary{cursor:pointer;padding:6px 0}

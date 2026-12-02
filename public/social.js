@@ -64,13 +64,13 @@ async function socReplies() {
   }
   if (did) socSave(); return did;
 }
-async function socRefresh(n = 2) {
+async function socRefresh(n = 2, now = false) {
   if (SOC.busy) return; SOC.busy = true; renderSocialIf();
   try {
     await ensureProfiles(); const g = socGirls(); if (!g.length) return;
     const d = await socLoad(), recent = new Set(d.posts.slice(0, 4).map(p => p.by));
     const pick = g.filter(c => !recent.has(c.file)).concat(g).slice(0, Math.max(1, n));
-    for (const c of pick.sort(() => Math.random() - 0.5).slice(0, n)) await genPost(c);
+    for (const c of pick.sort(() => Math.random() - 0.5).slice(0, n)) await genPost(c, { now });
     await socReplies(); d.lastAuto = Date.now(); socSave();
   } catch (e) { toast('⚠️ Glimmer: ' + e.message); }
   SOC.busy = false; renderSocialIf();
@@ -119,7 +119,7 @@ function renderSocial(scr) {
     <label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="gAuto" ${S.socialAuto !== false ? 'checked' : ''}> New posts in the background (only while the PC is idle)</label><p class="hint">Off = nothing is generated until you tap New posts. Photos are always drawn only when you tap them.</p>
     <div class="row end"><button class="primary sm" id="gSaveSet">Save</button></div></div>`;
   else if (v.startsWith('prof:')) { const f = v.slice(5), c = byFile(f), p = d.profiles[f] || {};
-    body = `<div class="gprof">${c ? avatarHtml(c) : ''}<b>${esc(c?.name || '')}</b><small>${esc(p.handle || '')} · ${(p.followers || 0).toLocaleString()} followers</small><p>${esc(p.bio || '')}</p><button class="ghost sm" id="gDm">Message</button></div>` + d.posts.filter(x => x.by === f).map(postHtml).join(''); }
+    body = `<div class="gprof">${c ? avatarHtml(c) : ''}<b>${esc(c?.name || '')}</b><small>${esc(p.handle || '')} · ${(p.followers || 0).toLocaleString()} followers</small><p>${esc(p.bio || '')}</p><div class="row" style="gap:6px;justify-content:center"><button class="ghost sm" id="gDm">Message</button>${c && phoneWorld(c) ? `<button class="ghost sm" id="gNowPost" title="She posts right now">⚡ Post now</button>` : ''}</div></div>` + d.posts.filter(x => x.by === f).map(postHtml).join(''); }
   scr.innerHTML = top + `<div class="gfeed ${v === 'dms' ? 'gdms' : ''}">${body}</div>` + tabs;
   scr.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => openThread(b.dataset.pc));
   scr.querySelector('#gBack').onclick = () => { PHONE.view = 'home'; renderPhone(); };
@@ -129,7 +129,8 @@ function renderSocial(scr) {
   scr.querySelectorAll('[data-like]').forEach(b => b.onclick = () => { const p = d.posts.find(x => x.id === b.dataset.like); p.likes ||= []; const i = p.likes.indexOf('me'); i >= 0 ? p.likes.splice(i, 1) : p.likes.push('me'); socSave(); renderPhone(); });
   scr.querySelectorAll('[data-cgo]').forEach(b => b.onclick = () => { const id = b.dataset.cgo, inp = scr.querySelector(`[data-cin="${id}"]`), t = inp.value.trim(); if (!t) return; const p = d.posts.find(x => x.id === id); (p.comments ||= []).push({ by: 'me', text: t, t: Date.now() }); socSave(); renderPhone(); if (socIdle()) socReplies().then(n => n && renderSocialIf()); });
   const on = (id, fn) => { const e = scr.querySelector('#' + id); if (e) e.onclick = fn; };
-  on('gRefresh', () => socRefresh(2));
+  on('gRefresh', () => socRefresh(2, true));   // you asked: right now, not queued
+  on('gNowPost', async () => { const f = SOC.view.slice(5), c = byFile(f); if (!c || SOC.busy) return; SOC.busy = true; toast(`⚡ ${c.name} is posting…`); try { await genPost(c, { now: true }); } catch (e) { toast('⚠️ ' + e.message); } SOC.busy = false; renderPhone(); });
   on('gPost', () => { const t = scr.querySelector('#gText').value.trim(); if (!t) return; const p = { id: Date.now().toString(36), by: 'me', text: t, t: Date.now(), likes: [], comments: [], pending: true };
     socGirls().forEach(c => { if (Math.random() < 0.25 + herAff(c) / 150) p.likes.push(c.file); }); d.posts.unshift(p); socSave(); renderPhone();
     if (socIdle()) socReplies().then(() => renderSocialIf()); else toast('Posted. Comments come in when the PC is free.'); });

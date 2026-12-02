@@ -18,7 +18,7 @@ function trackTask(name, label, bg = false) {
 }
 let ctlKickT = 0; function ctlKick() { clearTimeout(ctlKickT); ctlKickT = setTimeout(() => { if (typeof CTL !== 'undefined' && CTL.data && $('#view-hub')?.offsetParent) ctlRender(CTL.data); }, 300); }
 const qName = (c) => c?.name || 'her';
-[['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${qName(c)}`, true], ['socReplies', 'Glimmer replies', true], ['ensureProfiles', 'Glimmer profiles', true],
+[['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${qName(c)}`, (c, o) => !o?.now], ['socReplies', 'Glimmer replies', true], ['ensureProfiles', 'Glimmer profiles', true],
  ['devotedPing', 'A devoted girl texts you', true],
  ['herReply', (c, opener) => opener ? `${qName(c)} wants to text you` : `${qName(c)} is typing`, (c, opener) => !!opener], ['aiLook', (c) => `Look profile: ${qName(c)}`, false], ['planDate', (c) => `Planning a date with ${qName(c)}`, false],
  ['makeStickers', (c) => `Stickers: ${qName(c)}`, false], ['makeCutouts', (c) => `Cut-outs: ${qName(c)}`, false], ['fillBody', (c) => `Full body: ${qName(c)}`, false],
@@ -191,3 +191,80 @@ deleteStory = async function (s) { if (!s.id) { ST.cur = null; renderStudio(); r
 // ----- full pages keep the side tabs and the top bar; switching tabs closes them -----
 const _showQ = show;
 show = function (v, ...a) { $('#assetScr')?.remove(); if ($('#warpScr') && typeof closeWarp === 'function') closeWarp(); return _showQ(v, ...a); };
+
+// ---------- ⚡ right now: she talks, acts, texts or posts the moment you ask (skips the queue) ----------
+async function herNow() {
+  if (!cur || isGroup() || busy) return;
+  chatState.director = { text: `${cur.name} takes the initiative right now: she says or does something on her own (a new topic, an action, a tease, a question) without waiting for ${S.user}. Stay in the scene.`, keep: false };
+  renderDirector?.(); streamReply();
+}
+async function textNow(c) {
+  if (!c || PHONE.busy) return; PHONE.busy = true; renderPhone();
+  try { const out = await herReply(c, false); if (!out.length) toast(`${c.name} has nothing to say right now`); } catch (e) { toast('⚠️ ' + e.message); }
+  PHONE.busy = false; renderPhone(); phoneRefresh();
+}
+(function () {   // chat toolbar: ⚡ next to Picture
+  const pic = document.getElementById('btnPic'); if (!pic || document.getElementById('btnNow')) return;
+  const b = document.createElement('button'); b.id = 'btnNow'; b.title = 'She talks or acts right now, without waiting for you'; b.textContent = '⚡ Her move'; b.onclick = herNow; pic.after(b);
+})();
+const _renderPhoneN = renderPhone;
+renderPhone = function () {   // phone thread: ⚡ she texts right now
+  _renderPhoneN(); if (PHONE.view !== 'thread' || !PHONE.open) return;
+  const meet = $('#phMeet'); if (!meet || $('#phNow')) return; const c = chars.find(x => x.file === PHONE.file);
+  const b = document.createElement('button'); b.id = 'phNow'; b.className = meet.className; b.title = 'She texts you right now'; b.textContent = '⚡'; b.onclick = () => textNow(c); meet.before(b);
+};
+
+// ---------- one queue: everything that uses the AI or the GPU, in the order it will run ----------
+const _ctlRenderU = ctlRender;
+ctlRender = function (d) {
+  _ctlRenderU(d); const body = document.querySelector('#view-hub .ctlbody'); if (!body) return;
+  // take out the old per-type sections (writers' room, pictures, AI tasks, AI work waiting)
+  const svcH = [...body.querySelectorAll('h3')].find(h => /AI services/.test(h.textContent)); if (!svcH) return;
+  const first = body.querySelector('.qpbar'); let n = (body.querySelector('.ctlitem.warn') || body.querySelector('.qpbar + .ctlitem') || first)?.nextSibling;
+  while (n && n !== svcH) { const nx = n.nextSibling; if (!(n.classList?.contains('qpbar') || n.querySelector?.('#awT') || n.querySelector?.('#afkAll'))) n.remove(); n = nx; }
+  const st = d.status || {}, jobs = (st.jobs || []).filter(j => !['done', 'error'].includes(j.state)), lq = st.lq || [], room = d.room || {};
+  const S_ = (id) => d.list.find(x => x.id === id), curS = room.current && S_(room.current.id), line = (room.line || []).map(S_).filter(Boolean);
+  const rows = [];
+  const row = (o) => rows.push(o);
+  // running now
+  if (curS) row({ k: 'story', run: true, icon: curS.status === 'painting' ? '🎨' : '✍', t: curS.title, sub: `${curS.redo?.length ? `🔁 redoing ${curS.redo.length} pictures · ` : ''}${curS.progress?.stageName || ''} · ${curS.progress?.label || curS.status}`, pct: curS.progress?.pct, s: curS });
+  jobs.filter(j => j.state !== 'queued').forEach(j => row({ k: 'pic', run: true, icon: j.kind === 'video' ? '🎬' : '🖼', t: j.storyRoom ? `${j.title || 'Story'}: ${j.label || 'picture'}` : 'Your picture', sub: `${j.phase || j.state}${j.steps ? ` ${j.step}/${j.steps}` : ''} · ${j.elapsed}s`, pct: j.steps ? Math.round(100 * j.step / j.steps) : null, j }));
+  lq.filter(t => t.state === 'running').forEach(t => row({ k: 'ai', run: true, icon: '💬', t: t.label, sub: 'running now', a: t }));
+  TASKS.list.filter(t => !t.waiting).forEach(t => row({ k: 'task', run: true, icon: '✦', t: t.label, sub: `${t.bg ? 'background' : 'you asked'} · ${Math.round((Date.now() - t.t0) / 1000)} s`, task: t }));
+  // then, in order
+  lq.filter(t => t.state === 'waiting' && t.ahead).forEach(t => row({ k: 'ai', icon: '💬', t: t.label, sub: 'next, before the story', a: t }));
+  jobs.filter(j => j.state === 'queued').forEach(j => row({ k: 'pic', icon: '🖼', t: j.storyRoom ? `${j.title || 'Story'}: ${j.label || 'picture'}` : 'Your picture', sub: j.phase || 'waiting', j }));
+  line.forEach(s => row({ k: 'story', icon: '⏳', t: s.title, sub: s.redo?.length ? `🔁 redo ${s.redo.length} pictures: ${s.redo.slice(0, 3).join(', ')}${s.redo.length > 3 ? '…' : ''}` : `story · ${s.progress?.pct ?? 0}% · ${s.progress?.label || 'queued'}`, s }));
+  lq.filter(t => t.state === 'waiting' && !t.ahead).forEach(t => row({ k: 'ai', icon: '💬', t: t.label, sub: 'after the stories', a: t }));
+  const idle = d.list.filter(s => ['paused', 'error'].includes(s.status));
+  const btn = (id, label, title = '') => `<button class="ghost sm" data-u="${id}" title="${esc(title)}">${label}</button>`;
+  const html = rows.map((r, i) => {
+    const acts = r.k === 'story' ? (r.run ? btn('open', 'Open') + btn('assets', '🖼') + btn('style', '🎨', 'Change art style') + btn('pause', '⏸', 'Pause') + btn('rm', '✕', 'Take out of the queue') + btn('del', '🗑', 'Delete')
+        : (i > 0 && !rows[i - 1].run && rows[i - 1].k === 'story' ? '' : '') + btn('first', '⬆', 'Next in line') + btn('style', '🎨') + btn('rm', '✕', 'Take out of the queue') + btn('del', '🗑', 'Delete') + (r.s.redo?.length ? btn('unredo', '↺', 'Cancel the redo') : ''))
+      : r.k === 'pic' ? (r.run ? '' : btn('jfirst', '⬆', 'Next')) + btn('jcancel', '✕', 'Cancel') + (r.j.story ? btn('jopen', 'Open') : '')
+      : r.k === 'ai' ? (r.run ? '' : (r.a.ahead ? '' : btn('lqa', '⬆', 'Run next (the story waits)')) + btn('lqc', '✕', 'Cancel'))
+      : r.task?.label?.startsWith('Filling') ? btn('fstop', '⏹') : '';
+    return `<div class="ctlitem uq ${r.run ? 'now' : ''}" data-i="${i}"><span class="uqn">${r.run ? '▶' : i - rows.filter(x => x.run).length + 1}</span><div class="ci"><b>${r.icon} ${esc(r.t)}</b><small>${esc(r.sub || '')}</small>${r.pct != null ? `<div class="cbar"><i style="width:${r.pct}%"></i></div>` : ''}</div><div class="ca">${acts}</div></div>`;
+  }).join('') || '<p class="hint">Nothing in the queue.</p>';
+  const box = document.createElement('div');
+  box.innerHTML = `<h3>Queue <small class="hint">top runs first</small></h3>${html}${idle.length ? `<details class="uqidle"><summary class="hint">Not in the queue (${idle.length})</summary>${idle.map(s => `<div class="ctlitem dim" data-sid="${s.id}"><div class="ci"><b>📖 ${esc(s.title)}</b><small>${s.status === 'error' ? '⚠ ' + esc(s.error || 'stopped') : 'Paused'} · ${s.progress?.pct ?? 0}%</small></div><div class="ca"><button class="ghost sm" data-resume2="${s.id}">▶ Resume</button><button class="ghost sm" data-rm2="${s.id}">✕</button><button class="ghost sm danger" data-del2="${s.id}">🗑</button></div></div>`).join('')}</details>` : ''}`;
+  svcH.before(box);
+  box.querySelectorAll('.uq').forEach(el => { const r = rows[+el.dataset.i]; el.querySelectorAll('[data-u]').forEach(b => b.onclick = async () => {
+    const a = b.dataset.u, s = r.s;
+    if (a === 'open') { openStudio(s.id); } else if (a === 'assets') openStoryAssets(s.id); else if (a === 'style') openRestyle(s);
+    else if (a === 'pause') { await ctlPost(`/api/stories/${s.id}/pause`); toast('Paused'); }
+    else if (a === 'rm') { if (await warnFirst(`Take "${s.title}" out of the queue?`, ['Nothing is deleted; resume it any time from its hub.'], 'Take out')) await ctlPost(`/api/stories/${s.id}/shelve`); }
+    else if (a === 'del') await deleteStoryAll(s);
+    else if (a === 'first') { await ctlPost(`/api/stories/${s.id}/first`); toast('Next in line'); }
+    else if (a === 'unredo') await ctlPost(`/api/stories/${s.id}/unredo`);
+    else if (a === 'jfirst') { await ctlPost(`/api/jobs/${r.j.id}/first`); toast('That picture is next'); }
+    else if (a === 'jcancel') { if (await warnFirst('Cancel this picture?', [], 'Cancel picture')) await fetch('/api/jobs/' + r.j.id, { method: 'DELETE' }); }
+    else if (a === 'jopen') openStoryAssets(r.j.story);
+    else if (a === 'lqa') { await ctlPost(`/api/lq/${r.a.id}/ahead`); toast('Runs next; the story waits after its current step'); }
+    else if (a === 'lqc') await ctlPost(`/api/lq/${r.a.id}/cancel`);
+    else if (a === 'fstop') { FILL.stop = true; toast('Stopping after the current item'); }
+    ctlRefresh(); }); });
+  box.querySelectorAll('[data-resume2]').forEach(b => b.onclick = async () => { await ctlPost(`/api/stories/${b.dataset.resume2}/start`); ctlRefresh(); });
+  box.querySelectorAll('[data-rm2]').forEach(b => b.onclick = async () => { await ctlPost(`/api/stories/${b.dataset.rm2}/shelve`); ctlRefresh(); });
+  box.querySelectorAll('[data-del2]').forEach(b => b.onclick = async () => { const s = d.list.find(x => x.id === b.dataset.del2); if (s) await deleteStoryAll(s); ctlRefresh(); });
+};
