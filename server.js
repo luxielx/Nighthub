@@ -330,7 +330,7 @@ let lastAwakeOn = 0;
 const afkGhost = () => { if (Date.now() - lastAwakeOn > 10 * 60e3) return false; try { const st = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'kv_afk.json'), 'utf8')).state; return !(st?.on && Date.now() - (st.beat || 0) < 120e3); } catch (e) { return true; } };
 const QP = { on: false, since: 0, freeChat: false, silent: null };
 const LQ = { list: [], seq: 0, running: null };   // background AI work (texts, Glimmer) waiting for the chat model, in order; you can move one up or cancel it
-const lqAhead = () => !!LQ.running || LQ.list.some(t => t.ahead && t.state === 'waiting');   // silent: { gap } = keep going, slowly and at low priority, so a small game has room
+const lqAhead = () => !!LQ.running || LQ.list.some(t => (t.ahead || t.fg) && t.state === 'waiting');   // silent: { gap } = keep going, slowly and at low priority, so a small game has room
 const qpSilent = () => !!QP.silent;
 async function silentGap(why) { const end = Date.now() + (QP.silent?.gap || 60) * 1000; while (QP.silent && Date.now() < end) await sleep(1000); }
 let prioDone = {};
@@ -1054,21 +1054,26 @@ function serveFile(res, file) {
 async function proxy(r, res, n, prefix) {
   const s = svc[n];
   let ticket = null;
-  if (n === 'kobold' && r.headers['x-nd-bg']) {   // passive AI work (she texts first, Glimmer posts) waits in the queue: after the writers' room, unless you move it up
-    ticket = { id: 'a' + (++LQ.seq), label: (() => { try { return decodeURIComponent(r.headers['x-nd-label'] || ''); } catch (e) { return ''; } })().slice(0, 80) || 'Background AI work', ahead: false, state: 'waiting', since: Date.now() };
+  // every text generation takes a ticket in the one queue. Yours (chat, texts, ⚡) jump to the top and run next, right after the step that is running now;
+  // background work (she texts first, Glimmer) waits behind the stories unless you move it up. Nothing that is running gets cut off.
+  const isGen = n === 'kobold' && r.method === 'POST' && /generate|completions/.test(r.url) && !/abort|check|tokencount/.test(r.url);
+  if (isGen) {
+    const bg = !!r.headers['x-nd-bg'];
+    ticket = { id: 'a' + (++LQ.seq), label: (() => { try { return decodeURIComponent(r.headers['x-nd-label'] || ''); } catch (e) { return ''; } })().slice(0, 80) || (bg ? 'Background AI work' : 'Your request'), fg: !bg, ahead: !bg, state: 'waiting', since: Date.now() };
     LQ.list.push(ticket); let gone = false; res.on('close', () => { if (!res.writableEnded) gone = true; });
     for (;;) {
       if (ticket.cancel || gone) { LQ.list = LQ.list.filter(x => x !== ticket); if (!gone) json(res, 409, { error: 'cancelled' }); return; }
-      const waiting = LQ.list.filter(x => x.state === 'waiting').sort((a, b) => (b.ahead - a.ahead) || (a.since - b.since));
-      if (!QP.on && !LQ.running && waiting[0] === ticket && (ticket.ahead || !STORY?.running?.())) break;
-      await sleep(1000);
+      const waiting = LQ.list.filter(x => x.state === 'waiting').sort((a, b) => (b.fg - a.fg) || (b.ahead - a.ahead) || (a.since - b.since));
+      const storyCall = !!STORY?.inCall?.();   // the writers' room step that is running finishes first
+      if (!LQ.running && !storyCall && waiting[0] === ticket && (ticket.fg || (!QP.on && (ticket.ahead || !STORY?.running?.())))) break;
+      await sleep(ticket.fg ? 250 : 1000);
     }
     ticket.state = 'running'; LQ.running = ticket; ticket.started = Date.now();
     const done = () => { if (LQ.running === ticket) LQ.running = null; LQ.list = LQ.list.filter(x => x !== ticket); }; res.on('close', done); res.on('finish', done);
-    if (brainOverride) await storyBrain(false);   // her texts use the chat model
-    if (s.state === 'paused' || !['running', 'external'].includes(s.state)) await ensure('kobold', 'queued AI work');
+    if (!bg && STORY) STORY.userChatted();
+    if (brainOverride) await storyBrain(false);   // chat and texts use the chat model
+    if (s.state === 'paused' || !['running', 'external'].includes(s.state)) await ensure('kobold', bg ? 'queued AI work' : 'your request');
   }
-  else if (n === 'kobold' && STORY) { STORY.userChatted(); if (brainOverride) await storyBrain(false); if (s.state === 'paused' && s.pausedBy === 'story-art') await ensure('kobold', 'you are chatting (story art waits)'); }
   if (s.state === 'paused') return json(res, 503, { error: 'paused', service: n, message: 'Paused while a GPU job runs. Resumes automatically.' });
   if (!['running', 'external'].includes(s.state)) {
     const ok = await ensure(n, 'requested by the app');
@@ -1162,7 +1167,7 @@ const server = http.createServer(async (r, res) => {
       if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
       const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
       let cFree = null; try { const st = fs.statfsSync('C:\\'); cFree = st.bavail * st.bsize; } catch (e) {}
-      return json(res, 200, { lq: LQ.list.map(t => ({ id: t.id, label: t.label, ahead: t.ahead, state: t.state, since: t.since })), afkGhost: afkGhost(), queueSilent: QP.silent, queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
+      return json(res, 200, { lq: LQ.list.map(t => ({ id: t.id, label: t.label, ahead: t.ahead, fg: !!t.fg, state: t.state, since: t.since })), afkGhost: afkGhost(), queueSilent: QP.silent, queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
         services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
         jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
       });

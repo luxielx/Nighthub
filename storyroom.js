@@ -22,7 +22,7 @@ module.exports = function storyRoom(ctx) {
   let lastUserLLM = 0;                       // set by the /kobold proxy: the player is chatting
   const userBusy = () => Date.now() - lastUserLLM < 50e3;
   const chatWait = () => `Waiting for your chat to go quiet (resumes in ~${Math.max(5, Math.ceil((50e3 - (Date.now() - lastUserLLM)) / 1000))} s)`;
-  let lastEnd = 0;
+  let lastEnd = 0, inCall = false;   // inCall: a writers' room step is running on the model right now (your request goes right after it)
   async function llm(system, user, max = 800, temp = 0.8) {
     const role = system === CRITIC ? 'critic' : 'writer';
     if (role === 'critic') max += 2500;   // a reasoning critic thinks before it answers
@@ -33,8 +33,9 @@ module.exports = function storyRoom(ctx) {
         const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
         if (ctx.queuePaused?.()) { setLabel(cur, '⏸ Paused (whole queue)'); await sleep(3000); continue; }
         if (ctx.lqAhead?.()) { setLabel(cur, 'Waiting: AI work you moved up goes first'); await sleep(2000); continue; }
-        if (!userBusy() && !imagesBusy) break;
-        setLabel(cur, userBusy() ? chatWait() : 'Waiting: a picture is being made'); await sleep(5000);
+        const swapWait = userBusy() && ctx.brainIs && !ctx.brainIs(role);   // only wait out your chat when this step needs a different model (saves swapping back and forth)
+        if (!swapWait && !imagesBusy) break;
+        setLabel(cur, swapWait ? chatWait() : 'Waiting: a picture is being made'); await sleep(swapWait ? 3000 : 5000);
       }
       if (ctx.silent?.()) { setLabel(cur, `🌙 Silent mode: next step in ${ctx.silent().gap} s`); if (ctx.silent().vram && svc.kobold.state === 'running' && !userBusy()) await ctx.stop('kobold', 'silent mode').catch(() => {}); await ctx.silentGap(); if (cur?.stop || ctx.queuePaused?.()) continue; }
       if (ctx.storyBrain) await ctx.storyBrain(role);   // writer and critic are different models when you picked them (only while you are not chatting)
@@ -45,16 +46,17 @@ module.exports = function storyRoom(ctx) {
         await sleep(60e3); continue;
       }
       startFails = 0;
-      if (userBusy() || (ctx.brainIs && !ctx.brainIs(role))) continue;
+      if (ctx.lqAhead?.() || (ctx.brainIs && !ctx.brainIs(role))) continue;   // your request got in line meanwhile: it goes first
       const wait = lastEnd + (CFG.gpuSafe !== false ? 2500 : 600) - Date.now(); if (wait > 0) await sleep(wait);
       let out;
+      inCall = true;
       try {
         const r = await req(CFG.kobold.port, '/v1/chat/completions', { method: 'POST', timeout: 600e3,
           body: { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: max, temperature: temp } });
         if (r.status >= 400) throw new Error('chat AI error ' + r.status);
         out = String(r.json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/<think>[\s\S]*$/, '').trim();
-      } catch (e) { if (userBusy() || (ctx.brainIs && !ctx.brainIs(role))) continue; throw e; }   // cut off by your chat: just redo it later
-      finally { lastEnd = Date.now(); }
+      } catch (e) { if (ctx.brainIs && !ctx.brainIs(role)) continue; throw e; }   // the model was swapped under it: redo it
+      finally { lastEnd = Date.now(); inCall = false; }
       if (ctx.brainIs && !ctx.brainIs(role)) { log(`Writers' room: model changed during the ${role} step, redoing it`); continue; }
       return out;
     }
@@ -700,5 +702,5 @@ function cleanTags(t, gender) {
     }
     json(res, 404, { error: 'unknown' }); return true;
   }
-  return { handle, userChatted: () => { lastUserLLM = Date.now(); }, running: () => cur?.id || null };
+  return { handle, userChatted: () => { lastUserLLM = Date.now(); }, running: () => cur?.id || null, inCall: () => inCall };
 };

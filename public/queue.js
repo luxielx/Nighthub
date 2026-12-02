@@ -1,7 +1,11 @@
 // ---------- ⏸ One queue for everything the AI does: see it, pause all of it (and get the GPU back), delete with everything that belongs ----------
 const TASKS = { list: [], seq: 0, bg: 0, fg: 0 };
+// what your own AI request is, for the queue list ("Rin is replying", "Texting Rin"…)
+function fgLabel() { try { const t = [...TASKS.list].reverse().find(x => !x.bg); if (t) return t.label;
+  if (typeof PHONE !== 'undefined' && PHONE.open && PHONE.file) return `Texting ${chars.find(c => c.file === PHONE.file)?.name || 'her'}`;
+  if (typeof busy !== 'undefined' && busy && typeof who === 'function' && who()) return `${who().name} is replying`; } catch (e) {} return 'Your request'; }
 const _fetchQ = window.fetch.bind(window);
-window.fetch = (u, o = {}) => { try { if (typeof u === 'string' && u.startsWith('/')) { o = { ...o, headers: { ...(o.headers || {}), 'x-nd-build': '35', ...(u.startsWith('/kobold') && TASKS.bg > 0 && TASKS.fg === 0 ? { 'x-nd-bg': '1', 'x-nd-label': encodeURIComponent([...TASKS.list].reverse().find(t => t.bg)?.label || 'Background AI work') } : {}) } }; } } catch (e) {} return _fetchQ(u, o); };
+window.fetch = (u, o = {}) => { try { if (typeof u === 'string' && u.startsWith('/')) { o = { ...o, headers: { ...(o.headers || {}), 'x-nd-build': '35', ...(u.startsWith('/kobold') && TASKS.bg > 0 && TASKS.fg === 0 ? { 'x-nd-bg': '1', 'x-nd-label': encodeURIComponent([...TASKS.list].reverse().find(t => t.bg)?.label || 'Background AI work') } : u.startsWith('/kobold') ? { 'x-nd-label': encodeURIComponent(fgLabel()) } : {}) } }; } } catch (e) {} return _fetchQ(u, o); };
 const QPAUSED = () => !!(typeof WORK !== 'undefined' && WORK.qp);
 async function qpWait(label) { while (QPAUSED()) { if (label) TASKS.cur = label; await sleep(2000); } }
 // wrap a function so every call shows up in the Control hub; background ones wait while the queue is paused
@@ -82,6 +86,14 @@ renderWorkBar = function () {
   else { w.classList.remove('qpaused'); if (WORK.silent && !w.classList.contains('idle')) sp.textContent = '🌙 ' + sp.textContent; if (n && w.classList.contains('idle')) { sp.textContent = `✦ ${TASKS.list[TASKS.list.length - 1].label}${n > 1 ? ` · ${n - 1} more` : ''}`; w.classList.remove('idle'); } }
 };
 setInterval(pollQP, 5000); setTimeout(pollQP, 1200);
+// while your reply waits its turn (a story step is finishing), say so in her bubble
+setInterval(async () => {
+  if (typeof msgs === 'undefined' || typeof busy === 'undefined' || !busy) return;
+  const m = msgs.find(x => x.streaming && !x.text); if (!m) return;
+  const st = await fetch('/api/status').then(r => r.json()).catch(() => null); const lq = st?.lq || [];
+  const mine = lq.find(t => t.fg && t.state === 'waiting'), w = mine ? (lq.some(t => t.state === 'running' && !t.fg) ? 'In line: a background reply finishes first…' : 'In line: the story finishes its current step first…') : null;
+  if ((m.wait || null) !== w && (w || /^In line/.test(m.wait || ''))) { m.wait = w; renderMsgs(); }
+}, 1500);
 
 // ----- the Control hub: pause bar on top, the AI tasks list -----
 const _ctlRenderQ = ctlRender;
@@ -246,10 +258,11 @@ ctlRender = function (d) {
   // running now
   if (curS) row({ k: 'story', run: true, icon: curS.status === 'painting' ? '🎨' : '✍', t: curS.title, sub: `${curS.redo?.length ? `🔁 redoing ${curS.redoN || curS.redo.length} picture${(curS.redoN || curS.redo.length) > 1 ? 's' : ''} · ` : ''}${curS.restyleN ? `🎨 new art style: ${curS.restyleN} left · ` : ''}${curS.progress?.stageName || ''} · ${curS.progress?.label || curS.status}`, pct: curS.progress?.pct, s: curS });
   jobs.filter(j => j.state !== 'queued').forEach(j => row({ k: 'pic', run: true, icon: j.kind === 'video' ? '🎬' : '🖼', t: j.storyRoom ? `${j.title || 'Story'}: ${j.label || 'picture'}` : 'Your picture', sub: `${j.phase || j.state}${j.steps ? ` ${j.step}/${j.steps}` : ''} · ${j.elapsed}s`, pct: j.steps ? Math.round(100 * j.step / j.steps) : null, j }));
-  lq.filter(t => t.state === 'running').forEach(t => row({ k: 'ai', run: true, icon: '💬', t: t.label, sub: 'running now', a: t }));
+  lq.filter(t => t.state === 'running').forEach(t => row({ k: 'ai', run: true, icon: t.fg ? '⭐' : '💬', t: t.label, sub: t.fg ? 'yours · running now' : 'running now', a: t }));
   TASKS.list.filter(t => !t.waiting).forEach(t => row({ k: 'task', run: true, icon: '✦', t: t.label, sub: `${t.bg ? 'background' : 'you asked'} · ${Math.round((Date.now() - t.t0) / 1000)} s`, task: t }));
   // then, in order
-  lq.filter(t => t.state === 'waiting' && t.ahead).forEach(t => row({ k: 'ai', icon: '💬', t: t.label, sub: 'next, before the story', a: t }));
+  lq.filter(t => t.state === 'waiting' && t.fg).forEach(t => row({ k: 'ai', icon: '⭐', t: t.label, sub: 'yours · runs next, right after the current step', a: t }));
+  lq.filter(t => t.state === 'waiting' && t.ahead && !t.fg).forEach(t => row({ k: 'ai', icon: '💬', t: t.label, sub: 'next, before the story', a: t }));
   jobs.filter(j => j.state === 'queued').forEach(j => row({ k: 'pic', icon: '🖼', t: j.storyRoom ? `${j.title || 'Story'}: ${j.label || 'picture'}` : 'Your picture', sub: j.phase || 'waiting', j }));
   line.forEach(s => row({ k: 'story', icon: '⏳', t: s.title, sub: s.redo?.length ? `🔁 redo ${s.redoN || s.redo.length} picture${(s.redoN || s.redo.length) > 1 ? 's' : ''}: ${s.redo.slice(0, 3).join(', ')}${s.redo.length > 3 ? '…' : ''}` : `story · ${s.progress?.pct ?? 0}% · ${s.progress?.label || 'queued'}`, s }));
   lq.filter(t => t.state === 'waiting' && !t.ahead).forEach(t => row({ k: 'ai', icon: '💬', t: t.label, sub: 'after the stories', a: t }));
