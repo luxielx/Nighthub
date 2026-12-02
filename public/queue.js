@@ -1,17 +1,17 @@
 // ---------- ⏸ One queue for everything the AI does: see it, pause all of it (and get the GPU back), delete with everything that belongs ----------
 const TASKS = { list: [], seq: 0, bg: 0, fg: 0 };
 const _fetchQ = window.fetch.bind(window);
-window.fetch = (u, o = {}) => { try { if (typeof u === 'string' && u.startsWith('/')) { o = { ...o, headers: { ...(o.headers || {}), 'x-nd-build': '35' } }; } } catch (e) {} return _fetchQ(u, o); };
+window.fetch = (u, o = {}) => { try { if (typeof u === 'string' && u.startsWith('/')) { o = { ...o, headers: { ...(o.headers || {}), 'x-nd-build': '35', ...(u.startsWith('/kobold') && TASKS.bg > 0 && TASKS.fg === 0 ? { 'x-nd-bg': '1' } : {}) } }; } } catch (e) {} return _fetchQ(u, o); };
 const QPAUSED = () => !!(typeof WORK !== 'undefined' && WORK.qp);
 async function qpWait(label) { while (QPAUSED()) { if (label) TASKS.cur = label; await sleep(2000); } }
 // wrap a function so every call shows up in the Control hub; background ones wait while the queue is paused
 function trackTask(name, label, bg = false) {
   const fn = window[name]; if (typeof fn !== 'function' || fn.__tracked) return;
   const w = async function (...a) {
-    const t = { id: ++TASKS.seq, label: typeof label === 'function' ? label(...a) : label, bg, t0: Date.now() };
-    if (bg && QPAUSED()) { t.waiting = true; TASKS.list.push(t); await qpWait(); t.waiting = false; } else TASKS.list.push(t);
-    bg ? TASKS.bg++ : TASKS.fg++; ctlKick();
-    try { return await fn.apply(this, a); } finally { TASKS.list = TASKS.list.filter(x => x !== t); bg ? TASKS.bg-- : TASKS.fg--; ctlKick(); }
+    const isBg = typeof bg === 'function' ? !!bg(...a) : bg, t = { id: ++TASKS.seq, label: typeof label === 'function' ? label(...a) : label, bg: isBg, t0: Date.now() };
+    if (isBg && QPAUSED()) { t.waiting = true; TASKS.list.push(t); await qpWait(); t.waiting = false; } else TASKS.list.push(t);
+    isBg ? TASKS.bg++ : TASKS.fg++; ctlKick();
+    try { return await fn.apply(this, a); } finally { TASKS.list = TASKS.list.filter(x => x !== t); isBg ? TASKS.bg-- : TASKS.fg--; ctlKick(); }
   };
   w.__tracked = true; window[name] = w;
   try { eval(`${name} = window.${name}`); } catch (e) {}   // top-level function bindings follow the wrapper
@@ -20,7 +20,7 @@ let ctlKickT = 0; function ctlKick() { clearTimeout(ctlKickT); ctlKickT = setTim
 const qName = (c) => c?.name || 'her';
 [['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${qName(c)}`, true], ['socReplies', 'Glimmer replies', true], ['ensureProfiles', 'Glimmer profiles', true],
  ['devotedPing', 'A devoted girl texts you', true],
- ['herReply', (c, opener) => opener ? `${qName(c)} texts you first` : `${qName(c)} is typing`, false], ['aiLook', (c) => `Look profile: ${qName(c)}`, false], ['planDate', (c) => `Planning a date with ${qName(c)}`, false],
+ ['herReply', (c, opener) => opener ? `${qName(c)} texts you first` : `${qName(c)} is typing`, (c, opener) => !!opener], ['aiLook', (c) => `Look profile: ${qName(c)}`, false], ['planDate', (c) => `Planning a date with ${qName(c)}`, false],
  ['makeStickers', (c) => `Stickers: ${qName(c)}`, false], ['makeCutouts', (c) => `Cut-outs: ${qName(c)}`, false], ['fillBody', (c) => `Full body: ${qName(c)}`, false],
  ['impCharacter', (card) => `Importing ${card?.name || 'a card'}`, false], ['impWorld', (card) => `Building a world from ${card?.name || 'a card'}`, false],
  ['aiWorld', 'World builder', false], ['makeFullCharacter', (w, n) => `Writing ${n?.name || 'a character'}'s card`, false], ['openFillSheet', 'Checking for missing content', false],

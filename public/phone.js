@@ -49,7 +49,7 @@ const saveThread = (file) => pApi('/save', { file, msgs: PHONE.cache[file] || []
 const timeLbl = (t) => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 
 // ----- her texting voice -----
-function textSystem(c, dev) {
+function textSystem(c, dev) {   // (never write times or timestamps: the app adds them)
   const d = c.data || {}, a = herAff(c), stage = typeof stageOf === 'function' ? stageOf(a) : null, act = typeof nowActivity === 'function' ? nowActivity(c) : null;
   const media = dev.images ? ` Now and then (rarely, when it fits) you may send a photo of yourself: write [photo: what the photo shows] on its own line${dev.video ? ', or a short clip: [video: what happens in it]' : ''}.` : ' Your device carries words only, no pictures.';
   return [
@@ -72,8 +72,11 @@ function threadText(msgs, c) {
 }
 function parseTexts(t, c, dev) {
   const out = [];
-  for (let l of String(t || '').replace(new RegExp('^' + c.name + '\\s*:\\s*', 'gim'), '').replace(/\*[^*]+\*/g, '').split(/\n+/)) {
-    l = l.trim().replace(/^["“]|["”]$/g, ''); if (!l || l.length > 400) continue;
+  for (let l of String(t || '').replace(new RegExp('^' + c.name + '\\s*:\\s*', 'gim'), '').replace(/\*([^*]+)\*/g, (x, a) => /\b(sends?|sent|attaches?|shares?)\b.*\b(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\b/i.test(a) ? '\n(' + a + ')\n' : '').split(/\n+/)) {
+    l = l.trim().replace(/^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?\s*[-–:]?\s*/i, '').replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), '').replace(/^\(\s*([^\w\s]{1,6})\s*\)$/u, '$1').trim();   // timestamps the model imitates, "(😏)" -> "😏"
+    l = l.replace(/^["“]|["”]$/g, ''); if (!l || l.length > 400 || /^[\[(]?\s*\d{1,2}:\d{2}\s*(am|pm)?\s*[\])]?$/i.test(l)) continue;
+    const said = l.match(/^[\[(*]?\s*(?:she\s+|\w+\s+)?(?:sends?|sent|attaches?|shares?)\s+(?:you\s+)?(?:a|an|another)?\s*(gif|photo|pic|picture|selfie|snap|image|video|clip|sticker)\s*(?:of|showing|:)?\s*(.*?)[\])*.]*$/i);   // "(She sends a gif of ...)" is a picture too
+    if (said) { const kind = /video|clip|gif/i.test(said[1]) && dev.video ? 'video' : 'photo'; if (dev.images) out.push({ from: 'her', text: '', media: { kind, desc: (said[2] || 'a selfie').trim(), state: 'locked', seen: false } }); continue; }
     const m = l.match(/^\[(photo|selfie|video)\s*:?\s*([^\]]*)\]$/i);
     if (m) { const kind = /video/i.test(m[1]) && dev.video ? 'video' : 'photo'; if (dev.images) out.push({ from: 'her', text: '', media: { kind, desc: (m[2] || 'a selfie').trim(), state: 'locked', seen: false } }); continue; }
     out.push({ from: 'her', text: l.replace(/\[(photo|selfie|video)[^\]]*\]/ig, '').trim() });
@@ -193,7 +196,7 @@ lifeOpen = async function (d) { if (cur && !isGroup() && !isAdventure()) { threa
 // she writes first (only while the PC is not busy with stories, so it never slows the writers' room); phone-less worlds write less often
 async function phonePing() {
   if (PHONE.busy || typeof WORK !== 'undefined' && (['writing', 'painting'].includes(WORK.story?.status) || WORK.jobs?.length)) return;
-  if (S.textFirst === false || !idleLife()) return;   // passive: only in idle life, while you are away
+  if (S.textFirst === false || !idleLife() || (typeof WORK !== 'undefined' && (WORK.story || WORK.queued))) return;   // passive: only in idle life, while you are away
   await phoneRefresh();
   const cands = contacts().filter(c => (CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n) && !(PHONE.threads[c.file]?.unread) && Date.now() - (PHONE.threads[c.file]?.last?.t || 0) > 4 * 36e5);
   if (!cands.length) return;

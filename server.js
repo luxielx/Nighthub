@@ -1050,7 +1050,10 @@ function serveFile(res, file) {
 }
 async function proxy(r, res, n, prefix) {
   const s = svc[n];
-  if (n === 'kobold' && STORY) { STORY.userChatted(); if (brainOverride) await storyBrain(false); if (s.state === 'paused' && s.pausedBy === 'story-art') await ensure('kobold', 'you are chatting (story art waits)'); }
+  if (n === 'kobold' && r.headers['x-nd-bg']) {   // passive things (she texts first, Glimmer posts): never in the queue's way
+    if (STORY?.running?.() || QP.on || s.state !== 'running') return json(res, 409, { error: 'busy', message: 'Background work waits for the queue' });
+  }
+  else if (n === 'kobold' && STORY) { STORY.userChatted(); if (brainOverride) await storyBrain(false); if (s.state === 'paused' && s.pausedBy === 'story-art') await ensure('kobold', 'you are chatting (story art waits)'); }
   if (s.state === 'paused') return json(res, 503, { error: 'paused', service: n, message: 'Paused while a GPU job runs. Resumes automatically.' });
   if (!['running', 'external'].includes(s.state)) {
     const ok = await ensure(n, 'requested by the app');
