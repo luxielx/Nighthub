@@ -473,7 +473,13 @@ function cleanTags(t, gender) {
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }   // a story follows its world's art style unless it picked its own
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
-    s.assets.queue = s.assets.queue.filter(x => !((x.k === 'body' || x.k === 'sprite') && !x.done));   // full body + sprites are retired: drop the ones not drawn yet
+    if (s.assets.queue.some(x => x.k === 'body' || x.k === 'sprite') || (s.bible.cast || []).some(c => c.body || c.sprite)) {   // full body + sprites are retired: scenes and battles use her portrait
+      const urls = (s.bible.cast || []).flatMap(c => [c.body, c.sprite]).filter(u => typeof u === 'string' && u.startsWith('/comfy/view'));
+      try { if (urls.length && ctx.trashUrls) ctx.trashUrls(urls, 'story_' + s.id + '_bodies'); } catch (e) {}
+      s.assets.queue = s.assets.queue.filter(x => x.k !== 'body' && x.k !== 'sprite');
+      for (const c of s.bible.cast || []) { delete c.body; delete c.sprite; }
+      delete s.assets.bodies; save(s);
+    }
     // face references from an earlier run may sit where ComfyUI can't see them: upload them again (resumes after a restart too)
     for (const c of s.bible.cast || []) if (c.portrait && s.assets.faces[c.name]) s.assets.faces[c.name] = await asFaceRef(c.portrait, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`) || s.assets.faces[c.name];
     save(s);
