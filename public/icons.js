@@ -33,9 +33,10 @@ function iconize(root = document.body) {
     }
   }
 }
-let _iconTick = 0;
-const _iconObs = new MutationObserver((muts) => {
-  if (_iconTick) return; _iconTick = requestAnimationFrame(() => { _iconTick = 0; for (const m of muts) for (const nd of m.addedNodes) if (nd.nodeType === 1) iconize(nd); else if (nd.nodeType === 3 && nd.parentElement) iconize(nd.parentElement); });
+let _iconTick = 0; const _iconPend = new Set();
+const _iconObs = new MutationObserver((muts) => {   // collect every change, then swap once per frame
+  for (const m of muts) for (const nd of m.addedNodes) { const el = nd.nodeType === 1 ? nd : nd.parentElement; if (el) _iconPend.add(el); }
+  if (_iconTick) return; _iconTick = requestAnimationFrame(() => { _iconTick = 0; const all = [..._iconPend]; _iconPend.clear(); for (const el of all) if (el.isConnected) iconize(el); });
 });
 async function iconsInit() {
   let ok = await fetch('/icons/sprite.svg', { method: 'HEAD' }).then(r => r.ok).catch(() => false);
