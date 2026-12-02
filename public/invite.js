@@ -13,9 +13,9 @@ function mkInvite(body, by, status) {
 }
 
 // ----- what she knows about invitations -----
-const _textSystemI = textSystem;
+const _textSystemInv = textSystem;
 textSystem = function (c, dev) {
-  const p = _textSystemI(c, dev), th = PHONE.cache[c.file] || [];
+  const p = _textSystemInv(c, dev), th = PHONE.cache[c.file] || [];
   const lastInv = th.filter(m => m.invite).slice(-1)[0], open = th.some(m => m.invite && ['open', 'pending'].includes(m.invite.status));
   const herMayInvite = !open && (!lastInv || Date.now() - lastInv.t > 6 * 36e5);
   return p + `\n\n[Meeting up]` +
@@ -23,14 +23,14 @@ textSystem = function (c, dev) {
     `\nIf ${S.user} invites you somewhere or suggests meeting up, decide in character (how you feel about him, your mood, your plans). If you say yes, add one line [accept: place | when | what you will do]; if you say no, add [decline]. Your texts still answer him normally.`;
 };
 // ----- read the invitation lines out of her texts -----
-const _parseTextsI = parseTexts;
+const _parseTextsInv = parseTexts;
 parseTexts = function (t, c, dev) {
   const inv = [], acc = []; let dec = false;
   t = String(t || '')
     .replace(/^\s*\[(?:invite|invitation)\s*:\s*([^\]]+)\]\s*$/gim, (x, b) => { inv.push(b); return ''; })
     .replace(/^\s*\[accept(?:s|ed)?\s*(?::\s*([^\]]*))?\]\s*$/gim, (x, b) => { acc.push(b || ''); return ''; })
     .replace(/^\s*\[declin(?:e|es|ed)[^\]]*\]\s*$/gim, () => { dec = true; return ''; });
-  const out = _parseTextsI(t, c, dev), th = PHONE.cache[c.file] || [];
+  const out = _parseTextsInv(t, c, dev), th = PHONE.cache[c.file] || [];
   const mine = [...th].reverse().find(m => m.from === 'me' && m.invite?.status === 'pending');
   if (acc.length) {
     if (mine) { mine.invite.status = 'accepted'; const [pl, wh, pn] = String(acc[0]).split('|').map(INV_SAFE); if (pl) mine.invite.place = pl.slice(0, 80); if (wh) mine.invite.when = wh.slice(0, 40); if (pn) mine.invite.plan = pn.slice(0, 160); }
@@ -48,9 +48,9 @@ function inviteCard(c, m) {
     : v.status === 'accepted' ? `<button class="primary sm" data-iv="go">💞 ${v.date ? 'Open the date' : 'Start the date'}</button>` : v.status === 'done' && v.date ? `<button class="ghost sm" data-iv="go">💞 See the date</button>` : '';
   return `<div class="invcard"><small>💌 ${who}</small><b>${esc(v.place)}</b><span>${esc(v.when)}${v.plan ? ' · ' + esc(v.plan) : ''}</span>${st}<div class="invbtns">${btns}</div></div>`;
 }
-const _renderPhoneI = renderPhone;
+const _renderPhoneInv = renderPhone;
 renderPhone = function (...a) {
-  _renderPhoneI.apply(this, a);
+  _renderPhoneInv.apply(this, a);
   try {
     if (PHONE.view !== 'thread' || !PHONE.file) return; const c = chars.find(x => x.file === PHONE.file); if (!c) return;
     const msgs = PHONE.cache[c.file] || [];
