@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ap = argparse.ArgumentParser()
 ap.add_argument('--port', type=int, default=5002)
 ap.add_argument('--voices', required=True)
+ap.add_argument('--weights', default='')
 args = ap.parse_args()
 
 def log(*a):
@@ -28,6 +29,9 @@ from chatterbox.tts_turbo import ChatterboxTurboTTS
 dev = 'cuda' if torch.cuda.is_available() else 'cpu'
 log('torch', torch.__version__, 'device', dev, torch.cuda.get_device_name(0) if dev != 'cpu' else '')
 t0 = time.time()
+if args.weights and os.path.isdir(args.weights):   # weights already on E: in a plain folder: never touch the Hugging Face cache
+    import chatterbox.tts_turbo as _tt
+    _tt.snapshot_download = lambda *a, **k: args.weights
 model = ChatterboxTurboTTS.from_pretrained(device=dev)
 log(f'Chatterbox Turbo loaded in {time.time() - t0:.1f}s')
 

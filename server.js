@@ -221,7 +221,7 @@ function commandFor(n) {
     if (!design && e.py === 'chatterbox') {
       if (!engineInstalled(e)) throw new Error('Chatterbox is not installed yet (Settings → Voices)');
       const py = (Array.isArray(CFG.comfy.python) ? CFG.comfy.python : [CFG.comfy.python]).find(p => fs.existsSync(p));
-      return { cmd: py, cwd: ROOT, args: [path.join(ROOT, 'tts_chatterbox.py'), '--port', String(t.port), '--voices', VOICES],
+      return { cmd: py, cwd: ROOT, args: [path.join(ROOT, 'tts_chatterbox.py'), '--port', String(t.port), '--voices', VOICES, '--weights', CB_WEIGHTS],
         env: { ...cbEnv(), PYTHONIOENCODING: 'utf-8' } };
     }
     if (!design && e.py) {
@@ -453,7 +453,7 @@ const ENGINES = {
   qwen17: { label: 'Qwen3-TTS 1.7B · more natural, your designed voices (GPU)', model: 'Qwen3-TTS-12Hz-1.7B-Base-q8_0.gguf', tokenizer: true, clone: true, gpu: true, vramGB: 3.2 },
   chatterbox: { label: 'Chatterbox Turbo · most realistic, laughs and sighs, your designed voices (GPU)', py: 'chatterbox', clone: true, vramGB: 3.5 },
 };
-const CB_OVERLAY = path.join(ROOT, 'tts-gpu', 'chatterbox');
+const CB_OVERLAY = path.join(ROOT, 'tts-gpu', 'chatterbox'), CB_WEIGHTS = 'E:\\OII\\models\\hf\\chatterbox-turbo';
 const engine = () => ENGINES[CFG.tts.engine] || ENGINES.qwen06;
 const HF_DIR = 'E:\\OII\\models\\hf';
 const OVERLAY = path.join(ROOT, 'tts-gpu', 'site');
@@ -703,7 +703,8 @@ async function installChatterbox() {
   }
   if (!fs.existsSync(path.join(CB_OVERLAY, '.weights'))) {
     setupLog('Downloading the Chatterbox Turbo weights (about 1-2 GB, to E:)…'); setup.phase = 'Downloading Chatterbox Turbo weights…';
-    await run(py, ['-c', 'from chatterbox.tts_turbo import ChatterboxTurboTTS as T; T.from_pretrained(device="cpu"); print("ok")'], { env: { ...process.env, ...cbEnv() } });
+    // a plain folder, not the Hugging Face cache: the cache needs symlinks, which Windows only allows in Developer Mode
+    await run(py, ['-c', `from huggingface_hub import snapshot_download as s; s('ResembleAI/chatterbox-turbo', local_dir=r'${CB_WEIGHTS}', allow_patterns=['*.safetensors', '*.json', '*.txt', '*.pt', '*.model']); print('ok')`], { env: { ...process.env, ...cbEnv() } });
     fs.writeFileSync(path.join(CB_OVERLAY, '.weights'), new Date().toISOString());
   }
 }
