@@ -2,6 +2,7 @@
 (function addTabs() {
   const main = document.querySelector('main'); if (!main) return;
   for (const [id, html] of [['gacha', '<div class="tabhead"><h1>Gacha</h1><p class="hint">Banners from every story and world. Each has its own Stellar Jade.</p></div><div class="gbody"><p class="hint">Loading banners…</p></div>'],
+                            ['phone', '<div class="ptab"></div>'],
                             ['hub', '<div class="tabhead"><h1>Control hub</h1><p class="hint">Everything NIGHTDECK is doing, and the controls for it.</p></div><div class="ctlbody"><p class="hint">Loading…</p></div>']]) {
     if (document.getElementById('view-' + id)) continue;
     const s = document.createElement('section'); s.id = 'view-' + id; s.className = 'view tabview'; s.innerHTML = html; main.appendChild(s);
@@ -14,12 +15,14 @@
     b.innerHTML = mobile ? `<i>${icon}</i><span>${label}</span>` : `${icon} ${label}`; b.onclick = () => show(v);
     const after = nav.querySelector('[data-view="chat"]'); after ? after.after(b) : nav.appendChild(b);
   };
-  add(side, 'hub', '📊', 'Hub', false); add(side, 'gacha', '💠', 'Gacha', false);
-  add(bar, 'hub', '📊', 'Hub', true); add(bar, 'gacha', '💠', 'Gacha', true);
+  add(side, 'hub', '📊', 'Hub', false); add(side, 'gacha', '💠', 'Gacha', false); add(side, 'phone', '📱', 'Phone', false);
+  add(bar, 'hub', '📊', 'Hub', true); add(bar, 'gacha', '💠', 'Gacha', true); add(bar, 'phone', '📱', 'Phone', true);
 })();
 const _show0 = show;
-show = function (v) {
+show = function (v, keep) {
   _show0(v);
+  if (v === 'phone') { PHONE.open = true; if (!keep) { if (PHONE.view === 'thread' && !PHONE.file) PHONE.view = 'home'; phoneRefresh().then(renderPhone); } }
+  else if (typeof PHONE !== 'undefined') PHONE.open = false;
   if (v === 'hub') { CTL.open = true; ctlRefresh(); clearInterval(CTL.timer); CTL.timer = setInterval(ctlRefresh, 3000); }
   else { CTL.open = false; clearInterval(CTL.timer); }
   if (v === 'gacha') renderGacha();

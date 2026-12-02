@@ -42,6 +42,7 @@ const unreadTotal = () => Object.values(PHONE.threads).reduce((a, t) => a + (t.u
 async function phoneRefresh() {
   const j = await pApi('').catch(() => null); if (j?.threads) PHONE.threads = j.threads;
   const b = $('#wbPhone'); if (b) { const n = unreadTotal(); b.querySelector('em').textContent = n || ''; b.classList.toggle('has', !!n); }
+  document.querySelectorAll('[data-view="phone"]').forEach(x => { let e = x.querySelector('.tbadge'); if (!e) { e = document.createElement('b'); e.className = 'tbadge'; x.appendChild(e); } const n = unreadTotal(); e.textContent = n || ''; e.hidden = !n; });
 }
 async function threadOf(file) { const j = await pApi('/t?file=' + encodeURIComponent(file)).catch(() => ({ msgs: [] })); PHONE.cache[file] = j.msgs || []; return PHONE.cache[file]; }
 const saveThread = (file) => pApi('/save', { file, msgs: PHONE.cache[file] || [] });
@@ -119,9 +120,11 @@ function mediaBubble(c, m, i) {
   return `<button class="plock" data-unveil="${i}"><span>${md.kind === 'video' ? '🎬' : '📷'}</span><b>${esc(c.name)} sent you ${what}</b><small>Tap to open</small></button>`;
 }
 function renderPhone() {
-  let el = $('#phoneScr'); if (!PHONE.open) { el?.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'phoneScr'; el.innerHTML = '<div class="phone"><div class="pstat"><span id="phClock"></span><b>NIGHTDECK</b><button id="phX" title="Close">✕</button></div><div class="pscreen"></div><div class="phomebar" id="phHome" title="Home"></div></div>'; document.body.appendChild(el);
-    el.onclick = (e) => { if (e.target === el) closePhone(); }; $('#phX').onclick = closePhone; $('#phHome').onclick = () => { PHONE.view = 'home'; renderPhone(); }; }
+  const tab = $('#view-phone .ptab');   // the phone lives in its own main tab
+  if (!PHONE.open || !tab) { $('#phoneScr')?.remove(); return; }
+  let el = tab.querySelector('#phoneScr');
+  if (!el) { tab.innerHTML = ''; el = document.createElement('div'); el.id = 'phoneScr'; el.className = 'intab'; el.innerHTML = '<div class="phone"><div class="pstat"><span id="phClock"></span><b>NIGHTDECK</b><span></span></div><div class="pscreen"></div><div class="phomebar" id="phHome" title="Home"></div></div>'; tab.appendChild(el);
+    $('#phHome').onclick = () => { PHONE.view = 'home'; renderPhone(); }; }
   $('#phClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const scr = el.querySelector('.pscreen');
   if (PHONE.view === 'home') {
@@ -167,11 +170,11 @@ async function phoneSend(c) {
   try { await herReply(c); } catch (e) { toast('⚠️ ' + e.message); }
   PHONE.busy = false; renderPhone(); await pApi('/read', { file: c.file }); phoneRefresh();
 }
-function openPhone(file) { PHONE.open = true; if (file) openThread(file); else { PHONE.view = 'home'; phoneRefresh().then(renderPhone); } }
-function closePhone() { PHONE.open = false; renderPhone(); }
+function openPhone(file) { if (!$('#view-phone')?.classList.contains('on') && typeof show === 'function') show('phone', true); PHONE.open = true; if (file) openThread(file); else { if (PHONE.view === 'thread' && !PHONE.file) PHONE.view = 'home'; phoneRefresh().then(renderPhone); } }
+function closePhone() { if (typeof show === 'function') show('chat'); }
 // top-bar phone button with an unread badge
 (function () {
-  const add = () => { const bar = $('#workBar'); if (!bar || $('#wbPhone')) return; const b = document.createElement('div'); b.id = 'wbPhone'; b.title = 'Phone'; b.innerHTML = '📱<em></em>'; b.onclick = (e) => { e.stopPropagation(); PHONE.open ? closePhone() : openPhone(); }; bar.insertBefore(b, $('#wbPerf')); phoneRefresh(); };
+  const add = () => { const bar = $('#workBar'); if (!bar || $('#wbPhone')) return; const b = document.createElement('div'); b.id = 'wbPhone'; b.title = 'Phone'; b.innerHTML = '📱<em></em>'; b.onclick = (e) => { e.stopPropagation(); show('phone'); }; bar.insertBefore(b, $('#wbPerf')); phoneRefresh(); };
   setInterval(add, 1500); setTimeout(add, 300);
 })();
 // the old in-chat "Text her" button opens her thread
