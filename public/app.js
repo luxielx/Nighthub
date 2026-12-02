@@ -333,13 +333,22 @@ function loreFor(extraText = '') {
   for (const e of hit) { const t = fill(e.content); if (n + t.length > 3000) break; out += `- ${t}\n`; n += t.length; }
   return out ? `\n[World info]\n${out}` : '';
 }
+// a group reply must be one girl only: paragraphs where another girl speaks or acts are cut, and she answers in her own turn
+function groupSplit(target) {
+  const me = charOf(target), others = members().filter(c => c.file !== me?.file); if (!me || !others.length) return null;
+  const first = (c) => c.name.split(' ')[0], re = new RegExp(`^[\\s*_"“(]*(${others.map(c => first(c).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i'), mine = new RegExp(`^[\\s*_"“(]*(${first(me).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|she)\\b`, 'i');
+  const paras = target.text.split(/\n\s*\n/), keep = []; let cut = null;
+  for (const p of paras) { const m = p.match(re); if (m && keep.length) { cut ||= others.find(c => first(c).toLowerCase() === m[1].toLowerCase()); continue; } if (cut && !mine.test(p)) continue; keep.push(p); }   // after another girl takes over, the rest is hers unless it turns back to this one
+  if (!cut || !keep.length) return null;
+  target.text = keep.join('\n\n').trim();
+  return cut;
+}
 function groupBlock(me) {
   const others = members().filter(c => c.file !== me.file);
   const g = cur.data;
   return `\n[Group scene]\n${S.user} is with ${members().map(c => c.name).join(', ')}.${g.scenario ? ' ' + g.scenario : ''}\nOthers present:\n` +
     others.map(c => `- ${c.name}: ${fill((c.data.personality || c.data.description || '').replace(/\s+/g, ' ')).slice(0, 350)}`).join('\n') +
-    `\nIf someone else present says something, put it on its own line as Name: "words" (keep it short).` +
-    `\nWrite ONLY ${me.name}'s next reply. Lines starting with another name were said by that person. ${me.name} reacts to everyone present, can agree or clash with the others, and may mention their reactions or a brief line from them, but never writes ${S.user}'s words or actions.`;
+    `\nWrite ONLY ${me.name}'s next reply: her words and her actions. Lines starting with another name were said by that person. ${me.name} reacts to everyone present and can agree or clash with the others, but NEVER writes what ${others.map(c => c.name.split(' ')[0]).join(' or ')} say or do (they answer in their own turn) and never writes ${S.user}'s words or actions.`;
 }
 function history(limitChars) {
   const out = []; let n = 0;
@@ -470,10 +479,12 @@ async function streamReply(cont = null) {
     target.streaming = false; target.text = stripThink(target.text).trim();
     if (window.MAX_OVERRIDE && !looksFinished(target.text)) { const k = Math.max(target.text.lastIndexOf('. '), target.text.lastIndexOf('." '), target.text.lastIndexOf('!'), target.text.lastIndexOf('.\n')); if (k > 40) target.text = target.text.slice(0, k + 1).trim(); }
     if (target.who) { const c = charOf(target); if (c) { const re = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); target.text = target.text.replace(new RegExp(`^\\**(${re(c.name)}|${re(c.name.split(' ')[0])})\\**\\s*:\\s*`, 'i'), ''); } }
+    let nextUp = null; if (isGroup() && target.who && target.text && !cont) nextUp = groupSplit(target);
     if (!target.text) msgs.splice(msgs.indexOf(target), 1);
     setBusy(false); renderMsgs(); saveChat();
     if (!cont && msgs.includes(target)) afterReply(target);
     speaker = null; renderGroupBar();
+    if (nextUp && !window.__grpFollow) { window.__grpFollow = true; speaker = nextUp; setTimeout(() => streamReply().finally(() => { window.__grpFollow = false; }), 300); }   // the girl the model wrote for answers in her own turn, with her own prompt
     if (!cont && target.text && !target.text.startsWith('⚠️') && voiceOn() && S.autoSpeak && voiceFor(cur)) speak(target.text, voiceFor(cur), $('#msgs').lastElementChild?.querySelector('.speakbtn'), S.voiceLen === 'short');
   }
 }
