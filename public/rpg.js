@@ -40,6 +40,12 @@ function roleFromClass(cls) {
   const c = CLASSES[cls] || CLASSES.warrior, kind = { warrior: 'strike', rogue: 'precise', mage: 'blast', bard: 'sway' }[cls] || 'strike';
   return { name: c.name, concept: '', st: { ...c.st }, hp: c.hp, atk: c.atk, move: { n: c.skill, kind, stat: kind === 'sway' ? 'CHA' : c.atk, desc: '' }, gear: c.gear.map(g => ({ ...g })), items: [] };
 }
+// everything known about the player character, for the AI (story writers, narrator, game master)
+function roleText(r) {
+  if (!r) return '';
+  return [r.concept, r.personality && `Personality: ${r.personality}`, r.reputation && `Reputation: ${r.reputation}`, r.abilities && `Fighting style and powers: ${r.abilities}`,
+    r.secret && `Secret (hidden from everyone; it shows only when he chooses to use it): ${r.secret}`, r.words && `In the player's own words: ${r.words}`].filter(Boolean).join(' ');
+}
 function normRole(j) {   // anything the AI or the player typed -> fair, playable numbers
   const st = {}; for (const k of STATS4) st[k] = Math.max(8, Math.min(16, Math.round(+j?.stats?.[k] || +j?.st?.[k] || 10)));
   let sum = STATS4.reduce((a, k) => a + st[k], 0);
@@ -51,7 +57,8 @@ function normRole(j) {   // anything the AI or the player typed -> fair, playabl
   return { name: String(j?.name || 'Wanderer').slice(0, 40), concept: String(j?.concept || '').slice(0, 400), st, hp: roleHp(st), atk: main === 'CHA' ? 'DEX' : main,
     move: { n: String(mv.name || mv.n || 'Signature move').slice(0, 30), kind, stat: kind === 'sway' ? 'CHA' : STATS4.includes(mv.stat) && mv.stat !== 'CHA' ? mv.stat : (main === 'CHA' ? 'DEX' : main), desc: String(mv.desc || '').slice(0, 140) },
     gear: [{ n: String(gw.name || gw.n || 'Knife').slice(0, 40), t: 'weapon', v: Math.max(1, Math.min(3, +gw.bonus || +gw.v || 1)) }, { n: String(ga.name || ga.n || 'Travel clothes').slice(0, 40), t: 'armor', v: Math.max(0, Math.min(2, +ga.bonus || +ga.v || 0)) }],
-    items: (Array.isArray(j?.items) ? j.items : []).map(x => String(x?.name || x || '').slice(0, 70)).filter(Boolean).slice(0, 2) };
+    items: (Array.isArray(j?.items) ? j.items : []).map(x => String(x?.name || x || '').slice(0, 70)).filter(Boolean).slice(0, 2),
+    personality: String(j?.personality || '').slice(0, 400), reputation: String(j?.reputation || '').slice(0, 400), abilities: String(j?.abilities || '').slice(0, 500), secret: String(j?.secret || '').slice(0, 400), words: String(j?.words || '').slice(0, 2000) };
 }
 const ROLE = () => R().role || roleFromClass(R().cls);
 function newHero(roleOrCls) {
@@ -127,7 +134,7 @@ function rpgSystemPrompt() {
   const comps = typeof partyMembers === 'function' ? partyMembers() : [];
   return [
     `You are the Game Master of a gritty, fun text RPG. Setting: ${g.setting}`,
-    `Player character: ${S.user}, ${ROLE().name}.${ROLE().concept ? ' ' + ROLE().concept : ''} Signature move: ${ROLE().move.n}${ROLE().move.desc ? ' (' + ROLE().move.desc + ')' : ''}. Treat this as who he is; people react to it.`,
+    `Player character: ${S.user}, ${ROLE().name}. ${roleText(ROLE())} Signature move: ${ROLE().move.n}${ROLE().move.desc ? ' (' + ROLE().move.desc + ')' : ''}. Treat this as who he is; people react to it.`,
     `Respect the time of day and season in the [Time] line: light, weather, who is around, what is open.`,
     typeof worldBlock === 'function' ? worldBlock() : '',
     typeof storyBlock === 'function' ? storyBlock() : '',

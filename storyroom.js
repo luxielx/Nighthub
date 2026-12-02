@@ -110,7 +110,10 @@ module.exports = function storyRoom(ctx) {
       `Factions: ${(w.factions || []).map(f => `${f.name}: ${(f.desc || '').slice(0, 80)}`).join(' | ')}\n` +
       `Known people: ${(w.npcs || []).slice(0, 12).map(n => `${n.name} (${n.role || ''})`).join(', ')}`;
   }
-  const hero = (s) => { const p = s.protagonist || {}; return `PROTAGONIST (the player): ${p.name || 'the player'}, ${p.role?.name || ''}. ${p.role?.concept || ''} ${p.past ? 'Past: ' + p.past : ''}`; };
+  const hero = (s) => { const p = s.protagonist || {}, r = p.role || {};   // everything the player said about himself; the writers must keep it
+    return `PROTAGONIST (the player; respect every detail, never contradict it, never decide his actions): ${p.name || 'the player'}, ${r.name || ''}. ${r.concept || ''}` +
+      `${r.personality ? ' Personality: ' + r.personality + '.' : ''}${r.reputation ? ' Reputation: ' + r.reputation + '.' : ''}${r.abilities ? ' Fighting style and powers: ' + r.abilities + '.' : ''}` +
+      `${r.secret ? ' Secret (hidden from everyone, a reveal for later episodes): ' + r.secret + '.' : ''}${r.words ? ' In his own words: ' + r.words : ''}${p.past ? ' Past: ' + p.past : ''}`; };
   const baseBrief = (s) => `STORY BASELINE (approved by the player, keep it):\nTitle: ${s.title}\nLogline: ${s.logline}\nPremise: ${s.premise}\nCentral question: ${s.question || '-'}\nTone: ${s.tone || '-'}\n` +
     `Acts: ${(s.acts || []).map((a, i) => `${i + 1}. ${a}`).join(' ')}\nMain cast idea: ${(s.cast || []).map(c => `${c.name} (${c.role}): ${c.hook}`).join('; ')}\nLength: ${s.episodes} episodes`;
   const conceptBrief = (b) => b.concept ? `CONCEPT: ${b.concept.logline || ''} Theme: ${b.concept.theme || ''}. Antagonist: ${b.concept.antagonist?.name || '-'} wants ${b.concept.antagonist?.want || '-'}. ` +

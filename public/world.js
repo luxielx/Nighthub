@@ -317,11 +317,11 @@ async function openWorldBuilder(id = null, then = null) {
 async function aiRoles(w, who, n) {   // used by the role picker and AFK mode
   const j = await strictJSON('You design player characters for a mature text RPG. The player is an adult. One JSON object only. Never use double quotes inside strings.',
       `World: ${w.name}. ${w.tagline || ''}\nLore: ${(w.lore || '').slice(0, 600)}\nMagic: ${w.rules?.magic || '-'} Tech: ${w.rules?.tech || '-'}\nConflict: ${w.conflict || '-'}\nFactions: ${(w.factions || []).map(f => f.name).join(', ')}\nStart: ${w.start?.region || ''}. ${w.start?.hook || ''}\n` +
-      (who ? `The player describes his character: ${who}\nTurn exactly that into ${n === 1 ? 'one character' : n + ' variations'}; keep his idea, only fill gaps.\n` : `Suggest ${n} very different roles a newcomer could play in THIS world (not generic warrior/rogue/mage; use the world's own jobs, sects, trades and outcasts).\n`) +
-      `Return {"roles":[{"name":"what people call him: a job or title, 2-4 words, e.g. Freelance Exorcist, Disgraced Knight (not a poetic phrase)","concept":"1-2 sentences: who he is, a past, a reason to be in this story","main":"STR|DEX|INT|CHA","stats":{"STR":10,"DEX":10,"INT":10,"CHA":10},` +
+      (who ? `The player describes his character: ${who}\nTurn exactly that into ${n === 1 ? 'one character' : n + ' variations'}. Keep EVERY detail he wrote (rank, attitude, habits, reputation, fighting style, powers, secrets) in the fitting fields below; only fill gaps, never soften or drop anything.\n` : `Suggest ${n} very different roles a newcomer could play in THIS world (not generic warrior/rogue/mage; use the world's own jobs, sects, trades and outcasts).\n`) +
+      `Return {"roles":[{"name":"what people call him: a job or title, 2-4 words, e.g. Freelance Exorcist, Disgraced Knight (not a poetic phrase)","concept":"2-3 sentences: who he is, a past, a reason to be in this story","personality":"how he acts, talks and treats people","reputation":"how others see him, who knows him and who does not","abilities":"fighting style, weapon, powers","secret":"what he hides, or empty","main":"STR|DEX|INT|CHA","stats":{"STR":10,"DEX":10,"INT":10,"CHA":10},` +
       `"move":{"name":"signature move name","kind":"strike|precise|blast|sway","stat":"STR|DEX|INT","desc":"what it looks like, few words"},"weapon":{"name":"","bonus":1},"armor":{"name":"","bonus":0},"items":["1-2 personal items"]}]}\n` +
-      `Stats 8-16 each, total ${STAT_BUDGET}. Kinds: strike = heavy blow, precise = quick or hidden attack, blast = magic/tech/explosive, sway = words and charm. Weapon bonus 1-3, armor 0-2.`, n === 1 ? 500 : 1100, 0.9, j => Array.isArray(j.roles) && j.roles.length);
-  return j.roles.map(normRole);
+      `Stats 8-16 each, total ${STAT_BUDGET}. Kinds: strike = heavy blow, precise = quick or hidden attack, blast = magic/tech/explosive, sway = words and charm. Weapon bonus 1-3, armor 0-2.`, n === 1 ? 900 : 1600, 0.85, j => Array.isArray(j.roles) && j.roles.length);
+  return j.roles.map(r => normRole({ ...r, words: who || '' }));
 }
 function rolePicker(px, getWorld, initial = null) {
   let role = initial ? normRole({ ...initial, stats: initial.st, weapon: initial.gear?.[0], armor: initial.gear?.[1], move: { ...initial.move, name: initial.move?.n } }) : null, ideas = role ? [role] : [];
@@ -336,7 +336,12 @@ function rolePicker(px, getWorld, initial = null) {
     const v = (k) => $p('_' + k);
     el.innerHTML = `<div class="panel" style="margin-top:8px"><h2>// YOU <small>edit anything</small></h2>
       <label class="glabel">Role<input id="${px}_name" value="${esc(role.name)}"></label>
-      <label class="glabel">Who you are<textarea id="${px}_concept" rows="2">${esc(role.concept)}</textarea></label>
+      <label class="glabel">Who you are<textarea id="${px}_concept" rows="3">${esc(role.concept)}</textarea></label>
+      <label class="glabel">Personality<textarea id="${px}_pers" rows="2" placeholder="how you act and talk">${esc(role.personality || '')}</textarea></label>
+      <label class="glabel">Reputation<textarea id="${px}_rep" rows="2" placeholder="who knows you, how they see you">${esc(role.reputation || '')}</textarea></label>
+      <label class="glabel">Fighting style and powers<textarea id="${px}_abil" rows="2">${esc(role.abilities || '')}</textarea></label>
+      <label class="glabel">Secret <small class="hint">hidden from everyone until you use it</small><textarea id="${px}_sec" rows="2">${esc(role.secret || '')}</textarea></label>
+      <label class="glabel">Your own words <small class="hint">always given to the writers as you wrote them</small><textarea id="${px}_words" rows="3">${esc(role.words || '')}</textarea></label>
       <div class="row wrap">${STATS4.map(k => `<label class="glabel" style="flex:1;min-width:60px">${k}<input id="${px}_s${k}" type="number" min="8" max="16" value="${role.st[k]}"></label>`).join('')}</div>
       <p class="hint" id="${px}_left"></p>
       <div class="row wrap"><label class="glabel" style="flex:2;min-width:140px">Signature move<input id="${px}_mv" value="${esc(role.move.n)}"></label>
@@ -349,7 +354,8 @@ function rolePicker(px, getWorld, initial = null) {
     STATS4.forEach(k => v('s' + k).oninput = upd); upd(); };
   const read = () => { if (!role || !$p('_name')) return role; const v = (k) => $p('_' + k), st = {}; STATS4.forEach(k => st[k] = +v('s' + k).value);
     return normRole({ name: v('name').value.trim(), concept: v('concept').value.trim(), stats: st, main: role.atk, move: { name: v('mv').value.trim(), kind: v('kind').value, stat: v('stat').value, desc: role.move.desc },
-      weapon: { name: v('w').value.trim(), bonus: +v('wv').value }, armor: { name: v('a').value.trim(), bonus: +v('av').value }, items: v('items').value.split(',').map(x => x.trim()) }); };
+      weapon: { name: v('w').value.trim(), bonus: +v('wv').value }, armor: { name: v('a').value.trim(), bonus: +v('av').value }, items: v('items').value.split(',').map(x => x.trim()),
+      personality: v('pers').value.trim(), reputation: v('rep').value.trim(), abilities: v('abil').value.trim(), secret: v('sec').value.trim(), words: v('words').value.trim() }); };
   const gen = async (n) => { const w = getWorld(); if (!w) { toast('Pick a world first'); return []; }
     const who = $p('Who').value.trim(); status(who ? 'Building your character…' : 'Thinking of roles that fit this world…');
     const j = { roles: await aiRoles(w, who, n) };
@@ -397,7 +403,7 @@ async function openAdventureSheet(worldId = null) {
     await putWorld(w);
     let opening = '';
     try { opening = await llmOnce('You are the Game Master of a text RPG. Write vivid, concise openings in second person, present tense.',
-      `World: ${w.name}. ${w.tagline}\nLore: ${(w.lore || '').slice(0, 500)}\nStart: ${w.start?.region || w.start?.place || ''}. ${w.start?.hook || ''}\nTime: ${when}.\nPlayer: ${S.user}, ${me.name}. ${me.concept}${party.length ? ' Companions: ' + party.join(', ') + '.' : ''}\nWrite the opening scene in 2 short paragraphs and end with a hook and a choice. No tags.`, 300, 0.9); } catch (e) {}
+      `World: ${w.name}. ${w.tagline}\nLore: ${(w.lore || '').slice(0, 500)}\nStart: ${w.start?.region || w.start?.place || ''}. ${w.start?.hook || ''}\nTime: ${when}.\nPlayer: ${S.user}, ${me.name}. ${typeof roleText === 'function' ? roleText(me) : me.concept}${party.length ? ' Companions: ' + party.join(', ') + '.' : ''}\nWrite the opening scene in 2 short paragraphs and end with a hook and a choice. No tags.`, 300, 0.9); } catch (e) {}
     const file = 'Adventure_' + Date.now().toString(36) + '.json';
     const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: `${w.name} · ${me.name}`, description: w.tagline || w.name, personality: '', scenario: w.lore || '', first_mes: opening.trim() || `*${w.start?.hook || 'Your adventure begins.'}*`, tags: ['adventure', 'rpg'],
       extensions: { nightdeck: { rpg: { world: w.id, setting: `${w.name}: ${w.tagline}`, role: me, diff, companions: party, startMin, seasonOff } } } } };

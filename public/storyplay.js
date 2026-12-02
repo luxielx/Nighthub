@@ -99,7 +99,7 @@ async function polishedScene(P, n, instruction, me) {
   const c = P.concept || {}, e = P.episodes[n - 1] || {};
   const castHere = (P.cast || []).filter(x => (e.beats?.[0]?.who || '').includes(x.name) || x.episodes?.includes(n)).slice(0, 4);
   const draft = await llmOnce(`You are the narrator of an anime-style interactive story. Second person, present tense. ${c.voice || ''} Write every line of dialogue on its own line like: Name: "words". Never decide the player's actions.`,
-    `World: ${w?.name || ''}. ${(w?.lore || '').slice(0, 400)}\nStory: ${P.title}. ${c.logline || ''}\nPlayer: ${P.protagonist?.name || S.user}, ${me?.name || ''}. ${me?.concept || ''}\n` +
+    `World: ${w?.name || ''}. ${(w?.lore || '').slice(0, 400)}\nStory: ${P.title}. ${c.logline || ''}\nPlayer: ${P.protagonist?.name || S.user}, ${me?.name || ''}. ${typeof roleText === 'function' ? roleText(me) : me?.concept || ''}\n` +
     `Characters here: ${castHere.map(x => `${x.name} (${x.role})`).join(', ') || '-'}\n${instruction}\nWrite 2-3 vivid paragraphs. End on a moment that invites the player to act.`, 520, 0.9);
   return polishText(draft);
 }
