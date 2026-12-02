@@ -132,7 +132,7 @@ async function aiWorld(premise, genre, onStep, keep = null) {
   if (women < 5) try {   // small models ignore "mostly women": ask once more for the missing ones
     const more = await strictJSON(sys, `${ctx}\nRegions: ${regs.map(r => r.name).join(', ')}\nFactions: ${facs.map(f => f.name).join(', ')}\nAlready: ${(e.npcs || []).map(n => n.name).join(', ')}\n\n` +
       `Add ${5 - women} more memorable WOMEN (all adults) with different roles and factions. Return {"npcs":[{"name":"","gender":"female","role":"","look":"8-14 words","personality":"8-14 words incl. a flaw","want":"","secret":"","faction":"a faction or none","home":"one of the regions"}]}`, 1100, 0.9, j => Array.isArray(j.npcs) && j.npcs.length);
-    e.npcs = [...(e.npcs || []), ...more.npcs.filter(n => n?.name).map(n => ({ ...n, gender: 'female' }))];
+    e.npcs = [...(e.npcs || []), ...more.npcs.filter(n => n?.name && !/^m/i.test(String(n.gender || '')) && !/\b(he|him|his)\b/i.test(`${n.role} ${n.personality} ${n.look}`)).map(n => ({ ...n, gender: n.gender || 'female' }))];   // only the women it asked for
   } catch (er) {}
   const lb = (d.lorebook || []).filter(x => x?.title && x?.text).map(x => ({ title: String(x.title), kind: LORE_KINDS.includes(x.kind) ? x.kind : 'other',
     keys: (Array.isArray(x.keys) ? x.keys : String(x.keys || '').split(',')).map(k => String(k).trim().toLowerCase()).filter(k => k.length > 2).slice(0, 5), text: String(x.text) }));
@@ -143,7 +143,7 @@ async function aiWorld(premise, genre, onStep, keep = null) {
       faction: (facs.find(f => f.base === r.name) || {}).name || '' })),
     factions: facs.map(f => ({ name: f.name, desc: f.desc || '', leader: f.leader || '', secret: f.secret || '', wants_player: f.wants_player || '', rival: f.rival || '' })),
     lorebook: lb.filter(x => !facs.some(f => f.name.toLowerCase() === x.title.toLowerCase()) && !regs.some(r => r.name.toLowerCase() === x.title.toLowerCase())),
-    npcs: e.npcs.filter(n => n?.name && !isMinor(n)), start: { ...(e.start || {}), region: (regs.find(r => r.name === e.start?.region) || regs.find(r => e.start?.region && (r.name.includes(e.start.region) || e.start.region.includes(r.name))) || regs.find(r => (+r.danger || 0) <= 1) || regs[0] || {}).name || '' } };
+    npcs: e.npcs.filter((n, i, a) => n?.name && !isMinor(n) && a.findIndex(x => String(x?.name).toLowerCase() === String(n.name).toLowerCase()) === i),   // no one twice start: { ...(e.start || {}), region: (regs.find(r => r.name === e.start?.region) || regs.find(r => e.start?.region && (r.name.includes(e.start.region) || e.start.region.includes(r.name))) || regs.find(r => (+r.danger || 0) <= 1) || regs[0] || {}).name || '' } };
 }
 // fields a generated world adds on top of the basics (used by every place that saves one)
 const worldExtras = (g) => ({ art: g.art || null, naming: g.naming || '', conflict: g.conflict || '', clock: g.clock || [], lorebook: g.lorebook || [], rules: g.rules || {} });
