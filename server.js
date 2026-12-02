@@ -1398,7 +1398,7 @@ const server = http.createServer(async (r, res) => {
     if (p === '/api/backups' && r.method === 'GET') return json(res, 200, { dir: BACKUP_DIR, list: listBackups(), busy: !!backupBusy });
     if (p === '/api/backups' && r.method === 'POST') { try { return json(res, 200, { name: await makeBackup('manual') }); } catch (e) { return json(res, 500, { error: e.message }); } }
     if (p === '/api/backups/restore' && r.method === 'POST') { if (!isLocal(r)) return json(res, 403, { error: 'Restore only from the PC' }); const b = JSON.parse(await readBody(r)); try { await restoreBackup(b.name); return json(res, 200, { ok: true }); } catch (e) { return json(res, 500, { error: e.message }); } }
-    if (p === '/api/addons' && r.method === 'GET') return json(res, 200, ADDONS.map(a => ({ id: a.id, name: a.name, desc: a.desc, mb: a.mb, installed: addonInstalled(a), dl: addonDl[a.id] || null })));
+    if (p === '/api/addons' && r.method === 'GET') return json(res, 200, ADDONS.map(a => ({ id: a.id, name: a.name, desc: a.desc, tips: a.tips || '', mb: a.mb, installed: addonInstalled(a), dl: addonDl[a.id] || null })));
     if (p === '/api/addons/install' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r)); const ids = b.ids || [b.id];
       const todo = ids.map(id => ADDONS.find(x => x.id === id)).filter(a => a && !addonInstalled(a) && addonDl[a.id]?.state !== 'downloading');
