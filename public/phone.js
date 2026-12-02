@@ -127,7 +127,7 @@ function renderPhone() {
     $('#phHome').onclick = () => { PHONE.view = 'home'; renderPhone(); }; }
   $('#phClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const scr = el.querySelector('.pscreen');
-  if (PHONE.view === 'home') { PHONE.view = 'social'; SOC.view = unreadTotal() ? 'dms' : (SOC.view || 'dms'); }   // the tab opens straight into Glimmer
+  if (PHONE.view === 'home') { PHONE.view = 'social'; SOC.view = 'dms'; }   // the tab opens straight into Glimmer Chats
   if (PHONE.view === 'home') {
     const n = unreadTotal();
     scr.innerHTML = `<div class="phomescr"><div class="pclock">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<small>${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</small></div>
