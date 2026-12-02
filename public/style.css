@@ -1109,3 +1109,5 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 
 .pb{position:relative}.pb .pdel{position:absolute;top:-8px;border:0;border-radius:50%;width:18px;height:18px;font-size:10px;line-height:18px;padding:0;background:var(--card2);color:var(--mut,#aaa);cursor:pointer;opacity:0;transition:opacity .15s}.pb.her .pdel{right:-8px}.pb.me .pdel{left:-8px}.pb:hover .pdel{opacity:1}.pb .pdel:hover{color:#f87171}
 @media (hover:none){.pb .pdel{opacity:.55}}
+
+.afkmax{margin:10px 0;padding:8px 10px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:12px}.afkmax summary{cursor:pointer}.afkmax .switch{margin:6px 0}.afkapps{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow-y:auto;margin-top:6px}.afkapp{display:flex;align-items:center;gap:8px;font-size:13px}.afkapp small{color:var(--mut,#999)}

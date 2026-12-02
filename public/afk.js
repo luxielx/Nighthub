@@ -16,7 +16,7 @@ async function toggleAfterQueue(on) {
   await afkPower({ action: 'afterQueue', on });
   toast(on ? '⏻ The PC will shut down when the queue is done' : 'Shutdown after queue cancelled'); closeSheet();
 }
-document.addEventListener('click', (e) => { const b = e.target.closest?.('#afkAfterQ'); if (b) toggleAfterQueue(b.dataset.on !== '1'); });
+document.addEventListener('click', (e) => { const b = e.target.closest?.('#afkAfterQ'); if (!b) return; const on = b.dataset.on !== '1', m = on ? afkMaxPick() : null; toggleAfterQueue(on).then(() => m && afkMaximize(m)); });
 async function openAfkSheet() {
   if (BATCH.on) return toast(`🌙 Already planning: ${BATCH.phase}`);
   await listWorlds();
@@ -30,16 +30,27 @@ async function openAfkSheet() {
       <label class="glabel" style="flex:1;min-width:160px">Art<select id="afkArt"><option value="full">Full art</option><option value="none">Text only (much faster)</option></select></label></div>
     <label class="glabel">You <small class="hint">optional: who you want to be in every story; empty = the AI makes a fitting role each time</small><input id="afkWho" placeholder="e.g. a cocky mercenary with a soft spot for strays"></label>
     <label class="switch"><input type="checkbox" id="afkOff" ${aq ? 'checked' : ''}><span></span> Shut the PC down when the whole queue is done (2 minutes to cancel)</label>
+    <details class="afkmax" id="afkMaxD"><summary><b>🚀 Maximize the PC for the night</b> <small class="hint">close apps you don't need, High performance power plan</small></summary>
+      <label class="switch"><input type="checkbox" id="afkMax"><span></span> Free up the PC when the stories are queued (and for "Only shut down…" below, right away)</label>
+      <label class="switch"><input type="checkbox" id="afkPowerPlan" checked><span></span> High performance power plan until the queue is done</label>
+      <label class="switch"><input type="checkbox" id="afkForce"><span></span> Force-close apps that don't close on their own after 10 s <small class="hint">(unsaved work in them is lost)</small></label>
+      <p class="hint">Apps are asked to close politely first, like clicking their ✕. Windows, your GPU driver and NIGHTDECK's own AI services are never touched. Browsers are unticked: this page may be open in one.</p>
+      <div id="afkApps" class="afkapps"><p class="hint">Looking at what is running…</p></div></details>
     <div class="row end"><button class="ghost" id="afkCancel">Cancel</button><button class="primary" id="afkGo">Plan and add to the queue</button></div>
     <div class="pwrlist" style="margin-top:12px"><button class="pwr" id="afkAfterQ" data-on="${aq ? 1 : 0}"><b>${aq ? '✅ PC shuts down when the queue is done' : '⏻ Only shut down when the current queue is done'}</b><small>${aq ? 'Tap to cancel.' : 'No new stories: finish what is queued, then turn the PC off. Works with this page closed.'}</small></button></div>`);
+  afkPower({ action: 'afkApps' }).then(j => { const box = $('#afkApps'); if (!box) return; const apps = j?.apps || [];
+    box.innerHTML = apps.length ? apps.map(a => `<label class="afkapp"><input type="checkbox" data-afkapp="${esc(a.name)}" ${a.pick ? 'checked' : ''}> <b>${esc(a.label)}</b> <small>${a.mb >= 1024 ? (a.mb / 1024).toFixed(1) + ' GB' : a.mb + ' MB'}${a.browser ? ' · browser' : ''}</small></label>`).join('') : '<p class="hint">Nothing big is running. 👍</p>'; });
   $('#afkCancel').onclick = closeSheet;
   $('#afkGo').onclick = () => {
     const o = { count: Math.max(1, Math.min(20, +$('#afkCount').value || 1)), world: $('#afkWorld').value, ideas: $('#afkIdeas').value.split('\n').map(x => x.trim()).filter(Boolean),
-      episodes: +$('#afkLen').value, art: $('#afkArt').value, who: $('#afkWho').value.trim(), shutdown: $('#afkOff').checked };
+      episodes: +$('#afkLen').value, art: $('#afkArt').value, who: $('#afkWho').value.trim(), shutdown: $('#afkOff').checked, maximize: afkMaxPick() };
     closeSheet(); planBatch(o);
   };
 }
 // plan the stories one by one and queue each as soon as it is planned (shows in the Control hub while it plans)
+// what "Maximize the PC" should do (read from the AFK sheet), or null
+function afkMaxPick() { if (!$('#afkMax')?.checked) return null; return { names: [...document.querySelectorAll('[data-afkapp]:checked')].map(i => i.dataset.afkapp), force: !!$('#afkForce')?.checked, power: !!$('#afkPowerPlan')?.checked }; }
+async function afkMaximize(m) { if (!m) return; toast(`🚀 Freeing up the PC: closing ${m.names.length} app${m.names.length === 1 ? '' : 's'}${m.power ? ', High performance power plan' : ''}…`); const r = await afkPower({ action: 'afkFree', ...m }).catch(() => null); if (r?.closed) toast(`🚀 PC freed up${r.closed.length ? ': ' + r.closed.join(', ') : ''}`); }
 async function planBatch(o) {
   Object.assign(BATCH, { on: true, stop: false, done: 0, total: o.count, phase: 'Starting…' });
   toast(`🌙 Planning ${o.count} stor${o.count === 1 ? 'y' : 'ies'} for the queue. Keep this page open until they are all queued (a few minutes).`);
@@ -72,6 +83,7 @@ async function planBatch(o) {
       BATCH.done++; step(`Queued "${s.title}"`); toast(`🌙 "${s.title}" added to the queue (${BATCH.done}/${o.count})`);
     }
     if (o.shutdown && BATCH.done) await afkPower({ action: 'afterQueue', on: true });
+    if (o.maximize && BATCH.done) await afkMaximize(o.maximize);   // after planning: this page may live in a browser
     toast(BATCH.stop ? `🌙 Stopped: ${BATCH.done} stor${BATCH.done === 1 ? 'y' : 'ies'} queued` : `🌙 All ${BATCH.done} stories are in the queue${o.shutdown ? '; the PC shuts down when the queue is done' : ''}`);
   } catch (e) { toast(`⚠️ Planning stopped: ${e.message} (${BATCH.done} queued)`); }
   finally { BATCH.on = false; BATCH.phase = ''; if (typeof renderDeckStories === 'function') renderDeckStories(); if (typeof ctlRefresh === 'function') ctlRefresh(); }

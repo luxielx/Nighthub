@@ -1482,6 +1482,9 @@ const server = http.createServer(async (r, res) => {
         else if (!b.on && awakeProc) { try { killTree(awakeProc.pid); } catch (e) {} awakeProc = null; log('AFK mode: PC may sleep again'); }
         return json(res, 200, { ok: true, awake: !!awakeProc });
       }
+      if (b.action === 'afkApps') return json(res, 200, { apps: await afkApps() });
+      if (b.action === 'afkFree') return json(res, 200, await afkFree(b.names, !!b.force, !!b.power));
+      if (b.action === 'afkPowerRestore') { await afkPowerRestore(); return json(res, 200, { ok: true }); }
       if (b.action === 'afterQueue') {   // shut the PC down once the writers' room has nothing left to do
         const f = path.join(ROOT, 'data', '.shutdown_after_queue');
         if (b.on) { fs.writeFileSync(f, String(Date.now())); log('PC will shut down when the writers\' room queue is done'); } else { try { fs.unlinkSync(f); } catch (e) {} log('Shutdown-after-queue cancelled'); }
@@ -1569,6 +1572,34 @@ function perfStart() {
 }
 
 // ⏻ shut down after the writers' room queue: checks every minute, keeps the PC awake meanwhile
+// ----- 🌙 AFK "maximize the PC": close apps you picked, switch to the High performance power plan until the queue is done -----
+// never touched: Windows itself, drivers, NIGHTDECK and the AI services it runs (KoboldCpp, ComfyUI, its Python), and the app's own window
+const AFK_KEEP = /^(system|idle|registry|smss|csrss|wininit|winlogon|services|lsass|svchost|fontdrvhost|dwm|explorer|sihost|ctfmon|taskhostw|runtimebroker|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|securityhealth.*|msmpeng|nissrv|audiodg|conhost|dllhost|wudfhost|spoolsv|lsaiso|memory compression|amd.*|atieclxx|atiesrxx|radeonsoftware|cncmd|node|koboldcpp.*|python.*|pythonw|comfyui.*|uv|powershell|pwsh|cmd|windowsterminal|openconsole|nightdeck.*|claude)$/i;
+const AFK_HEAVY = { steam: 'Steam', steamwebhelper: 'Steam', epicgameslauncher: 'Epic Games', discord: 'Discord', spotify: 'Spotify', wallpaper32: 'Wallpaper Engine', wallpaper64: 'Wallpaper Engine', onedrive: 'OneDrive', 'battle.net': 'Battle.net',
+  riotclientservices: 'Riot Client', eadesktop: 'EA app', overwolf: 'Overwolf', obs64: 'OBS', teams: 'Teams', 'ms-teams': 'Teams', slack: 'Slack', telegram: 'Telegram', whatsapp: 'WhatsApp', zoom: 'Zoom', ubisoftconnect: 'Ubisoft Connect',
+  galaxyclient: 'GOG Galaxy', msedge: 'Edge', chrome: 'Chrome', firefox: 'Firefox', opera: 'Opera', brave: 'Brave', vivaldi: 'Vivaldi', code: 'VS Code', photoshop: 'Photoshop', 'medal': 'Medal', nvidia_share: 'NVIDIA overlay' };
+const AFK_BROWSERS = /^(msedge|chrome|firefox|opera|brave|vivaldi)$/i;
+function psRun(cmd, timeout = 60e3) { return new Promise(ok => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true, timeout, maxBuffer: 8e6 }, (e, out) => ok(e ? '' : String(out)))); }
+async function afkApps() {
+  const out = await psRun("Get-Process | Where-Object { $_.SessionId -ne 0 } | Group-Object Name | ForEach-Object { $w = ($_.Group | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1); [pscustomobject]@{ n = $_.Name; c = $_.Count; mb = [math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum)/1MB); t = if ($w) { $w.MainWindowTitle } else { '' } } } | ConvertTo-Json -Compress");
+  let list = []; try { list = [].concat(JSON.parse(out || '[]')); } catch (e) {}
+  return list.filter(p => p && p.n && !AFK_KEEP.test(p.n) && (p.t || AFK_HEAVY[p.n.toLowerCase()]) && p.mb >= 40)
+    .map(p => ({ name: p.n, label: AFK_HEAVY[p.n.toLowerCase()] || p.t.slice(0, 60) || p.n, mb: p.mb, windows: !!p.t, browser: AFK_BROWSERS.test(p.n), pick: !!AFK_HEAVY[p.n.toLowerCase()] && !AFK_BROWSERS.test(p.n) }))
+    .sort((a, b) => b.mb - a.mb);
+}
+async function afkFree(names, force, power) {
+  const safeNames = [...new Set((names || []).map(String).filter(n => /^[\w .+-]{1,60}$/.test(n) && !AFK_KEEP.test(n)))];
+  for (const n of safeNames) {   // politely first (lets apps save), then force only if you asked for it
+    await psRun(`Get-Process -Name '${n.replace(/'/g, "''")}' -ErrorAction SilentlyContinue | ForEach-Object { if ($_.MainWindowHandle -ne 0) { [void]$_.CloseMainWindow() } }`, 20e3);
+  }
+  if (force && safeNames.length) { await sleep(10e3); for (const n of safeNames) await psRun(`Stop-Process -Name '${n.replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue`, 20e3); }
+  if (power) { const cur = (await psRun('powercfg /getactivescheme')).match(/[0-9a-f]{8}-[0-9a-f-]{27}/i)?.[0];
+    if (cur && !fs.existsSync(path.join(ROOT, 'data', '.afk_power'))) fs.writeFileSync(path.join(ROOT, 'data', '.afk_power'), cur);
+    await psRun('powercfg /setactive SCHEME_MIN'); }   // High performance until the queue is done
+  log(`AFK: closed ${safeNames.join(', ') || 'nothing'}${force ? ' (forced)' : ''}${power ? ', High performance power plan on' : ''}`);
+  return { closed: safeNames };
+}
+async function afkPowerRestore() { const f = path.join(ROOT, 'data', '.afk_power'); if (!fs.existsSync(f)) return; const g = fs.readFileSync(f, 'utf8').trim(); try { fs.unlinkSync(f); } catch (e) {} if (/^[0-9a-f-]{36}$/i.test(g)) { await psRun(`powercfg /setactive ${g}`); log('AFK: power plan restored'); } }
 let afterQueueTimer = null;
 function afterQueueOn() { return fs.existsSync(path.join(ROOT, 'data', '.shutdown_after_queue')); }
 function storyQueueBusy() {
@@ -1586,7 +1617,7 @@ function afterQueueSync() {
     const busy = storyQueueBusy() + [...jobs.values()].filter(j => !j.finishedAt).length;
     idle = busy ? 0 : idle + 1;
     if (idle >= 3) {   // quiet for 3 checks in a row (3 minutes): really done
-      clearInterval(afterQueueTimer); try { fs.unlinkSync(path.join(ROOT, 'data', '.shutdown_after_queue')); } catch (e) {}
+      clearInterval(afterQueueTimer); try { fs.unlinkSync(path.join(ROOT, 'data', '.shutdown_after_queue')); } catch (e) {} afkPowerRestore();
       log('Writers\' room queue is done: shutting the PC down in 2 minutes');
       execFile('shutdown.exe', ['/s', '/t', '120', '/c', 'NIGHTDECK: all stories are done, shutting down in 2 minutes'], { windowsHide: true }, (e) => { if (e) log('PC shutdown failed: ' + e.message); });
       pcShutdownAt = Date.now() + 120e3;
