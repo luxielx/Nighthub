@@ -23,7 +23,8 @@ async function semanticPick(query, chunks, k = 3, min = 0.55) {
   if (!chunks.length || !query.trim()) return [];
   const docs = chunks.map(x => 'search_document: ' + x.text.slice(0, 500)), q = 'search_query: ' + query.slice(-600);
   const [qv, ...dv] = await embedAll([q, ...docs]);
-  return chunks.map((x, i) => ({ x, s: cosSim(qv, dv[i]) })).filter(o => o.s >= min).sort((a, b) => b.s - a.s).slice(0, k);
+  const sc = chunks.map((x, i) => ({ x, s: cosSim(qv, dv[i]) })), med = [...sc].map(o => o.s).sort((a, b) => a - b)[Math.floor(sc.length / 2)] || 0;
+  return sc.filter(o => o.s >= min && (sc.length < 6 || o.s >= med + 0.06)).sort((a, b) => b.s - a.s).slice(0, k);   // clearly above the rest, not just "about the same people"
 }
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, bad) => setTimeout(() => bad(new Error('timeout')), ms))]);
 async function memPrepare(c, query, oldMsgs, nameOf) {
@@ -42,6 +43,8 @@ const _memBlockC = memBlock;
 memBlock = function (c, query, skip) { if (CFX.pre && CFX.pre.file === c?.file) return CFX.pre.mem; return _memBlockC(c, query, skip); };
 const _sysC = systemPrompt;
 systemPrompt = function (...a) { const p = _sysC.apply(this, a); try { return CFX.pre && cur && CFX.pre.file === cur.file && !isGroup() ? p + CFX.pre.chat : p; } catch (e) { return p; } };
+const _textSysC = textSystem;
+textSystem = function (c, dev) { const p = _textSysC(c, dev); return CFX.pre && CFX.pre.file === c?.file ? p + CFX.pre.chat : p; };
 const _streamReplyC = streamReply;
 streamReply = async function (cont) {
   try { if (!cont && cur && !isGroup() && memOn()) { const lastMe = [...msgs].reverse().find(m => m.role === 'user')?.text || '', lastHer = [...msgs].reverse().find(m => m.role === 'char' && !m.streaming)?.text || '';
