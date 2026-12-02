@@ -21,7 +21,7 @@ const qName = (c) => c?.name || 'her';
 [['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${qName(c)}`, (c, o) => !o?.now], ['socReplies', 'Glimmer replies', (o) => !o?.now], ['ensureProfiles', 'Glimmer profiles', true],
  ['devotedPing', 'A devoted girl texts you', true],
  ['herReply', (c, opener) => opener ? `${qName(c)} wants to text you` : `${qName(c)} is typing`, (c, opener) => !!opener], ['aiLook', (c) => `Look profile: ${qName(c)}`, false], ['planDate', (c) => `Planning a date with ${qName(c)}`, false],
- ['makeStickers', (c) => `Stickers: ${qName(c)}`, false], ['makeCutouts', (c) => `Cut-outs: ${qName(c)}`, false], ['fillBody', (c) => `Full body: ${qName(c)}`, false],
+ ['fillBody', (c) => `Full body: ${qName(c)}`, false],
  ['impCharacter', (card) => `Importing ${card?.name || 'a card'}`, false], ['impWorld', (card) => `Building a world from ${card?.name || 'a card'}`, false],
  ['aiWorld', 'World builder', false], ['makeFullCharacter', (w, n) => `Writing ${n?.name || 'a character'}'s card`, false], ['openFillSheet', 'Checking for missing content', false],
 ].forEach(([n, l, bg]) => trackTask(n, l, bg));

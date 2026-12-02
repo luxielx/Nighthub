@@ -95,24 +95,7 @@ async function loadExpressions(file) {
   try { exprCache[file] = await fetch('/api/expressions/' + encodeURIComponent(file)).then(r => r.json()); } catch (e) { exprCache[file] = {}; }
   return exprCache[file];
 }
-function exprAvatar(c, mood) {
-  const set = exprCache[c?.file]; if (!set || !mood) return null;
-  return set[MOOD_TO_EXPR[mood] || 'neutral'] || null;
-}
-async function makeExpressions(c, onProgress) {
-  const tags = await charTags(c);   // her look profile (age, body, hair, outfit)
-  const keys = Object.keys(EXPRESSIONS); let done = 0;
-  const faceRef = await faceRefFor(c).catch(() => null);
-  const styleId = styleById(S.charStyle?.[c.file] || S.style).id;
-  await Promise.all(keys.map(async (k) => {
-    const pos = `${stylePos(styleId)}, 1girl, solo, (${EXPRESSIONS[k]}:1.35), ${tags}, upper body, portrait, facing viewer, simple background`;
-    const neg = styleNeg(styleId) + (k === 'neutral' || k === 'happy' || k === 'flirty' ? '' : ', smile, smiling, grin');
-    const out = await jobRun(faceRef ? 'imageface' : 'image', sdxlWF(pos, neg, 832, 1216, styleId, { face: faceRef, faceWeight: 0.45, faceEnd: 0.6 }), () => {});
-    await fetch('/api/expressions/' + encodeURIComponent(c.file), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood: k, url: out[0].url }) });
-    onProgress?.(++done, keys.length);
-  }));
-  delete exprCache[c.file]; await loadExpressions(c.file);
-}
+function exprAvatar() { return null; }   // mood avatars retired: her portrait everywhere
 
 // ---------- auto selfies ----------
 async function autoSelfie(target, ch, asked = false) {

@@ -5,14 +5,13 @@ function assetGrid(items, cls = '') {
   return `<div class="agrid ${cls}">${items.map(x => `<figure class="aitem" data-full="${esc(x.url)}" data-cap="${esc(x.cap || '')}"><img loading="lazy" src="${x.url}">${x.qi != null ? `<button class="aredo" data-qi="${x.qi}" title="Make a new one">🔁</button>` : ''}${x.pending ? '<em class="apend">⏳ redoing</em>' : ''}<figcaption>${esc(x.cap || '')}</figcaption></figure>`).join('')}</div>`;
 }
 async function castAssets(cards, Q = null) {
-  // portraits, sprite cut-outs, expressions and stickers saved on each character card
+  // portraits and her full body saved on each character card
   const out = [];
   for (const c of cards) {
     const set = c.file ? await loadExpressions(c.file).catch(() => ({})) : {};
     const ex = Object.entries(set || {}).filter(([k, u]) => u && typeof u === 'string');
     out.push(`<div class="acast"><div class="acasth">${c.avatar ? `<img src="${c.avatar}">` : ''}<div><b>${esc(c.name)}</b><small class="hint">${esc(c.sub || '')}</small></div></div>
-      ${assetGrid([...(c.extra || []), ...ex.filter(([k]) => !k.startsWith('stk')).map(([k, u]) => ({ url: u, cap: k.replace(/^cut_/, 'cut-out · '), ...qOf(Q, x => x.k === 'expr' && x.who === c.name && x.mood === k) }))], 'small')}
-      ${ex.some(([k]) => k.startsWith('stk')) ? `<div class="astk">${ex.filter(([k]) => k.startsWith('stk')).map(([k, u]) => { const q = qOf(Q, x => x.k === 'sticker' && x.who === c.name && x.mood === k.slice(3)); return `<span class="astkw"><img class="aitem" data-full="${u}" data-cap="${k.slice(3)}" src="${u}" title="${k.slice(3)}">${q.qi != null ? `<button class="aredo" data-qi="${q.qi}" title="Make a new one">🔁</button>` : ''}</span>`; }).join('')}</div>` : ''}</div>`);
+      ${assetGrid([...(c.extra || []), ...ex.filter(([k]) => k === 'body').map(([k, u]) => ({ url: u, cap: 'full body' }))], 'small')}</div>`);
   }
   return out.join('') || '<p class="hint">No character cards yet.</p>';
 }

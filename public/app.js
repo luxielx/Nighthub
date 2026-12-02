@@ -254,7 +254,7 @@ function renderMsgs() {
     if (m.sys) return m.card && typeof storyCardHtml === 'function' ? storyCardHtml(m) : `<div class="sysline">${esc(m.text)}</div>`;
     const isUser = m.role === 'user';
     const mc = charOf(m) || cur;
-    const mav = !isUser && (exprAvatar(mc, m.mood) || mc.avatar);
+    const mav = !isUser && mc.avatar;
     const av = isUser ? `<div class="ini av">${esc(S.user[0] || 'U')}</div>` : (mav && !(isGroup() && !m.who) ? `<img class="av" src="${mav}">` : `<div class="ini av">${esc(isGroup() && !m.who ? '✦' : mc.name[0])}</div>`);
     return `<div class="m ${isUser ? 'user' : ''} ${i >= renderedCount ? 'new' : ''}">${av}<div><div class="who">${esc(nameOf(m))}</div>
       ${m.away ? '<div class="awaytag">📱 while you were away</div>' : ''}<div class="bub ${m.streaming ? 'typing' : ''}" data-mi="${i}">${m.wait && !m.text ? `<span class="waiting">${esc(m.wait)}</span>` : (m.role !== 'user' ? speakerHtml(m.text) : fmt(m.text))}${m.media?.length ? `<div class="media">${mediaHtml(m.media, 0, i)}</div>` : ''}</div>

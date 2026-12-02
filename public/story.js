@@ -185,15 +185,11 @@ function openRelSheet(file) {
     <label class="glabel">Story so far <small>(her long-term memory, edit freely)</small><textarea id="relSum" rows="5" placeholder="Fills in automatically as the chat gets long.">${esc(chat.memory.summary)}</textarea></label>
     <label class="glabel">Facts she remembers <small>(one per line)</small><textarea id="relFacts" rows="4" placeholder="Names, promises, preferences… added automatically.">${esc(chat.memory.facts.join('\n'))}</textarea></label>
     <div class="row wrap">
-      ${me.avatar ? `` : ''}
       <button class="ghost sm" id="relSumNow">🧠 Summarize older messages now</button>
       <button class="ghost sm" id="relReset" title="Back to the starting values of this difficulty">↺ Reset relationship</button>
     </div>
     <div class="row end"><button class="primary" id="relSave">Save</button></div>`);
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => openRelSheet(b.dataset.rm));
-  const ex = $('#relExpr'); if (ex) ex.onclick = async () => { ex.disabled = true; ex.textContent = '🎭 Queued…';
-    try { await makeExpressions(me, (d, n) => { ex.textContent = `🎭 ${d}/${n} done…`; }); ex.textContent = '✓ Mood avatars ready'; renderedCount = msgs.length; renderMsgs(); }
-    catch (e) { ex.textContent = '⚠️ ' + e.message; ex.disabled = false; } };
   $('#relSave').onclick = () => {
     const nd = $('#relDiff').value;
     if (nd !== st.difficulty) { st.difficulty = nd; S.charDiff = { ...(S.charDiff || {}), [me.file]: nd }; saveSettings(); }

@@ -375,8 +375,6 @@ function cleanTags(t, gender) {
 
   // ---------------- assets ----------------
   const STYLE_FALLBACK = { pos: 'masterpiece, best quality, anime screencap, anime coloring', neg: 'lowres, bad anatomy, bad hands, text, watermark, worst quality' };
-  const EXPR = { neutral: 'calm, slight smile', happy: 'happy, smile, open mouth, sparkling eyes', flirty: 'seductive smile, half-closed eyes, blush, looking at viewer', shy: 'shy, blush, looking away, embarrassed',
-    annoyed: 'annoyed, frown, pout, crossed arms', angry: 'angry, glaring, furrowed brow, clenched teeth', sad: 'sad, teary eyes, frown, looking down', surprised: 'surprised, wide eyes, open mouth' };
   // the art bible as a picture model reads it: short tags only, no sentences, nothing that asks for several people or scenes
   const artList = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).replace(/_/g, ' ').trim()).filter(Boolean);
   const SCENE_ONLY = /\b(scenes?|sequences?|for |when |characters|silhouettes|distinct|recognition|composition|expressions|street|pavement|dungeon|night|urban|setting|environment\w*|landscape|city|motion blur|weather|background)\b/i;
@@ -462,7 +460,6 @@ function cleanTags(t, gender) {
     locs.forEach((l, i) => add({ k: 'location', loc: l, label: `Location ${i + 1} of ${locs.length}` }));
     (s.bible.foes || []).forEach((f, i) => add({ k: 'foe', who: f.name, label: `${f.type === 'boss' ? 'Boss' : 'Enemy'} art ${i + 1} of ${s.bible.foes.length}` }));
     if (s.art?.cg) s.bible.episodes.forEach(e => (e.key_scenes || []).slice(0, 2).forEach((ks, i) => add({ k: 'cg', ep: e.n, i, label: `Scene art: episode ${e.n}` })));   // optional: off unless picked
-    const STK = { happy: 'happy, big smile, sparkle, closed eyes', laugh: 'laughing, open mouth, tears of joy', angry: 'angry, puffed cheeks, anger vein', blush: 'blush, embarrassed, covering face with hands, peeking', cry: 'crying, streaming tears, wavy mouth', shock: 'surprised, wide eyes, open mouth, exclamation mark' };
     // stickers retired
     // expressions retired: her portrait is used everywhere
     return q;
@@ -486,7 +483,7 @@ function cleanTags(t, gender) {
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }   // a story follows its world's art style unless it picked its own
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
-    if (s.assets.queue.some(x => (x.k === 'sticker' || x.k === 'expr') && !x.done)) { s.assets.queue = s.assets.queue.filter(x => !(x.k === 'sticker' || x.k === 'expr') || x.done); save(s); }   // stickers and expressions are retired
+    if (s.assets.queue.some(x => ['sticker', 'expr', 'body', 'sprite'].includes(x.k))) { s.assets.queue = s.assets.queue.filter(x => !['sticker', 'expr', 'body', 'sprite'].includes(x.k)); save(s); }   // stickers, expressions, full bodies and sprites are retired
     if (!s.art?.cg && s.assets.queue.some(x => x.k === 'cg' && !x.done)) { s.assets.queue = s.assets.queue.filter(x => x.k !== 'cg' || x.done); save(s); }   // scene art is optional now
     if (s.assets.queue.some(x => x.k === 'body' || x.k === 'sprite') || (s.bible.cast || []).some(c => c.body || c.sprite)) {   // full body + sprites are retired: scenes and battles use her portrait
       const urls = (s.bible.cast || []).flatMap(c => [c.body, c.sprite]).filter(u => typeof u === 'string' && u.startsWith('/comfy/view'));
@@ -516,22 +513,6 @@ function cleanTags(t, gender) {
             creator_notes: `Cast of the story "${s.title}"`, extensions: { nightdeck: { world: s.worldId, story: s.id, role: c.role || '', age: c.age, look: c.look || undefined, image_tags: c.image_tags || '', voice_desc: c.voice || '', kit: c.kit || null } } };
           c.file = await saveCard({ data, avatar: url, file: c.file || null, overwrite: !!c.file });
         }
-        else if (a.k === 'body') {   // 2) full body drawn from her face close-up (face-locked strongly, same tags and outfit)
-          const c = castBy(a.who), ref = c && s.assets.faces[c.name]; if (!c) { a.done = true; continue; }
-          const wf = sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(full body:1.2), (wide shot, whole figure from head to feet, face visible:1.2), (standing straight, both feet on the ground, arms relaxed at sides:1.3), (natural body proportions, normal head-to-body ratio:1.2), facing viewer, looking at viewer, plain studio background`, 832, 1216, ref, { faceDetailOnly: true });
-          wf['7'].inputs.text += ', (elongated body, long torso, unnaturally long legs, stretched body, tiny head:1.3), (head out of frame, cropped head:1.4), (leg up, raised leg, foot on object, sitting, kneeling, crouching:1.3), (bad anatomy, deformed legs, extra legs, twisted body:1.3), props, furniture, statue, child, loli, close-up, portrait, cropped legs, out of frame, multiple views';
-          c.body = await paint(s, ref ? 'imageface' : 'image', wf); s.assets.bodies ||= {};
-          s.assets.bodies[c.name] = await asFaceRef(c.body, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}_body.png`); a.url = c.body; }
-        else if (a.k === 'sprite') { const c = castBy(a.who), ref = c && (s.assets.bodies?.[c.name] || s.assets.faces[c.name]); if (!ref) { a.done = true; continue; }   // 3) cut out of the full body
-          c.sprite = await paint(s, 'image', { '1': { class_type: 'LoadImage', inputs: { image: ref } }, '2': { class_type: 'NDRemoveBG', inputs: { image: ['1', 0] } }, '3': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/sprite', images: ['2', 0] } } }); }
-        else if (a.k === 'sticker') { const c = castBy(a.who); if (!c?.file) { a.done = true; continue; }
-          const wf = sdxl(s, `(chibi:1.4), (super deformed:1.3), big head, small body, solo, ${c.image_tags}, (${a.desc}:1.3), full body, centered, entire body in frame, (simple background, white background:1.4), thick outline`, 1024, 1024, s.assets.faces[c.name]);
-          wf['7'].inputs.text += ', sticker sheet, character sheet, multiple views, multiple girls, multiple persons, detailed background, scenery, indoors, realistic proportions, cropped, out of frame, peeking, door, window, mirror, frame, border, text, watermark';
-          if (wf['23']) { wf['23'].inputs.weight = 0.22; wf['23'].inputs.end_at = 0.35; }
-          delete wf['30']; delete wf['31']; delete wf['32']; delete wf['33']; delete wf['34']; wf['9'].inputs.images = ['8', 0];   // no face pass on chibi
-          if (ctx.addonReady?.('cutout')) { wf['40'] = { class_type: 'NDRemoveBG', inputs: { image: ['8', 0], keep_largest: true } }; wf['9'].inputs.images = ['40', 0]; }
-          const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', wf);
-          const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'stk' + a.mood + '.png'), await ctx.fetchLocal(url)); }
         else if (a.k === 'card') { const e = s.bible.episodes[a.ep - 1], r = region(e.location);
           s.assets.cards[a.ep] = await paint(s, 'image', sdxl(s, `no humans, scenery, wide shot, ${r ? r.kind + ', ' : ''}${String(e.location || '').toLowerCase()}, ${String(e.opening || '').slice(0, 160)}, cinematic, dramatic sky`, 1216, 832)); }
         else if (a.k === 'location') { const r = region(a.loc);
@@ -541,10 +522,6 @@ function cleanTags(t, gender) {
         else if (a.k === 'cg') { const e = s.bible.episodes[a.ep - 1], ks = e.key_scenes[a.i]; const lead = (ks.who || []).map(castBy).find(Boolean);
           const url = await paint(s, lead && s.assets.faces[lead.name] ? 'imageface' : 'image', sdxl(s, `${ks.art || ks.scene}, ${lead ? lead.image_tags + ', ' + sig(s, lead.name) : ''}cinematic, dramatic lighting`, 1216, 832, lead && s.assets.faces[lead.name]));
           s.assets.gallery = s.assets.gallery.filter(g => !(g.ep === a.ep && (g.i === a.i || g.scene === ks.scene))); s.assets.gallery.push({ ep: a.ep, i: a.i, scene: ks.scene, url, who: (ks.who || []).filter(Boolean) }); a.url = url; }
-        else if (a.k === 'expr') { const c = castBy(a.who); if (!c?.file) { a.done = true; continue; }
-          const url = await paint(s, s.assets.faces[c.name] ? 'imageface' : 'image', sdxl(s, `solo, (${EXPR[a.mood]}:1.35), ${c.image_tags}, ${sig(s, c.name)}upper body, portrait, facing viewer, simple background`, 832, 1216, s.assets.faces[c.name]));
-          const dir = path.join(CHARS, 'expressions', safe(c.file)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, a.mood + '.png'), await ctx.fetchLocal(url));
-          if (!fs.existsSync(path.join(dir, 'neutral.png')) && c.portrait) fs.writeFileSync(path.join(dir, 'neutral.png'), await ctx.fetchLocal(c.portrait)); }
         a.done = true; delete a.redo; delete a.restyle; delete a.editPos; delete a.editNeg;
       } catch (e) { if (e.pause) throw e; a.done = true; a.failed = String(e.message).slice(0, 120); log(`Story room: ${a.label} failed: ${e.message}`); }
       save(s);

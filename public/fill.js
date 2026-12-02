@@ -61,7 +61,6 @@ async function fillRun(sc, kinds) {
         else if (k === 'device') { fillMark(`Device: ${it.world}`); if (typeof PHONE !== 'undefined') delete PHONE.dev[it.c.file]; await deviceOf(it.c); }
         else if (k === 'story') { fillMark(`Story art: ${it.title}`); const r = await fetch(`/api/stories/${it.id}/fill`, { method: 'POST' }).then(r => r.json()); if (r.error) throw new Error(r.error); }
         else if (k === 'body') { fillMark(`Full body: ${it.c.name}`); await fillBody(it.c); }
-        else if (k === 'stickers') { fillMark(`Stickers: ${it.c.name}`); await makeStickers(it.c, (d, n) => fillMark(`Stickers: ${it.c.name} ${d}/${n}`)); await makeCutouts(it.c, (d, n) => fillMark(`Cut-outs: ${it.c.name} ${d}/${n}`)); }
       } catch (e) { FILL.errors++; console.warn('fill', k, e); }
       FILL.done++;
     }

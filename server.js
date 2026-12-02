@@ -1094,6 +1094,13 @@ setTimeout(() => {
 let STORY = null;
 let ECON = null;
 setTimeout(() => { try { ECON = require('./economy')({ ROOT, log, safe }); } catch (e) { log('Economy failed to load: ' + e.message); } }, 0);
+// expressions, stickers and cut-outs are retired: move the old pictures to the trash folder once (her full body stays)
+try { const ED = path.join(CHARS, 'expressions'), T = path.join(ROOT, 'data', 'trash', 'expressions'); let n = 0;
+  if (fs.existsSync(ED)) for (const d of fs.readdirSync(ED)) { const dir = path.join(ED, d); if (!fs.statSync(dir).isDirectory()) continue;
+    for (const f of fs.readdirSync(dir)) if (f !== 'body.png') { fs.mkdirSync(path.join(T, d), { recursive: true }); fs.renameSync(path.join(dir, f), path.join(T, d, f)); n++; }
+    try { if (!fs.readdirSync(dir).length) fs.rmdirSync(dir); } catch (e) {} }
+  if (n) log(`Moved ${n} old expression/sticker pictures to data/trash/expressions`);
+} catch (e) { log('Expression cleanup: ' + e.message); }
 setTimeout(() => { try { STORY = require('./storyroom')({ lqAhead, queuePaused: () => QP.on, silent: () => QP.silent, silentGap, trashUrls: (urls, tag) => trashComfyUrls(urls, tag), ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
@@ -1293,8 +1300,8 @@ const server = http.createServer(async (r, res) => {
     }
     if (p.startsWith('/api/expressions/')) {
       const file = safe(decodeURIComponent(p.slice(17))); const dir = path.join(CHARS, 'expressions', file);
-      if (r.method === 'GET') { const out = {}; try { for (const f of fs.readdirSync(dir)) if (f.endsWith('.png')) out[f.slice(0, -4)] = `/expr/${encodeURIComponent(file)}/${f}?v=${Math.floor(fs.statSync(path.join(dir, f)).mtimeMs)}`; } catch (e) {} return json(res, 200, out); }
-      if (r.method === 'POST') { const b = JSON.parse(await readBody(r)); const mood = safe(b.mood).replace(/\W/g, ''); if (!mood) return json(res, 400, { error: 'mood' });
+      if (r.method === 'GET') { const out = {}; try { for (const f of fs.readdirSync(dir)) if (f === 'body.png') out[f.slice(0, -4)] = `/expr/${encodeURIComponent(file)}/${f}?v=${Math.floor(fs.statSync(path.join(dir, f)).mtimeMs)}`; } catch (e) {} return json(res, 200, out); }
+      if (r.method === 'POST') { const b = JSON.parse(await readBody(r)); const mood = safe(b.mood).replace(/\W/g, ''); if (mood !== 'body') return json(res, 400, { error: 'only her full body is kept now' });
         const buf = await fetchLocal(b.url); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, mood + '.png'), buf); return json(res, 200, { ok: true }); }
     }
     if (p === '/api/import/url' && r.method === 'POST') { try { const b = JSON.parse(await readBody(r)); return json(res, 200, await importFromUrl(String(b.url || ''))); } catch (e) { return json(res, 400, { error: e.message }); } }

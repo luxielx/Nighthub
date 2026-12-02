@@ -31,7 +31,6 @@ async function openBattle(scope, n) {
   const A = d.allies.map((u, i) => unit(u, 'a', i)), E = d.enemies.map((u, i) => unit(u, 'e', i));
   [...A, ...E].forEach(u => u.skills.forEach((s, k) => u.cds[k] = Math.ceil(s.cd / 2)));   // skills charge up at the start
   // cut-out sprites for card characters (made by the background remover), when they exist
-  for (const u of A) if (!u.img && u.file && typeof loadExpressions === 'function') { const set = await loadExpressions(u.file).catch(() => ({})); u.img = set?.cut_neutral || null; }
   if (d.buff?.atk) A.forEach(u => u.fx.push({ stat: 'atk', mult: d.buff.atk, turns: 99 }));   // battle tonic
   if (d.buff?.shield) A.forEach(u => u.shield = Math.round(u.maxhp * d.buff.shield));        // guard charm
   BTL = { scope, d, n: d.stage.n, A, E, revive: d.buff?.revive || 0, els: d.elements || [], auto: !!d.auto, speed: d.speed || 1, round: 1, log: [], over: false, waiting: null, skip: false };
