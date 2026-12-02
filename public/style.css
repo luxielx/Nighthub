@@ -1103,3 +1103,4 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 #view-inv{overflow-y:auto}
 
 .sfight{margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid rgba(248,113,113,.4);background:rgba(248,113,113,.08);display:flex;flex-direction:column;gap:8px}.sfight b{font-size:13px}
+#lightbox{z-index:99000!important}   /* full-size pictures always on top (phone, warp, battle screens) */
