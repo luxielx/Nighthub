@@ -18,7 +18,7 @@ function trackTask(name, label, bg = false) {
 }
 let ctlKickT = 0; function ctlKick() { clearTimeout(ctlKickT); ctlKickT = setTimeout(() => { if (typeof CTL !== 'undefined' && CTL.data && $('#view-hub')?.offsetParent) ctlRender(CTL.data); }, 300); }
 const qName = (c) => c?.name || 'her';
-[['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${qName(c)}`, (c, o) => !o?.now], ['socReplies', 'Glimmer replies', true], ['ensureProfiles', 'Glimmer profiles', true],
+[['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${qName(c)}`, (c, o) => !o?.now], ['socReplies', 'Glimmer replies', (o) => !o?.now], ['ensureProfiles', 'Glimmer profiles', true],
  ['devotedPing', 'A devoted girl texts you', true],
  ['herReply', (c, opener) => opener ? `${qName(c)} wants to text you` : `${qName(c)} is typing`, (c, opener) => !!opener], ['aiLook', (c) => `Look profile: ${qName(c)}`, false], ['planDate', (c) => `Planning a date with ${qName(c)}`, false],
  ['makeStickers', (c) => `Stickers: ${qName(c)}`, false], ['makeCutouts', (c) => `Cut-outs: ${qName(c)}`, false], ['fillBody', (c) => `Full body: ${qName(c)}`, false],
