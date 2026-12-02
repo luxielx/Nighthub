@@ -1216,3 +1216,9 @@ textarea.tp-hidden{display:none!important}
 .stcpick{flex-direction:row!important;align-items:center!important}
 .stcpick select{width:auto!important;min-width:150px;flex:0 1 auto}
 .stcpick .switch{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;width:auto}
+/* weight buttons float over the pill (no width change on hover) */
+.tpill{position:relative}
+.tpill .tpw{display:block!important;position:absolute;top:50%;transform:translateY(-50%);width:17px;height:17px;padding:0;border-radius:50%;background:#4a3470!important;color:#fff;opacity:0!important;pointer-events:none;font-size:12px;line-height:17px;text-align:center;transition:opacity .12s}
+.tpills.neg .tpill .tpw{background:#5a2a34!important}
+.tpill .tpw[data-w="-1"]{left:1px}.tpill .tpw[data-w="1"]{right:17px}
+.tpill:hover .tpw{opacity:.95!important;pointer-events:auto}

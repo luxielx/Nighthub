@@ -168,3 +168,45 @@ function editStyleCard(id) {
   };
   $('#seDel').onclick = async () => { const b = $('#seDel'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Delete for good?'; return; } STC.doc.list = STC.doc.list.filter(x => x.id !== s.id); await stcSave(); closeSheet(); if (INVT.open) renderInvTab(); };
 }
+
+
+// ----- the prompt you edit is the FINAL prompt: art style + model controls sit above it, and their tags are written into it -----
+function artSwap(posEl, negEl, from, to) {   // replace one art style's tags (and model prefix) by another's, keep everything else
+  if (!posEl) return;
+  const drop = (txt, tags) => { if (!tags) return txt; const d = new Set(splitTags(tags).map(tagKey)); return splitTags(txt).filter(t => !d.has(tagKey(t))).join(', '); };
+  let p = posEl.value;
+  if (from?.model && to?.model && from.model !== to.model) { const a = stylePos(from.model), b = stylePos(to.model); if (a && p.startsWith(a)) p = b + p.slice(a.length); }
+  p = drop(p, from?.tags);
+  if (to?.tags) { const pre = to.model ? stylePos(to.model) : ''; const rest = pre && p.startsWith(pre) ? p.slice(pre.length).replace(/^\s*,\s*/, '') : p; p = [pre, to.tags, rest].filter(Boolean).join(', '); }
+  posEl.value = p;
+  if (negEl) { let n = drop(negEl.value, from?.neg); if (to?.neg) { const have = new Set(splitTags(n).map(tagKey)); const add = splitTags(to.neg).filter(t => !have.has(tagKey(t))); if (add.length) n = `${n}, ${add.join(', ')}`; } negEl.value = n; }
+}
+const _genDialogFinal = genDialog;
+genDialog = function (opts = {}) {
+  const p = _genDialogFinal(opts);
+  if (opts.kind === 'video') return p;
+  try {
+    const sh = document.getElementById('sheet'), row = sh?.querySelector('.row.wrap'), head = sh?.querySelector('.optshead'), fxd = sh?.querySelector('#gdFxD');
+    if (row && head) {
+      const top = document.createElement('div'); top.className = 'gdtop';
+      const artD = document.createElement('details'); artD.className = 'redoprompt'; artD.id = 'gdArtD';
+      artD.innerHTML = '<summary>🎨 Art style / model <small class="hint" id="gdArtLbl"></small></summary><div id="gdArt"></div>';
+      head.before(top); top.append(row, artD); if (fxd) top.append(fxd);
+      const c = opts.char || (opts.ctx === 'chat' && typeof who === 'function' && cur ? who() : null);
+      const A0 = (c && typeof artStyleOf === 'function' ? artStyleOf(c) : null) || S.artStyle || null;
+      const v = JSON.parse(JSON.stringify(A0 || { model: $('#gdStyle').value }));
+      let prev = { model: $('#gdStyle').value };
+      if (v.model && v.model !== $('#gdStyle').value && typeof modelOk === 'function' && modelOk(v.model)) { $('#gdStyle').value = v.model; $('#gdStyle').onchange?.(); prev.model = v.model; }
+      if (v.tags || v.neg) { artSwap($('#gdPos'), $('#gdNeg'), prev, { ...v, model: $('#gdStyle').value }); }
+      prev = JSON.parse(JSON.stringify({ ...v, model: $('#gdStyle').value }));
+      const lbl = () => { const l = $('#gdArtLbl'); if (l) l.textContent = `· ${typeof artLabel === 'function' ? artLabel({ ...prev }) : prev.model}`; };
+      lbl();
+      artPicker($('#gdArt'), v, { title: 'Art style for this picture', onChange: (nv) => {
+        const next = { ...nv, model: nv.model && modelOk(nv.model) ? nv.model : $('#gdStyle').value };
+        if (next.model !== $('#gdStyle').value) { const keep = $('#gdPos').value; $('#gdStyle').value = next.model; $('#gdStyle').onchange?.(); void keep; prev.model = next.model; }
+        artSwap($('#gdPos'), $('#gdNeg'), prev, next); prev = JSON.parse(JSON.stringify(next)); lbl(); } });
+      $('#gdStyle').addEventListener('change', () => { prev.model = $('#gdStyle').value; });
+    }
+  } catch (e) { console.warn('final prompt layout', e); }
+  return p.then(o => { if (o) o.fx = { ...(o.fx || {}), noArtStyle: true }; return o; });   // its tags are already in the prompt you approved
+};
