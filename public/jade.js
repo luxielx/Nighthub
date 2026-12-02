@@ -59,7 +59,7 @@ async function openWarp(scope, tab = 'warp') {
 function closeWarp() { $('#warpScr')?.remove(); WARP = null; renderJadeChip(); }
 function unitCard(u, big = false) {
   const r = RAR[u.rarity] || RAR.R;
-  if (u.item) return `<div class="ucard ${r.cls} ${big ? 'big' : ''} uitem"><div class="uico">${typeof ico === 'function' && typeof ICONS_READY !== 'undefined' && ICONS_READY ? ico(u.icon || 'package') : ({ coins: '🪙', 'book-open': '📘', ticket: '🎫' }[u.icon] || '🎁')}</div>
+  if (u.item) return `<div class="ucard ${r.cls} ${big ? 'big' : ''} uitem"><div class="uico">${typeof itemIcon === 'function' ? itemIcon({ ...u, id: u.itemId || u.kind }) : '🎁'}</div>
     <div class="uinfo"><i>${'★'.repeat(r.stars)}</i><b>${esc(u.name)}</b></div></div>`;   // a goodie from the warp (3★ always, 4★ sometimes)
   return `<div class="ucard ${r.cls} ${big ? 'big' : ''} ${u.owned === false ? 'locked' : ''}" ${u.id ? `data-unit="${esc(u.id)}"` : ''}>
     ${u.portrait ? `<img src="${(big && (u.body || (typeof exprCache !== 'undefined' && exprCache[u.file]?.body))) || u.portrait}">` : `<div class="usil">?</div>`}

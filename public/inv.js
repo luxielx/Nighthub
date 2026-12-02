@@ -9,7 +9,15 @@ function cardScope(c = cur) {
   if (nd.rpg?.world || nd.world) return 'world:' + (nd.rpg?.world || nd.world);
   return 'home:main';
 }
-const itemIcon = (x) => typeof ico === 'function' && ICONS_READY ? ico(x.icon || 'package') : '🎁';
+const itemGlyph = (x) => typeof ico === 'function' && ICONS_READY ? ico(x.icon || 'package') : '🎁';
+// real photos for items: searched online once by the server and kept (no picture model used); the icon shows until then, or if nothing is found
+const ITEM_Q = { rose: 'red rose bouquet', choco: 'box of chocolate truffles', cake: 'strawberry shortcake', tea: 'porcelain tea set', perfume: 'perfume bottle', necklace: 'silver crescent moon necklace',
+  plush: 'plush bunny toy', hairpin: 'cherry blossom hair pin', wine: 'vintage red wine bottle', poetry: 'old poetry book', tickets: 'concert tickets', blade: 'whetstone knife sharpening', scarf: 'silk scarf',
+  tonic: 'potion bottle glowing', charm: 'protective amulet charm', feather: 'red phoenix feather', film: 'instant camera film photo', date: 'romantic dinner invitation card', outfit: 'dress on mannequin boutique',
+  box: 'wrapped gift box ribbon', pouch: 'small drawstring pouch', credits: 'gold coins pile', books: 'stack of old books', passes: 'golden ticket' };
+const itemPicQ = (x) => { const id = String(x.itemId || x.id || '').replace(/^i:/, ''); if (/^m:/.test(id)) return null; return { id, q: ITEM_Q[id] || x.name || id }; };
+const itemIcon = (x) => { const g = itemGlyph(x), p = S.itemPhotos === false ? null : itemPicQ(x); if (!p?.q) return g;
+  return `<img class="itpic" loading="lazy" src="/itemimg/${encodeURIComponent(p.id)}?q=${encodeURIComponent(p.q)}" alt="" onerror="this.outerHTML=this.dataset.g" data-g="${esc(g)}">`; };
 function itemTile(x, extra = '') {
   return `<button class="itile r${RAR_STAR[x.rar] || 3}" data-item="${esc(x.id)}" ${extra}><span class="iico">${itemIcon(x)}</span><b>${esc(x.name)}</b><small>${'★'.repeat(RAR_STAR[x.rar] || 3)}</small>${x.n > 1 ? `<em>×${x.n}</em>` : ''}</button>`;
 }
