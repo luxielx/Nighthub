@@ -1199,3 +1199,17 @@ label.btnlike{display:inline-flex;align-items:center;padding:7px 12px;border:1px
 .stccard img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px}.stccard small{opacity:.7;font-size:11.5px}.stccard .stctags{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stcpicks{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px;max-height:60vh;overflow:auto}.stcpicks img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;cursor:pointer}
 .stcchips .achip{border-style:dashed}
+/* 🏷 prompt pills */
+textarea.tp-hidden{display:none!important}
+.tpills{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:8px;border-radius:12px;border:1px solid var(--line,#ffffff1f);background:rgba(255,255,255,.03);max-height:220px;overflow-y:auto;margin-top:4px}
+.tpill{display:inline-flex;align-items:center;gap:1px;padding:2px 3px 2px 4px;border-radius:999px;background:#2b2140;border:1px solid #c77dff40;font-size:12.5px;line-height:1.4;max-width:100%}
+.tpills.neg .tpill{background:#3a1d24;border-color:#ff7a8a40}
+.tpill em{font-style:normal;padding:0 3px;cursor:text;overflow-wrap:anywhere}
+.tpill.up{border-color:#c77dffcc}.tpill.down{opacity:.75}
+.tpill.dup{outline:1px dashed #ffb86b}
+.tpill button{background:none;border:0;color:inherit;opacity:.45;cursor:pointer;padding:0 3px;font-size:11px;line-height:1}
+.tpill button:hover{opacity:1}.tpill .tpx:hover{color:#ff7a8a}
+.tpill .tpw{display:none}.tpill:hover .tpw{display:inline}
+.tpadd{flex:1;min-width:140px;background:none;border:0;outline:0;color:inherit;font-size:13px;padding:3px 4px}
+.tptxt{background:none;border:1px solid var(--line,#ffffff26);border-radius:8px;color:inherit;font-size:11.5px;padding:2px 7px;cursor:pointer;opacity:.8}
+.tpcount{font-size:11px;opacity:.5;margin-left:auto}
