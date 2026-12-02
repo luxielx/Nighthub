@@ -167,7 +167,7 @@ async function makeFullCharacter(w, npc, withPortrait, onStep) {
   if (withPortrait) {
     onStep?.('Painting portrait…');
     const styleId = styleById(S.style).id, tags = [lookTags(data.extensions.nightdeck.look), data.extensions.nightdeck.image_tags].filter(Boolean).join(', ');
-    const res = await runImages({ pos: `${stylePos(styleId)}, solo, ${tags}, (close-up, portrait, head and shoulders, face focus:1.2), looking at viewer, detailed eyes, simple background`, neg: styleNeg(styleId), w: 832, h: 1216, count: 1, style: styleId }, () => {});
+    const res = await runImages({ pos: `${stylePos(styleId)}, solo, ${typeof portraitClean === 'function' ? portraitClean(tags) : tags}, (close-up, portrait, head and shoulders, face focus:1.2), looking at viewer, detailed eyes, simple background`, neg: styleNeg(styleId), w: 832, h: 1216, count: 1, style: styleId }, () => {});
     avatar = res[0]?.url || null;
   }
   onStep?.('Saving…');

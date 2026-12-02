@@ -382,13 +382,19 @@ function cleanTags(t, gender) {
   // the art bible as a picture model reads it: short tags only, no sentences, nothing that asks for several people or scenes
   const artList = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).replace(/_/g, ' ').trim()).filter(Boolean);
   const SCENE_ONLY = /\b(scenes?|sequences?|for |when |characters|silhouettes|distinct|recognition|composition|expressions|street|pavement|dungeon|night|urban|setting|environment\w*|landscape|city|motion blur|weather|background)\b/i;
+  // a face portrait is about HER: no props she holds, no lower body (it is head and shoulders), no world scenery or 'aesthetic' words
+  const PORTRAIT_DROP = /\b(aesthetic|aura|vibe|atmosphere|cart|vendor|stall|staff|wand|sword|katana|knife|dagger|gun|pistol|rifle|weapon|blade|spear|bow and arrow|shield|bag|backpack|briefcase|holding|wielding|carrying|boots?|shoes?|sneakers|heels|sandals|pants|trousers|jeans|cargo|skirt|shorts|socks|stockings|thighhighs|pantyhose|legs?|ankles?|feet|knees?|background|scenery|street|city|room|forest|laboratory|lab|office|tavern|castle|building|vehicle|motorcycle|car)\b/i;
+  const PORTRAIT_STYLE_DROP = /\b(neon|detailed background|background|bloom|particles|splash art|key visual|dynamic (composition|pose|angle)|scenery|landscape|depth of field|motion blur|wide shot|full body|cowboy shot)\b/i;
+  function splitTagsS(t) { const out = []; let cur = '', d = 0; for (const ch of String(t || '')) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d = Math.max(0, d - 1); if (ch === ',' && d === 0) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; }
+  const portraitTags = (t) => splitTagsS(t).filter(x => !PORTRAIT_DROP.test(x)).join(', ');
   function artRules(AS, A, kind) {
+    if (kind === 'face') return splitTagsS(artRules(AS, A, 'person')).filter(x => !PORTRAIT_STYLE_DROP.test(x)).slice(0, 8).join(', ');
     const short = (v, n, person) => artList(v).filter(x => x.split(/\s+/).length <= 4 && !(person && SCENE_ONLY.test(x))).slice(0, n);
     const person = kind === 'person';
     const out = [...artList(AS?.tags).filter(x => !(person && SCENE_ONLY.test(x))), ...short(A.style, 5, person), ...short(A.palette, person ? 2 : 4, person), ...short(A.lighting, person ? 1 : 3, person), ...short(A.finish, 2, person), ...(person ? [] : short(A.places, 4, false))];
     const seen = new Set(); return out.filter(x => { const k = x.toLowerCase().replace(/\s*art style$/, ''); if (seen.has(k)) return false; seen.add(k); return true; }).join(', ');
   }
-  const avoidTags = (v, kind) => { const a = artList(v).filter(x => x.split(/\s+/).length <= 3 && !(kind === 'person' && /background|lighting|light|landscape|outdoor/i.test(x))); return a.length ? ', ' + a.join(', ') : ''; };
+  const avoidTags = (v, kind) => { const a = artList(v).filter(x => x.split(/\s+/).length <= 3 && !(kind !== 'place' && /background|lighting|light|landscape|outdoor/i.test(x))); return a.length ? ', ' + a.join(', ') : ''; };
   // ----- picture quality: hi-res pass + settings per kind of shot (shared by chat pictures and story art) -----
   // shot: 'place' | 'close' | 'full' | 'person'. Hi-res: draw, upscale 1.5x (anime upscaler when installed), then a light redraw for real detail.
   function shotOf(pos) { return /no humans|scenery/.test(pos) ? 'place' : /close-up|portrait|face focus|head and shoulders|upper body|selfie/.test(pos) ? 'close' : /full body|from head to feet|wide shot/.test(pos) ? 'full' : 'person'; }
@@ -468,7 +474,7 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
   function sdxl(s, pos, w, h, face, opt = {}) {
     const OV = curAsset?.artStyle?.model ? curAsset.artStyle : null;   // a redo drawn in another style / model than the story
     const st = (ctx.STYLES || []).find(x => x.id === (OV?.model || s.art?.style)) || (ctx.STYLES || [])[0] || {};
-    const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : 'person';
+    const A = s.bible?.art || {}, kind = /no humans|scenery/.test(pos) ? 'place' : /close-up, portrait/.test(pos) ? 'face' : 'person';
     const AS = OV ? (OV.tags ? OV : null) : s.artStyle?.tags ? s.artStyle : null;   // the art style picked for this story (or its world): first, so every picture shares it
     const rules = artRules(AS, A, kind);
     const Q = (OV ? st.pos : s.art?.pos || st.pos) || STYLE_FALLBACK.pos;   // Animagine: quality tags last; Illustrious/Noob: first
@@ -479,7 +485,7 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
       '3': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), steps: st.steps || 28, cfg: st.cfg || 5, sampler_name: st.sampler || 'euler_ancestral', scheduler: st.scheduler || 'normal', denoise: 1, model: ['4', 0], positive: ['6', 0], negative: ['7', 0], latent_image: ['5', 0] } },
       '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } }, '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'nighthub/story', images: ['8', 0] } } };
     if (st.clipSkip > 1) wf['10'] = { class_type: 'CLIPSetLastLayer', inputs: { stop_at_clip_layer: -st.clipSkip, clip: ['4', 1] } };
-    if (kind === 'person' && ctx.addonReady?.('facefix')) {   // face detailer: crop the face, redraw it at full size, paste it back
+    if (kind !== 'place' && ctx.addonReady?.('facefix')) {   // face detailer: crop the face, redraw it at full size, paste it back
       const model = () => wf['3'].inputs.model;
       wf['30'] = { class_type: 'NDFaceCrop', inputs: { image: ['8', 0], padding: 1.9, size: 1024 } };
       wf['31'] = { class_type: 'VAEEncode', inputs: { pixels: ['30', 0], vae: ['4', 2] } };
@@ -521,7 +527,8 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
       if (curAsset.editPos != null && wf['6']) wf['6'].inputs.text = curAsset.editPos;
       if (curAsset.editNeg != null && wf['7']) wf['7'].inputs.text = curAsset.editNeg;
     }
-    for (const id of ['6', '7']) if (wf[id]?.inputs?.text) wf[id].inputs.text = dedupeTags(wf[id].inputs.text);   // the same tag twice only wastes the model's attention
+    for (const id of ['6', '7']) if (wf[id]?.inputs?.text) wf[id].inputs.text = dedupeTags(wf[id].inputs.text);
+    if (wf['6']?.inputs?.text) wf['6'].inputs.text = splitTagsS(wf['6'].inputs.text).filter(x => !/\b(child|children|kid|loli|shota|toddler|young girl|little girl|underage|aged down|petite child)\b/i.test(x)).join(', ');   // adults only: never in what she should look like   // the same tag twice only wastes the model's attention
     if (curAsset) { curAsset.lastPos = wf['6']?.inputs?.text || ''; curAsset.lastNeg = wf['7']?.inputs?.text || ''; }
     if (cur?.yieldTo && cur.yieldTo !== cur.id) throw Object.assign(new Error('yield'), { pause: true, yield: true });
     while (userBusy()) { setLabel(cur, chatWait()); await sleep(5000); if (cur?.stop) throw Object.assign(new Error('paused'), { pause: true }); }
@@ -603,7 +610,7 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
         else if (a.k === 'portrait') {
           const c = castBy(a.who); if (!c) { a.done = true; continue; }
           // 1) her face close-up: card picture, chat avatar and the master face every later picture copies
-          const url = await paint(s, 'image', sdxl(s, `solo, ${c.image_tags}, ${sig(s, c.name)}(close-up, portrait, head and shoulders, face focus:1.25), looking at viewer, detailed eyes, simple background, soft lighting`, 832, 1216));
+          const url = await paint(s, 'image', sdxl(s, `solo, 1girl, ${portraitTags(c.image_tags)}, ${portraitTags(sig(s, c.name))}${sig(s, c.name) ? ', ' : ''}(close-up, portrait, head and shoulders, face focus:1.25), looking at viewer, beautiful detailed eyes, detailed face, simple background, white background, soft lighting`, 832, 1216));
           c.portrait = url; s.assets.faces[c.name] = await asFaceRef(url, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`);
           // a real character card, so every chat feature (speech rows, voice, expressions) works in play
           const data = { name: c.name, description: `${c.appearance || ''}\n\n${c.role || ''}`.trim(), personality: `${c.personality || ''}\nSpeech: ${c.speech || ''}\nWants: ${c.want || ''}\nFears: ${c.fear || ''}`.trim(),

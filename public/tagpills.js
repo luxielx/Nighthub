@@ -63,3 +63,10 @@ new MutationObserver(() => { for (const id of PILL_IDS) { const el = document.ge
 // every picture that leaves the app: exact repeats are dropped (the same tag twice only wastes the model's attention)
 const _sdxlWFdup = sdxlWF;
 sdxlWF = function (...a) { const wf = _sdxlWFdup(...a); try { for (const id of ['6', '7']) if (wf?.[id]?.inputs?.text) wf[id].inputs.text = cleanTags(wf[id].inputs.text); } catch (e) {} return wf; };
+
+// a face portrait is about HER: drop held props, lower-body clothes and scenery words from her look tags
+const PORTRAIT_DROP_C = /\b(aesthetic|aura|vibe|atmosphere|cart|vendor|stall|staff|wand|sword|katana|knife|dagger|gun|pistol|rifle|weapon|blade|spear|shield|bag|backpack|briefcase|holding|wielding|carrying|boots?|shoes?|sneakers|heels|sandals|pants|trousers|jeans|cargo|skirt|shorts|socks|stockings|thighhighs|pantyhose|legs?|ankles?|feet|knees?|background|scenery|street|city|room|forest|laboratory|lab|office|tavern|castle|building|vehicle)\b/i;
+const portraitClean = (t) => splitTags(t).filter(x => !PORTRAIT_DROP_C.test(x)).join(', ');
+// adults only: child words never stay in a positive prompt
+const _sdxlWFadult = sdxlWF;
+sdxlWF = function (...a) { const wf = _sdxlWFadult(...a); try { if (wf?.['6']?.inputs?.text) wf['6'].inputs.text = splitTags(wf['6'].inputs.text).filter(x => !/\b(child|children|kid|loli|shota|toddler|young girl|little girl|underage|aged down)\b/i.test(x)).join(', '); } catch (e) {} return wf; };
