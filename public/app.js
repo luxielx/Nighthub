@@ -588,7 +588,7 @@ function applyFx(wf, st, x, ready) {
   if ((x.detail ?? st.fx?.detail ?? true) && ready('detail')) { wf['52'] = { class_type: 'LoraLoaderModelOnly', inputs: { model: M, lora_name: ILL_FAMILY(st) ? 'detailer-il.safetensors' : 'add-detail-xl.safetensors', strength_model: x.detailW ?? st.fx?.detailW ?? (ILL_FAMILY(st) ? 0.5 : 1) } }; M = ['52', 0]; }   // Detail Tweaker XL works in [-3, 3]
   const speed = x.speed && ready('speed') && (st.steps || 28) > 12;
   if (speed) { wf['50'] = { class_type: 'LoraLoaderModelOnly', inputs: { model: M, lora_name: 'dmd2_sdxl_4step_lora_fp16.safetensors', strength_model: 1 } }; M = ['50', 0]; }
-  for (const n of Object.values(wf)) if (n.inputs && ref(n.inputs.model)) n.inputs.model = M;
+  for (const [id, n] of Object.entries(wf)) if (id !== '50' && id !== '52' && n.inputs && ref(n.inputs.model)) n.inputs.model = M;   // (not the LoRA nodes themselves)
   if (speed) for (const id of ['3', '32']) { const k = wf[id]?.inputs; if (!k) continue; Object.assign(k, { sampler_name: 'lcm', scheduler: 'normal', cfg: 1.5, steps: id === '3' ? 8 : 6 }); }   // DMD2: LCM, 8 steps, CFG 1.4-1.8
   if (x.styleRef && ready('styleref')) {   // copy the look of a picture (IP-Adapter Plus, "style transfer")
     wf['55'] = { class_type: 'IPAdapterModelLoader', inputs: { ipadapter_file: 'ip-adapter-plus_sdxl_vit-h.safetensors' } };
