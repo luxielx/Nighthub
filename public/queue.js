@@ -91,6 +91,14 @@ ctlRender = function (d) {
   const box = document.createElement('div');
   box.innerHTML = `<h3>✦ AI tasks</h3>${TASKS.list.length ? TASKS.list.map(t => `<div class="ctlitem ${t.waiting ? 'dim' : 'now'}"><div class="ci"><b>${esc(t.label)}</b><small>${t.waiting ? '⏸ waiting for Resume' : 'working'} · ${Math.round((Date.now() - t.t0) / 1000)} s${t.bg ? ' · background' : ''}</small></div>${t.label.startsWith('Filling') ? '<div class="ca"><button class="ghost sm" data-fstop>⏹ Stop</button></div>' : ''}</div>`).join('') : '<p class="hint">No text or helper tasks running.</p>'}`;
   if (pics) pics.before(box); else body.appendChild(box);
+  body.querySelectorAll('.ctlitem').forEach(it => {   // every story in the queue: take it out, delete it, or drop its picture redos
+    const id = it.querySelector('[data-open]')?.dataset.open, s = id && d.list.find(x => x.id === id); if (!s) return; const ca = it.querySelector('.ca'); if (!ca) return;
+    if (s.redo?.length) { const b = document.createElement('button'); b.className = 'ghost sm'; b.textContent = '✕ Cancel redo'; b.onclick = async () => { if (!(await warnFirst(`Cancel ${s.redo.length} picture redo${s.redo.length > 1 ? 's' : ''} for "${s.title}"?`, ['The pictures stay as they are now.', ...s.redo.slice(0, 6)], 'Cancel redo'))) return ctlRefresh(); await ctlPost(`/api/stories/${id}/unredo`); toast('Redo cancelled'); ctlRefresh(); }; ca.appendChild(b); }
+    const rm = document.createElement('button'); rm.className = 'ghost sm'; rm.textContent = '✕ Remove'; rm.title = 'Take it out of the queue (the story is kept; Resume it any time from its hub)';
+    rm.onclick = async () => { if (!(await warnFirst(`Take "${s.title}" out of the queue?`, ['Nothing is deleted: what is written and painted so far stays.', 'Any picture being drawn for it is stopped.', 'Resume it later from the story\'s hub (Writers\' room).'], 'Remove from queue'))) return ctlRefresh(); await ctlPost(`/api/stories/${id}/shelve`); toast(`"${s.title}" taken out of the queue`); ctlRefresh(); };
+    const del = document.createElement('button'); del.className = 'ghost sm danger'; del.textContent = '🗑'; del.title = 'Delete the story (with its cast, pictures and queue items)'; del.onclick = async () => { await deleteStoryAll(s); ctlRefresh(); };
+    const pz = ca.querySelector('[data-pause]'); if (pz && /Remove/.test(pz.textContent)) pz.remove(); ca.append(rm, del);
+  });
   const r = $('#qpRes'); if (r) r.onclick = () => queuePause(false);
   const g = $('#qpGo'); if (g) g.onclick = openPauseSheet;
   const so = $('#slOn'); if (so) so.onclick = openSilentSheet; const sf = $('#slOff'); if (sf) sf.onclick = () => queueSilent(false);

@@ -34,7 +34,7 @@ async function renderStoryList() {
   $('#stNew').onclick = () => { ST.cur = { status: 'draft', episodes: 10, protagonist: { name: S.user }, art: { style: S.style || 'anime', full: true, face: addonOk('face') } }; renderBrief(); };
 }
 function statusPill(x) {
-  const m = { draft: ['📝 Draft', ''], queued: ['⏳ Queued', ''], writing: [`✍ Writing ${x.progress?.pct ?? 0}%`, 'warn'], painting: [`🎨 Painting ${x.progress?.pct ?? 0}%`, 'warn'], paused: [`⏸ Paused ${x.progress?.pct ?? 0}%`, ''], error: ['⚠ Stopped', 'bad'], ready: ['✓ Ready', 'ok'] }[x.status] || [x.status, ''];
+  const m = { draft: ['📝 Draft', ''], queued: ['⏳ Queued', ''], writing: [`✍ Writing ${x.progress?.pct ?? 0}%`, 'warn'], painting: [`🎨 Painting ${x.progress?.pct ?? 0}%`, 'warn'], paused: [`⏸ Paused ${x.progress?.pct ?? 0}%`, ''], shelved: [`💤 Not in queue ${x.progress?.pct ?? 0}%`, ''], error: ['⚠ Stopped', 'bad'], ready: ['✓ Ready', 'ok'] }[x.status] || [x.status, ''];
   return `<span class="pill ${m[1]}">${m[0]}${x.playable && x.status !== 'ready' ? ' · playable' : ''}</span>`;
 }
 

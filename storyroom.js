@@ -531,6 +531,7 @@ function cleanTags(t, gender) {
     } catch (e) {
       s = load(id) || s;
       if (e.yield) { s.status = 'queued'; s.progress = { ...(s.progress || {}), label: 'Waiting: your picture redo goes first' }; if (!line.includes(id)) line.splice(Math.min(1, line.length), 0, id); log(`Writers' room: "${s.title}" steps aside for a picture redo`); }
+      else if (e.pause && s.shelve) { delete s.shelve; s.status = s.playable && !(s.assets?.queue || []).some(a => !a.done) ? 'ready' : 'shelved'; s.progress = { ...(s.progress || {}), label: 'Taken out of the queue' }; }
       else if (e.pause) { s.status = 'paused'; s.progress = { ...(s.progress || {}), label: 'Paused' }; }
       else { s.status = 'error'; s.error = String(e.message).slice(0, 200); log(`Story room error: ${e.message}`); }
       save(s);
@@ -599,6 +600,21 @@ function cleanTags(t, gender) {
       if (!n && !need.looks) { json(res, 200, { ...need, busy, queued: 0 }); return true; }
       s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id);
       json(res, 200, { ...need, busy, queued: n }); return true;
+    }
+    if (act === 'shelve' && r.method === 'POST') {   // out of the queue, nothing deleted: Resume puts it back
+      const i = line.indexOf(s.id); if (i >= 0) line.splice(i, 1);
+      if (cur?.id === s.id) { cur.stop = true; s.shelve = true; save(s); }
+      else { s.status = s.playable && !(s.assets?.queue || []).some(a => !a.done && !a.redo) ? 'ready' : 'shelved'; s.progress = { ...(s.progress || {}), label: 'Taken out of the queue' }; save(s); }
+      for (const j of jobs.values()) if (j.story === s.id && !j.finishedAt) j.cancel = true;
+      json(res, 200, { ok: true }); return true;
+    }
+    if (act === 'unredo' && r.method === 'POST') {   // forget picture redos (the old pictures stay)
+      let n = 0; for (const a of s.assets?.queue || []) if (a.redo && !a.done) { a.redo = false; a.done = true; delete a.editPos; delete a.editNeg; n++; }
+      if (cur?.id === s.id && s.playable) { cur.stop = true; s.shelve = true; }
+      { const i = line.indexOf(s.id); if (i >= 0 && s.playable) line.splice(i, 1); }
+      if (cur?.id !== s.id && s.playable) s.status = 'ready';
+      save(s); for (const j of jobs.values()) if (j.story === s.id && !j.finishedAt) j.cancel = true;
+      json(res, 200, { ok: true, cancelled: n }); return true;
     }
     if (act === 'start' && r.method === 'POST') { if (s.status === 'ready') { json(res, 200, summary(s)); return true; } s.status = cur ? 'queued' : 'writing'; save(s); run(s.id); json(res, 200, summary(s)); return true; }
     if (act === 'first' && r.method === 'POST') { const i = line.indexOf(s.id); if (i > 0) { line.splice(i, 1); line.unshift(s.id); } json(res, 200, { ok: true, line: [...line] }); return true; }   // next in line
