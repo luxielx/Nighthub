@@ -443,8 +443,7 @@ function cleanTags(t, gender) {
     add({ k: 'cover', label: 'Cover art' });
     const drawn = s.bible.cast.filter(c => !c.light);
     drawn.forEach((c, i) => add({ k: 'portrait', who: c.name, label: `Portrait ${i + 1} of ${drawn.length}` }));
-    drawn.forEach((c, i) => add({ k: 'body', who: c.name, label: `Full body ${i + 1} of ${drawn.length}` }));   // drawn FROM her face close-up
-    if (ctx.addonReady?.('cutout')) drawn.forEach((c, i) => add({ k: 'sprite', who: c.name, label: `Sprite ${i + 1} of ${drawn.length}` }));
+    // no full-body art or sprites: nothing used them. Her body stays written in her look profile for any picture that needs it
     s.bible.episodes.forEach(e => add({ k: 'card', ep: e.n, label: `Episode ${e.n} title card` }));
     const locs = [...new Set(s.bible.episodes.map(e => e.location).filter(Boolean))].slice(0, 10);
     locs.forEach((l, i) => add({ k: 'location', loc: l, label: `Location ${i + 1} of ${locs.length}` }));
@@ -474,11 +473,7 @@ function cleanTags(t, gender) {
     for (const f of s.bible.foes || []) f.image_tags = cleanTags(f.image_tags || f.look, '');
     if (!s.artStyle && w?.artStyle?.tags) { s.artStyle = w.artStyle; save(s); }   // a story follows its world's art style unless it picked its own
     s.assets ||= {}; s.assets.queue ||= planAssets(s, w); s.assets.cards ||= {}; s.assets.locations ||= {}; s.assets.foes ||= {}; s.assets.gallery ||= []; s.assets.faces ||= {};
-    if (!s.assets.queue.some(x => x.k === 'body')) {   // stories made before full-body art: add it after the portraits and cut sprites from it
-      const Q = s.assets.queue, last = Q.map(x => x.k).lastIndexOf('portrait'), drawn = s.bible.cast.filter(c => !c.light);
-      Q.splice(last + 1, 0, ...drawn.map((c, i) => ({ k: 'body', who: c.name, label: `Full body ${i + 1} of ${drawn.length}`, done: false })));
-      Q.forEach(x => { if (x.k === 'sprite') { x.done = false; delete x.failed; } });
-    }
+    s.assets.queue = s.assets.queue.filter(x => !((x.k === 'body' || x.k === 'sprite') && !x.done));   // full body + sprites are retired: drop the ones not drawn yet
     // face references from an earlier run may sit where ComfyUI can't see them: upload them again (resumes after a restart too)
     for (const c of s.bible.cast || []) if (c.portrait && s.assets.faces[c.name]) s.assets.faces[c.name] = await asFaceRef(c.portrait, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`) || s.assets.faces[c.name];
     save(s);
@@ -636,12 +631,12 @@ function cleanTags(t, gender) {
     }
     if (act === 'fill') {   // older stories: what newer features are missing (look profiles, full-body art, sprites cut from it) and queue just those
       const drawn = (s.bible?.cast || []).filter(c => !c.light && c.portrait), Q = s.assets?.queue;
-      const need = { looks: drawn.filter(c => !(c.look && typeof c.look === 'object' && Object.keys(c.look).length > 1)).length, bodies: drawn.filter(c => !c.body).length, names: drawn.filter(c => !c.body).map(c => c.name) };
+      const need = { looks: drawn.filter(c => !(c.look && typeof c.look === 'object' && Object.keys(c.look).length > 1)).length, bodies: 0, names: drawn.filter(c => false).map(c => c.name) };
       const busy = cur?.id === s.id || line.includes(s.id) || !Q;
       if (r.method === 'GET') { json(res, 200, { ...need, busy }); return true; }
       if (busy) { json(res, 200, { ...need, busy, queued: 0 }); return true; }
       let n = 0;
-      for (const c of drawn.filter(c => !c.body)) {   // body first, then her sprite cut out of it (moved to the end so it runs after the body)
+      for (const c of []) {   // full body + sprites retired   // body first, then her sprite cut out of it (moved to the end so it runs after the body)
         for (let i = Q.length - 1; i >= 0; i--) if (Q[i].who === c.name && (Q[i].k === 'body' || Q[i].k === 'sprite')) Q.splice(i, 1);
         Q.push({ k: 'body', who: c.name, label: `Full body: ${c.name}`, done: false }, { k: 'sprite', who: c.name, label: `Sprite: ${c.name}`, done: false }); n += 2;
       }

@@ -5,7 +5,7 @@ const FILL_KINDS = {
   look: { name: 'Look profiles', desc: 'age, body, hair, outfit: what every picture of her is drawn from', each: 10, on: true },
   glimmer: { name: 'Glimmer profiles', desc: 'handle, bio and followers for girls in worlds with phones', each: 4, on: true },
   device: { name: 'Message devices', desc: 'what phone-less worlds use instead of a phone', each: 8, on: true },
-  story: { name: 'Story art (full body + sprite)', desc: 'queued in the writers\' room, one story after another', each: 120, on: true },
+  story: { name: 'Story look profiles', desc: 'body, hair and outfit written down for every story girl', each: 10, on: true },
   body: { name: 'Full-body pictures', desc: 'drawn from her face; her big gacha card and the picture in "Our story"', each: 60, on: true },
   stickers: { name: 'Sticker sets', desc: '10 chibi stickers + cut-outs each; heavy', each: 240, on: false },
 };
@@ -90,7 +90,7 @@ ctlRender = function (d) {
   _ctlRenderF(d); const el = document.querySelector('#view-hub .ctlbody'); if (!el) return;
   const box = document.createElement('div');
   box.innerHTML = `<h3>🧩 Missing content</h3>${FILL.running ? `<div class="ctlitem now"><div class="ci"><b>${esc(FILL.label || 'Working')}</b><small>${FILL.done} of ${FILL.total} done</small><div class="cbar"><i style="width:${100 * FILL.done / Math.max(1, FILL.total)}%"></i></div></div><div class="ca"><button class="ghost sm" id="fillStop">⏹ Stop</button></div></div>`
-    : `<div class="ctlitem"><div class="ci"><b>Fill in what older cards are missing</b><small>Look profiles, Glimmer profiles, message devices, full-body art, story sprites, stickers</small></div><div class="ca"><button class="ghost sm" id="fillOpen">Check</button></div></div>`}`;
+    : `<div class="ctlitem"><div class="ci"><b>Fill in what older cards are missing</b><small>Look profiles, Glimmer profiles, message devices, full-body art, stickers</small></div><div class="ca"><button class="ghost sm" id="fillOpen">Check</button></div></div>`}`;
   el.appendChild(box);
   const s = $('#fillStop'); if (s) s.onclick = async () => { if (await warnFirst('Stop filling in?', ['What is already made stays. The picture being drawn right now finishes; nothing after it starts. Story art already handed to the writers\' room keeps going there.'], 'Stop')) { FILL.stop = true; toast('Stopping after the current item'); } };
   const o = $('#fillOpen'); if (o) o.onclick = () => openFillSheet();
