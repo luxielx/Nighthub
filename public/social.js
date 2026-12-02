@@ -6,7 +6,7 @@ function socSave() { clearTimeout(SOC.saving); SOC.saving = setTimeout(() => fet
 const socGirls = () => contacts().filter(c => phoneWorld(c));
 const byFile = (f) => chars.find(c => c.file === f);
 const ago = (t) => { const m = (Date.now() - t) / 6e4; return m < 1 ? 'now' : m < 60 ? Math.round(m) + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; };
-const socIdle = () => !(typeof WORK !== 'undefined' && (['writing', 'painting'].includes(WORK.story?.status) || WORK.jobs?.length));
+const socIdle = () => !(typeof WORK !== 'undefined' && (WORK.qp || (WORK.lq || []).some(t => /glimmer/i.test(t.label))));   // queues behind the story; one Glimmer item waiting at a time
 // what she knows about you on Glimmer (used by her texts)
 function socialNote(c) {
   const d = SOC.doc; if (!d) return '';

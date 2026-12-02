@@ -195,8 +195,8 @@ const _lifeOpenP = lifeOpen;
 lifeOpen = async function (d) { if (cur && !isGroup() && !isAdventure()) { threadOf(cur.file).catch(() => {}); deviceOf(cur).catch(() => {}); } return _lifeOpenP(d); };
 // she writes first (only while the PC is not busy with stories, so it never slows the writers' room); phone-less worlds write less often
 async function phonePing() {
-  if (PHONE.busy || typeof WORK !== 'undefined' && (['writing', 'painting'].includes(WORK.story?.status) || WORK.jobs?.length)) return;
-  if (S.textFirst === false || !idleLife() || (typeof WORK !== 'undefined' && (WORK.story || WORK.queued))) return;   // passive: only in idle life, while you are away
+  if (PHONE.busy) return;   // while the queue works, her text waits in it (see the Hub)
+  if (S.textFirst === false || !idleLife() || (typeof WORK !== 'undefined' && (WORK.lq || []).some(t => /text/i.test(t.label)))) return;   // one waiting text at a time; it queues behind the story   // passive: only in idle life, while you are away
   await phoneRefresh();
   const cands = contacts().filter(c => (CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n) && !(PHONE.threads[c.file]?.unread) && Date.now() - (PHONE.threads[c.file]?.last?.t || 0) > 4 * 36e5);
   if (!cands.length) return;

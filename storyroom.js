@@ -32,6 +32,7 @@ module.exports = function storyRoom(ctx) {
         if (cur?.yieldTo && cur.yieldTo !== cur.id) throw Object.assign(new Error('yield'), { pause: true, yield: true });
         const imagesBusy = [...jobs.values()].some(j => !j.finishedAt && !j.storyRoom);
         if (ctx.queuePaused?.()) { setLabel(cur, '⏸ Paused (whole queue)'); await sleep(3000); continue; }
+        if (ctx.lqAhead?.()) { setLabel(cur, 'Waiting: AI work you moved up goes first'); await sleep(2000); continue; }
         if (!userBusy() && !imagesBusy) break;
         setLabel(cur, userBusy() ? chatWait() : 'Waiting: a picture is being made'); await sleep(5000);
       }

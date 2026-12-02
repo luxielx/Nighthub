@@ -1,7 +1,7 @@
 // ---------- ⏸ One queue for everything the AI does: see it, pause all of it (and get the GPU back), delete with everything that belongs ----------
 const TASKS = { list: [], seq: 0, bg: 0, fg: 0 };
 const _fetchQ = window.fetch.bind(window);
-window.fetch = (u, o = {}) => { try { if (typeof u === 'string' && u.startsWith('/')) { o = { ...o, headers: { ...(o.headers || {}), 'x-nd-build': '35', ...(u.startsWith('/kobold') && TASKS.bg > 0 && TASKS.fg === 0 ? { 'x-nd-bg': '1' } : {}) } }; } } catch (e) {} return _fetchQ(u, o); };
+window.fetch = (u, o = {}) => { try { if (typeof u === 'string' && u.startsWith('/')) { o = { ...o, headers: { ...(o.headers || {}), 'x-nd-build': '35', ...(u.startsWith('/kobold') && TASKS.bg > 0 && TASKS.fg === 0 ? { 'x-nd-bg': '1', 'x-nd-label': encodeURIComponent([...TASKS.list].reverse().find(t => t.bg)?.label || 'Background AI work') } : {}) } }; } } catch (e) {} return _fetchQ(u, o); };
 const QPAUSED = () => !!(typeof WORK !== 'undefined' && WORK.qp);
 async function qpWait(label) { while (QPAUSED()) { if (label) TASKS.cur = label; await sleep(2000); } }
 // wrap a function so every call shows up in the Control hub; background ones wait while the queue is paused
@@ -20,7 +20,7 @@ let ctlKickT = 0; function ctlKick() { clearTimeout(ctlKickT); ctlKickT = setTim
 const qName = (c) => c?.name || 'her';
 [['fillRun', 'Filling in missing content', true], ['genPost', (c) => `Glimmer post: ${qName(c)}`, true], ['socReplies', 'Glimmer replies', true], ['ensureProfiles', 'Glimmer profiles', true],
  ['devotedPing', 'A devoted girl texts you', true],
- ['herReply', (c, opener) => opener ? `${qName(c)} texts you first` : `${qName(c)} is typing`, (c, opener) => !!opener], ['aiLook', (c) => `Look profile: ${qName(c)}`, false], ['planDate', (c) => `Planning a date with ${qName(c)}`, false],
+ ['herReply', (c, opener) => opener ? `${qName(c)} wants to text you` : `${qName(c)} is typing`, (c, opener) => !!opener], ['aiLook', (c) => `Look profile: ${qName(c)}`, false], ['planDate', (c) => `Planning a date with ${qName(c)}`, false],
  ['makeStickers', (c) => `Stickers: ${qName(c)}`, false], ['makeCutouts', (c) => `Cut-outs: ${qName(c)}`, false], ['fillBody', (c) => `Full body: ${qName(c)}`, false],
  ['impCharacter', (card) => `Importing ${card?.name || 'a card'}`, false], ['impWorld', (card) => `Building a world from ${card?.name || 'a card'}`, false],
  ['aiWorld', 'World builder', false], ['makeFullCharacter', (w, n) => `Writing ${n?.name || 'a character'}'s card`, false], ['openFillSheet', 'Checking for missing content', false],
@@ -73,7 +73,7 @@ function setIdleLife(on) { S.idleLife = on; saveSettings(); toast(on ? '💤 Idl
 let AFK_SRV = null;
 async function afkStopEverywhere() { await afkPower({ action: 'awake', on: false }); toast('Outdated windows cannot start stories any more: reload or close them'); ctlRefresh?.(); }
 // status from the server (polled with the work bar)
-async function pollQP() { try { const st = await fetch('/api/status').then(r => r.json()); WORK.qp = st.queuePaused || null; WORK.silent = st.queueSilent || null; } catch (e) {} renderWorkBar(); }
+async function pollQP() { try { const st = await fetch('/api/status').then(r => r.json()); WORK.qp = st.queuePaused || null; WORK.silent = st.queueSilent || null; WORK.lq = st.lq || []; } catch (e) {} renderWorkBar(); }
 const _renderWorkBarQ = renderWorkBar;
 renderWorkBar = function () {
   _renderWorkBarQ(); const w = $('#wbWork'); if (!w) return;
@@ -89,8 +89,19 @@ ctlRender = function (d) {
   _ctlRenderQ(d); const body = document.querySelector('#view-hub .ctlbody'); if (!body) return;
   const top = document.createElement('div'); top.className = 'qpbar';
   top.innerHTML = WORK.qp ? `<div><b>⏸ Everything is paused</b><small>since ${new Date(WORK.qp.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${WORK.qp.freeChat ? ' · GPU fully freed' : ' · picture models unloaded'}</small></div><button class="primary" id="qpRes">▶ Resume</button>`
-    : `<div><b>Queue</b><small>${[(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0) ? `${(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0)} stories` : '', (d.status?.jobs || []).filter(j => j.state !== 'done').length ? `${(d.status.jobs || []).filter(j => j.state !== 'done').length} pictures` : '', TASKS.list.length ? `${TASKS.list.length} AI tasks` : ''].filter(Boolean).join(' · ') || 'Nothing waiting'}</small></div><div class="row" style="gap:6px">${WORK.silent ? '<button class="primary" id="slOff">🌙 Silent: on · full speed</button>' : '<button class="ghost" id="slOn">🌙 Silent mode</button>'}<button class="ghost" id="qpGo">⏸ Pause everything</button></div>`;
+    : `<div><b>Queue</b><small>${[(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0) ? `${(d.room?.current ? 1 : 0) + (d.room?.line?.length || 0)} stories` : '', (d.status?.jobs || []).filter(j => j.state !== 'done').length ? `${(d.status.jobs || []).filter(j => j.state !== 'done').length} pictures` : '', TASKS.list.length ? `${TASKS.list.length} AI tasks` : '', (d.status?.lq || []).length ? `${d.status.lq.length} waiting for the AI` : ''].filter(Boolean).join(' · ') || 'Nothing waiting'}</small></div><div class="row" style="gap:6px">${WORK.silent ? '<button class="primary" id="slOff">🌙 Silent: on · full speed</button>' : '<button class="ghost" id="slOn">🌙 Silent mode</button>'}<button class="ghost" id="qpGo">⏸ Pause everything</button></div>`;
   body.prepend(top);
+  // background AI work waiting for its turn (her texts, Glimmer posts): run one next, or cancel it
+  const lq = d.status?.lq || [];
+  if (lq.length) { const lb = document.createElement('div');
+    lb.innerHTML = `<h3>💬 AI work waiting</h3>${lq.map(t => `<div class="ctlitem ${t.state === 'running' ? 'now' : 'dim'}"><div class="ci"><b>${esc(t.label)}</b><small>${t.state === 'running' ? 'running now' : t.ahead ? 'next, before the story' : 'after the writers\' room'} · ${Math.round((Date.now() - t.since) / 60e3)} min</small></div>
+      <div class="ca">${t.state === 'waiting' && !t.ahead ? `<button class="ghost sm" data-lqa="${t.id}">⬆ Run next</button>` : ''}${t.state === 'waiting' ? `<button class="ghost sm" data-lqc="${t.id}">✕</button>` : ''}</div></div>`).join('')}`;
+    body.querySelector('.qpbar')?.after(lb);
+    lb.querySelectorAll('[data-lqa]').forEach(b => b.onclick = async () => { await ctlPost(`/api/lq/${b.dataset.lqa}/ahead`); toast('Runs next; the story waits after its current step'); ctlRefresh(); });
+    lb.querySelectorAll('[data-lqc]').forEach(b => b.onclick = async () => { await ctlPost(`/api/lq/${b.dataset.lqc}/cancel`); toast('Cancelled'); ctlRefresh(); }); }
+  // pictures waiting in line: move one up
+  body.querySelectorAll('[data-cancel]').forEach(b => { const j = (d.status?.jobs || []).find(x => x.id === b.dataset.cancel); if (!j || j.state !== 'queued' || b.parentElement.querySelector('[data-jfirst]')) return;
+    const u = document.createElement('button'); u.className = 'ghost sm'; u.dataset.jfirst = j.id; u.textContent = '⬆ Next'; u.onclick = async () => { await ctlPost(`/api/jobs/${j.id}/first`); toast('That picture is next'); ctlRefresh(); }; b.before(u); });
   const pics = [...body.querySelectorAll('h3')].find(h => /Pictures/.test(h.textContent));
   const box = document.createElement('div');
   box.innerHTML = `<h3>✦ AI tasks</h3>${TASKS.list.length ? TASKS.list.map(t => `<div class="ctlitem ${t.waiting ? 'dim' : 'now'}"><div class="ci"><b>${esc(t.label)}</b><small>${t.waiting ? '⏸ waiting for Resume' : 'working'} · ${Math.round((Date.now() - t.t0) / 1000)} s${t.bg ? ' · background' : ''}</small></div>${t.label.startsWith('Filling') ? '<div class="ca"><button class="ghost sm" data-fstop>⏹ Stop</button></div>' : ''}</div>`).join('') : '<p class="hint">No text or helper tasks running.</p>'}`;

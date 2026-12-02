@@ -328,7 +328,9 @@ const jobs = new Map(); const queue = []; let workerBusy = false; let lastKind =
 // ⏸ whole-queue pause: background work (writers' room pictures, fill-ins, AFK…) waits; what you ask for yourself still runs
 let lastAwakeOn = 0;
 const afkGhost = () => { if (Date.now() - lastAwakeOn > 10 * 60e3) return false; try { const st = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'kv_afk.json'), 'utf8')).state; return !(st?.on && Date.now() - (st.beat || 0) < 120e3); } catch (e) { return true; } };
-const QP = { on: false, since: 0, freeChat: false, silent: null };   // silent: { gap } = keep going, slowly and at low priority, so a small game has room
+const QP = { on: false, since: 0, freeChat: false, silent: null };
+const LQ = { list: [], seq: 0, running: null };   // background AI work (texts, Glimmer) waiting for the chat model, in order; you can move one up or cancel it
+const lqAhead = () => !!LQ.running || LQ.list.some(t => t.ahead && t.state === 'waiting');   // silent: { gap } = keep going, slowly and at low priority, so a small game has room
 const qpSilent = () => !!QP.silent;
 async function silentGap(why) { const end = Date.now() + (QP.silent?.gap || 60) * 1000; while (QP.silent && Date.now() < end) await sleep(1000); }
 let prioDone = {};
@@ -1050,8 +1052,20 @@ function serveFile(res, file) {
 }
 async function proxy(r, res, n, prefix) {
   const s = svc[n];
-  if (n === 'kobold' && r.headers['x-nd-bg']) {   // passive things (she texts first, Glimmer posts): never in the queue's way
-    if (STORY?.running?.() || QP.on || s.state !== 'running') return json(res, 409, { error: 'busy', message: 'Background work waits for the queue' });
+  let ticket = null;
+  if (n === 'kobold' && r.headers['x-nd-bg']) {   // passive AI work (she texts first, Glimmer posts) waits in the queue: after the writers' room, unless you move it up
+    ticket = { id: 'a' + (++LQ.seq), label: (() => { try { return decodeURIComponent(r.headers['x-nd-label'] || ''); } catch (e) { return ''; } })().slice(0, 80) || 'Background AI work', ahead: false, state: 'waiting', since: Date.now() };
+    LQ.list.push(ticket); let gone = false; res.on('close', () => { if (!res.writableEnded) gone = true; });
+    for (;;) {
+      if (ticket.cancel || gone) { LQ.list = LQ.list.filter(x => x !== ticket); if (!gone) json(res, 409, { error: 'cancelled' }); return; }
+      const waiting = LQ.list.filter(x => x.state === 'waiting').sort((a, b) => (b.ahead - a.ahead) || (a.since - b.since));
+      if (!QP.on && !LQ.running && waiting[0] === ticket && (ticket.ahead || !STORY?.running?.())) break;
+      await sleep(1000);
+    }
+    ticket.state = 'running'; LQ.running = ticket; ticket.started = Date.now();
+    const done = () => { if (LQ.running === ticket) LQ.running = null; LQ.list = LQ.list.filter(x => x !== ticket); }; res.on('close', done); res.on('finish', done);
+    if (brainOverride) await storyBrain(false);   // her texts use the chat model
+    if (s.state === 'paused' || !['running', 'external'].includes(s.state)) await ensure('kobold', 'queued AI work');
   }
   else if (n === 'kobold' && STORY) { STORY.userChatted(); if (brainOverride) await storyBrain(false); if (s.state === 'paused' && s.pausedBy === 'story-art') await ensure('kobold', 'you are chatting (story art waits)'); }
   if (s.state === 'paused') return json(res, 503, { error: 'paused', service: n, message: 'Paused while a GPU job runs. Resumes automatically.' });
@@ -1080,7 +1094,7 @@ setTimeout(() => {
 let STORY = null;
 let ECON = null;
 setTimeout(() => { try { ECON = require('./economy')({ ROOT, log, safe }); } catch (e) { log('Economy failed to load: ' + e.message); } }, 0);
-setTimeout(() => { try { STORY = require('./storyroom')({ queuePaused: () => QP.on, silent: () => QP.silent, silentGap, trashUrls: (urls, tag) => trashComfyUrls(urls, tag), ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
+setTimeout(() => { try { STORY = require('./storyroom')({ lqAhead, queuePaused: () => QP.on, silent: () => QP.silent, silentGap, trashUrls: (urls, tag) => trashComfyUrls(urls, tag), ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
     const u = new URL(r.url, 'http://127.0.0.1');
@@ -1140,10 +1154,17 @@ const server = http.createServer(async (r, res) => {
       if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
       const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
       let cFree = null; try { const st = fs.statfsSync('C:\\'); cFree = st.bavail * st.bsize; } catch (e) {}
-      return json(res, 200, { afkGhost: afkGhost(), queueSilent: QP.silent, queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
+      return json(res, 200, { lq: LQ.list.map(t => ({ id: t.id, label: t.label, ahead: t.ahead, state: t.state, since: t.since })), afkGhost: afkGhost(), queueSilent: QP.silent, queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
         services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
         jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
       });
+    }
+    if (p.startsWith('/api/lq/') && r.method === 'POST') {   // background AI work: run next / cancel
+      const [, , , id, act] = p.split('/'), t = LQ.list.find(x => x.id === id); if (!t) return json(res, 404, { error: 'gone' });
+      if (act === 'ahead') t.ahead = true; else if (act === 'cancel') t.cancel = true; return json(res, 200, { ok: true });
+    }
+    if (p.startsWith('/api/jobs/') && p.endsWith('/first') && r.method === 'POST') {   // a picture waiting in line goes next
+      const j = jobs.get(p.split('/')[3]), i = j ? queue.indexOf(j) : -1; if (i > 0) { queue.splice(i, 1); queue.unshift(j); } return json(res, 200, { ok: i >= 0 });
     }
     if (p === '/api/queue/silent' && r.method === 'POST') {
       const b = JSON.parse(await readBody(r) || '{}'); QP.silent = b.on ? { gap: Math.max(10, Math.min(600, +b.gap || 60)), vram: b.vram !== false, since: Date.now() } : null;
