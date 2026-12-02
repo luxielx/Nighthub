@@ -148,7 +148,7 @@ function renderPhone() {
       <div class="pmsgs" id="phMsgs">${msgs.map((m, i) => { const day = i === 0 || new Date(m.t).toDateString() !== new Date(msgs[i - 1].t).toDateString();
         return `${day ? `<div class="pday">${new Date(m.t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</div>` : ''}<div class="pb ${m.from} ${m.media ? 'pm' : ''}">${m.media ? mediaBubble(c, m, i) : m.img ? `<img src="${m.img}" class="pimg">` : ''}${m.text ? esc(m.text) : ''}<i>${new Date(m.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${m.media?.seen ? ' · opened' : ''}</i></div>${i === lastMine ? `<div class="pseen">${seenMine ? 'Seen' : 'Delivered'}</div>` : ''}`; }).join('')}
       ${PHONE.busy ? '<div class="pb her typing"><span></span><span></span><span></span></div>' : ''}</div>
-      <div class="pin"><input id="phIn" placeholder="${dev.modern ? 'Text' : 'Write to'} ${esc(c.name)}…" autocomplete="off"><button id="phSend">➤</button></div>`;
+      <div class="ptype"><input id="phIn" placeholder="${dev.modern ? 'Text' : 'Write to'} ${esc(c.name)}…" autocomplete="off"><button id="phSend">➤</button></div>`;
     const box = $('#phMsgs'); box.scrollTop = box.scrollHeight;
     $('#phBack').onclick = () => { PHONE.view = 'social'; SOC.view = 'dms'; phoneRefresh().then(renderPhone); };
     $('#phWho').onclick = () => { if (!phoneWorld(c)) return; PHONE.view = 'social'; SOC.view = 'prof:' + c.file; socLoad().then(() => { ensureProfiles().then(renderSocialIf); renderPhone(); }); };
