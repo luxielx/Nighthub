@@ -459,7 +459,7 @@ const HF_DIR = 'E:\\OII\\models\\hf';
 const OVERLAY = path.join(ROOT, 'tts-gpu', 'site');
 const hfDir = (e) => path.join(HF_DIR, e.hf.split('/')[1]);
 function engineInstalled(e) {
-  if (e.py === 'chatterbox') return fs.existsSync(path.join(CB_OVERLAY, '.installed')) && fs.existsSync(path.join(CB_OVERLAY, '.weights'));
+  if (e.py === 'chatterbox') return fs.existsSync(path.join(CB_OVERLAY, '.installed2')) && fs.existsSync(path.join(CB_OVERLAY, '.weights'));
   if (e.py) return fs.existsSync(path.join(OVERLAY, '.installed')) && fs.existsSync(path.join(hfDir(e), '.complete'));
   return fs.existsSync(path.join(CFG.tts.dir, e.model)) && (!e.tokenizer || fs.existsSync(path.join(CFG.tts.dir, CFG.tts.tokenizer)));
 }
@@ -684,7 +684,7 @@ async function installChatterbox() {
   const base = path.join(COMFY_DIR, 'standalone-env', 'python.exe');
   fs.mkdirSync(CB_OVERLAY, { recursive: true }); fs.mkdirSync(path.join(ROOT, 'tmp'), { recursive: true });
   const pipIn = (pk) => run(base, ['-m', 'pip', 'install', '--target', CB_OVERLAY, '--no-deps', '--upgrade', '--quiet', '--disable-pip-version-check', ...pk]);
-  if (!fs.existsSync(path.join(CB_OVERLAY, '.installed'))) {
+  if (!fs.existsSync(path.join(CB_OVERLAY, '.installed2'))) {
     setupLog('Installing Chatterbox (ComfyUI\'s AMD PyTorch is reused)…');
     // pinned like chatterbox wants, minus torch/numpy (ComfyUI's stay)
     await pipIn(['chatterbox-tts', 'transformers==4.46.3', 'tokenizers==0.20.3', 'diffusers==0.29.0', 'conformer==0.3.2', 'resemble-perth', 's3tokenizer', 'librosa', 'pyloudnorm', 'omegaconf', 'antlr4-python3-runtime==4.9.3', 'einops', 'onnx', 'huggingface-hub>=0.23.2,<1.0']);
@@ -692,14 +692,14 @@ async function installChatterbox() {
       joblib: 'joblib', sklearn: 'scikit-learn', scipy: 'scipy', future: 'future', perth: 'resemble-perth', s3tokenizer: 's3tokenizer', conformer: 'conformer', diffusers: 'diffusers==0.29.0', omegaconf: 'omegaconf', yaml: 'pyyaml',
       onnx: 'onnx', einops: 'einops', pyloudnorm: 'pyloudnorm', regex: 'regex', importlib_metadata: 'importlib_metadata', zipp: 'zipp', safetensors: 'safetensors', huggingface_hub: 'huggingface_hub', tqdm: 'tqdm', spacy_pkuseg: 'spacy-pkuseg', pykakasi: 'pykakasi', jaconv: 'jaconv' };
     for (let i = 0; i < 20; i++) {   // import it; add whatever module is still missing; repeat
-      const out = await new Promise(ok => execFile(py, ['-c', 'import chatterbox.tts_turbo'], { env: { ...process.env, ...cbEnv() }, windowsHide: true, timeout: 180e3 }, (e, so, se) => ok(e ? String(se || e.message) : '')));
+      const out = await new Promise(ok => execFile(py, ['-c', 'import chatterbox.tts_turbo; from perth.perth_net.perth_net_implicit.perth_watermarker import PerthImplicitWatermarker'], { env: { ...process.env, ...cbEnv() }, windowsHide: true, timeout: 180e3 }, (e, so, se) => ok(e ? String(se || e.message) : '')));
       if (!out) break;
       const need = out.match(/([A-Za-z0-9_.-]+(?:[<>=!~]=?[^\s,]+)(?:,[<>=!~]=?[^\s,]+)*) is required for a normal functioning/);   // a pinned version clashes with ComfyUI's: pin it in the overlay
       if (need) { setupLog(`Pinning ${need[1]}`); await pipIn([need[1]]); continue; }
       const m = out.match(/No module named '([\w.]+)'/); if (!m) throw new Error('Chatterbox does not load: ' + out.trim().split('\n').slice(-2).join(' ').slice(0, 300));
       const mod = m[1].split('.')[0]; setupLog(`Adding missing package: ${mod}`); await pipIn([MOD[mod] || mod]);
     }
-    fs.writeFileSync(path.join(CB_OVERLAY, '.installed'), new Date().toISOString());
+    fs.writeFileSync(path.join(CB_OVERLAY, '.installed2'), new Date().toISOString());
   }
   if (!fs.existsSync(path.join(CB_OVERLAY, '.weights'))) {
     setupLog('Downloading the Chatterbox Turbo weights (about 1-2 GB, to E:)…'); setup.phase = 'Downloading Chatterbox Turbo weights…';
