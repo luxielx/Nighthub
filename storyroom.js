@@ -649,6 +649,12 @@ function cleanTags(t, gender) {
       for (const j of jobs.values()) if (j.story === s.id && !j.finishedAt) j.cancel = true;
       json(res, 200, { ok: true }); return true;
     }
+    if (act === 'dropcard' && r.method === 'POST') {   // a cast member keeps their part in the story but loses card and pictures
+      const b = await body().catch(() => ({})), c = (s.bible?.cast || []).find(x => x.name === b.name); if (!c) { json(res, 404, { error: 'not in the cast' }); return true; }
+      const file = c.file || null; Object.assign(c, { light: true, image_tags: '' }); delete c.file; delete c.portrait; delete c.body; delete c.sprite;
+      if (s.assets?.faces) delete s.assets.faces[c.name]; if (s.assets?.queue) s.assets.queue = s.assets.queue.filter(a => a.who !== c.name);
+      save(s); json(res, 200, { ok: true, file }); return true;
+    }
     if (act === 'sceneart' && r.method === 'POST') {   // optional scene art, added later from the story hub
       if (!s.bible?.episodes) { json(res, 400, { error: 'The story is not written yet' }); return true; }
       if (cur?.id === s.id) { cur.sceneArt = true; json(res, 200, { ok: true, queued: -1 }); return true; }   // the running story adds them itself
