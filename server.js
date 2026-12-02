@@ -326,6 +326,8 @@ function connectComfyWs() {
 // ---------------- GPU autopilot + job queue ----------------
 const jobs = new Map(); const queue = []; let workerBusy = false; let lastKind = null;
 // ⏸ whole-queue pause: background work (writers' room pictures, fill-ins, AFK…) waits; what you ask for yourself still runs
+let lastAwakeOn = 0;
+const afkGhost = () => { if (Date.now() - lastAwakeOn > 10 * 60e3) return false; try { const st = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'kv_afk.json'), 'utf8')).state; return !(st?.on && Date.now() - (st.beat || 0) < 120e3); } catch (e) { return true; } };
 const QP = { on: false, since: 0, freeChat: false, silent: null };   // silent: { gap } = keep going, slowly and at low priority, so a small game has room
 const qpSilent = () => !!QP.silent;
 async function silentGap(why) { const end = Date.now() + (QP.silent?.gap || 60) * 1000; while (QP.silent && Date.now() < end) await sleep(1000); }
@@ -1104,6 +1106,9 @@ const server = http.createServer(async (r, res) => {
       if (r.method === 'GET') { try { return json(res, 200, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (e) { return json(res, 200, {}); } }
       if (r.method === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); const b = JSON.parse(await readBody(r)); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} fs.writeFileSync(f, JSON.stringify({ ...d, ...b })); return json(res, 200, { ok: true }); }
     }
+    if (p.startsWith('/api/stories') && r.method === 'POST' && !r.headers['x-nd-build'] && (/^\/api\/stories\/?$/.test(p) || /\/start$/.test(p))) {   // an outdated window (e.g. one still running an old AFK) may not start stories
+      log('Refused a story start from an outdated NIGHTDECK window (reload it)'); return json(res, 409, { error: 'This NIGHTDECK window is outdated: reload the page.' });
+    }
     if (STORY && (p.startsWith('/api/stories') || p === '/api/storyroom') && await STORY.handle(p, r, res, { json, readBody, serveFile })) return;
     if (ECON && (p.startsWith('/api/jade') || p.startsWith('/api/battle') || p.startsWith('/api/inv') || p.startsWith('/api/storymem/')) && await ECON.handle(p, r, res, { json, readBody })) return;
     if (p === '/api/worlds' || p.startsWith('/api/worlds/')) {   // RPG worlds (lore, regions, factions, people)
@@ -1131,7 +1136,7 @@ const server = http.createServer(async (r, res) => {
       if (['running', 'external'].includes(svc.comfy.state)) { try { const d = (await req(CFG.comfy.port, '/system_stats', { timeout: 1500 })).json?.devices?.[0]; if (d) gpu = { name: d.name.replace(/^cuda:\d+\s*/, '').split(':')[0].trim(), free: d.vram_free / GB, total: d.vram_total / GB }; } catch (e) {} }
       const active = [...jobs.values()].filter(j => !j.finishedAt).sort((a, b) => a.createdAt - b.createdAt);
       let cFree = null; try { const st = fs.statfsSync('C:\\'); cFree = st.bavail * st.bsize; } catch (e) {}
-      return json(res, 200, { queueSilent: QP.silent, queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
+      return json(res, 200, { afkGhost: afkGhost(), queueSilent: QP.silent, queuePaused: QP.on ? { since: QP.since, freeChat: QP.freeChat } : null, afterQueue: afterQueueOn(), cFree, pcShutdownAt: pcShutdownAt > Date.now() ? pcShutdownAt : 0, chatModel: (typeof runningModel === 'function' ? runningModel() : activeChatModel())?.name || null, brain: brainOverride || null,
         services: Object.fromEntries(Object.entries(svc).map(([k, s]) => [k, { name: s.name, state: s.state, since: s.since }])),
         jobs: active.map(publicJob), gpu, ram: { free: os.freemem() / GB, total: os.totalmem() / GB }, budget: budgetGB(), events: events.slice(-12),
       });
@@ -1420,6 +1425,7 @@ const server = http.createServer(async (r, res) => {
         return json(res, 200, { ok: true, at: pcShutdownAt });
       }
       if (b.action === 'awake') {   // AFK mode: keep Windows from sleeping while it works
+        if (b.on) lastAwakeOn = Date.now();
         if (b.on && !awakeProc) { awakeProc = spawn('powershell.exe', ['-NoProfile', '-Command', "$s = Add-Type -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);' -Name P -Namespace W -PassThru; while ($true) { $s::SetThreadExecutionState(0x80000001) | Out-Null; Start-Sleep 50 }"], { windowsHide: true, stdio: 'ignore' }); log('AFK mode: keeping the PC awake'); }
         else if (!b.on && awakeProc) { try { killTree(awakeProc.pid); } catch (e) {} awakeProc = null; log('AFK mode: PC may sleep again'); }
         return json(res, 200, { ok: true, awake: !!awakeProc });

@@ -98,7 +98,7 @@ async function afkWatch(id) {
     if (s.status === 'ready' || s.status === 'error') {
       AFK.made.push({ id, title: s.title, ok: s.status === 'ready' }); AFK.durations.push(Date.now() - (AFK.current?.t0 || Date.now())); AFK.current = null; afkSave(); return;
     }
-    if (s.status === 'paused') await fetch(`/api/stories/${id}/start`, { method: 'POST' });
+    if (['paused', 'shelved'].includes(s.status)) { AFK.current = null; afkSave(); return; }   // you paused it: AFK leaves it alone
     await afkWait(20e3);
   }
 }

@@ -66,7 +66,7 @@ const _sdxlWFB = sdxlWF;
 sdxlWF = function (pos, neg, ...rest) { return _sdxlWFB(pos, BOND.safe ? `${neg ? neg + ', ' : ''}(nsfw, nude, topless, nipples:1.3)` : neg, ...rest); };
 // she texts first more often when devoted (an extra chance on its own timer)
 async function devotedPing() {
-  if (PHONE.busy || S.textFirst === false || !S.autoWork || (typeof socIdle === 'function' && !socIdle())) return;
+  if (PHONE.busy || S.textFirst === false || !idleLife() || (typeof socIdle === 'function' && !socIdle())) return;
   const d = contacts().filter(c => hasPerk(c, 'devoted') && !(PHONE.threads[c.file]?.unread) && Date.now() - (PHONE.threads[c.file]?.last?.t || 0) > 2 * 36e5);
   const c = d[Math.floor(Math.random() * d.length)]; if (!c || Math.random() < 0.5) return;
   try { const out = await herReply(c, true); if (out.length) { toast(`📱 ${c.name}: ${out[0].text || 'sent you something'}`.slice(0, 90)); phoneRefresh(); } } catch (e) {}
