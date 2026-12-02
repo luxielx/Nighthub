@@ -26,7 +26,7 @@ function recall(c, query, k = 4, skipNewerThan = 0) {
   return list.filter(e => now - e.t > skipNewerThan).map(e => {
     const hit = e.kw.filter(w => q.has(w)).length, days = (now - e.t) / 864e5;
     return { e, hit, sc: hit * 3 + e.imp * 0.6 + Math.exp(-days / 30) * 1.5 - e.n * 0.05 };
-  }).filter(x => x.hit || x.e.imp >= 5).sort((a, b) => b.sc - a.sc).slice(0, k).map(x => x.e);
+  }).filter(x => x.hit || (x.e.imp >= 5 && Math.random() < 0.2)).sort((a, b) => b.sc - a.sc).slice(0, k).map(x => x.e);
 }
 const memAgo = (t) => { const d = (Date.now() - t) / 864e5; return d < 1 ? 'earlier today' : d < 2 ? 'yesterday' : d < 14 ? `${Math.round(d)} days ago` : d < 60 ? `${Math.round(d / 7)} weeks ago` : `${Math.round(d / 30)} months ago`; };
 function memBlock(c, query, skipNewerThan) {
