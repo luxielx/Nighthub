@@ -119,8 +119,8 @@ module.exports = function economy(ctx) {
     const parts = String(desc || 'an enemy').split(/,|;|\band\b|\bwith\b|\+/i).map(x => x.trim()).filter(Boolean).slice(0, 4), out = [];
     for (const p of parts) {
       const m = p.match(/^(\d+|a|an|one|two|three|four|five|several|some|pair of|couple of|few|pack of|group of|horde of)\s+/i);
-      let n = m ? (+m[1] || NUMW[m[1].toLowerCase().split(' ')[0]] || 1) : 1; const name0 = (m ? p.slice(m[0].length) : p).replace(/^(the|of)\s+/i, '').trim().slice(0, 40) || 'Enemy';
-      const words = name0.toLowerCase().split(/\W+/).filter(w => w.length > 3), known = bd.foes.find(f => words.some(w => f.name.toLowerCase().includes(w.replace(/s$/, ''))));
+      let n = m ? (+m[1] || NUMW[m[1].toLowerCase().split(' ')[0]] || 1) : 1; const name0 = (m ? p.slice(m[0].length) : p).replace(/^(the|of|their|his|her|its|a|an)\s+/i, '').trim().slice(0, 40) || 'Enemy';
+      const head = (name0.toLowerCase().split(/\W+/).filter(Boolean).pop() || '').replace(/(es|s)$/, ''), known = head.length > 3 ? bd.foes.find(f => f.name.toLowerCase().split(/\W+/).some(w => w.replace(/(es|s)$/, '') === head)) : null;
       const boss = BOSSY.test(name0) || !!known?.boss; n = boss ? 1 : Math.min(n, 4);
       const nice = (t) => t.replace(/\b\w/g, c => c.toUpperCase()).replace(/s$/, n > 1 ? '' : 's');
       for (let i = 0; i < n && out.length < 5; i++) out.push({ ...(known || {}), name: n > 1 ? `${nice(known?.name || name0)} ${String.fromCharCode(65 + i)}` : (known?.name || nice(name0)), boss });
@@ -136,8 +136,10 @@ module.exports = function economy(ctx) {
   function battleStory(scope, desc, ep) {
     const w = W(scope), bd = battleData(scope), bv = battleView(scope);
     const lv = bv.allies.length ? Math.round(bv.allies.reduce((a, u) => a + (u.lvl || 1), 0) / bv.allies.length) : Math.max(1, 1 + (+ep || 1) * 3);
-    const foes = storyFoes(bd, desc), boss = foes.some(f => f.boss), flvl = Math.max(1, lv + (boss ? 2 : 0) + Math.min(6, (+ep || 1) - 1));
-    const allies = [heroUnit(scope, bd.els, Math.max(lv, 1 + (+ep || 1) * 3)), ...bv.allies].slice(0, 5);
+    const allies = [heroUnit(scope, bd.els, Math.max(lv, 4 + (+ep || 1) * 3)), ...bv.allies].slice(0, 5);
+    let foes = storyFoes(bd, desc); const boss = foes.some(f => f.boss);
+    foes = [...foes.filter(f => f.boss), ...foes.filter(f => !f.boss).slice(0, Math.max(1, allies.length + (boss ? 0 : 1)))];   // a fair fight for the team you have
+    const top = Math.max(...allies.map(u => u.lvl || 1)), flvl = Math.max(1, top - (allies.length < 3 ? 3 : 1) + (boss ? 1 : 0));
     return { ...bv, allies, stage: { n: 0, story: true, lvl: flvl, boss, desc: String(desc || '').slice(0, 120) }, enemies: foes.map((f, i) => foeUnit(f, flvl, bd.els, i)), stages: undefined, buff: w.battleBuff || null };
   }
   function battleStoryWin(scope, lvl, boss) {
