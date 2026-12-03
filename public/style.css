@@ -1304,3 +1304,8 @@ textarea.tp-hidden{display:none!important}
 .tpgroup:has(.tpill) .tpadd{opacity:.55}
 .tptools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .tpfinal{font-size:11px;color:var(--dim)}.tpfinal summary{cursor:pointer}.tpfinal div{margin-top:4px;padding:6px;border-radius:8px;background:rgba(0,0,0,.25);overflow-wrap:anywhere;user-select:text}
+
+/* overlapping tags (same thing, different details): each group its own colour */
+.tpill.ovl{outline:2px solid #ff8fd8;outline-offset:1px}
+.tpill.ovl.og1{outline-color:#7ee0ff}.tpill.ovl.og2{outline-color:#ffd166}.tpill.ovl.og3{outline-color:#9dff9d}
+.tpundo{background:none;border:1px solid var(--line);border-radius:8px;color:inherit;font-size:11.5px;padding:2px 8px;cursor:pointer}
