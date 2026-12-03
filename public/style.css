@@ -1355,3 +1355,14 @@ textarea.tp-hidden{display:none!important}
 .gmchip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:inherit;border-radius:999px;padding:2px 9px 2px 2px;font-size:12px;cursor:pointer}
 .gmchip img,.gmchip .ini{width:20px;height:20px;border-radius:50%;object-fit:cover}
 .gmchip:hover{border-color:var(--vio,#b98cff)}
+
+/* 💡 Ideas: fitted to the chat mode */
+.ideas{flex-direction:column;gap:6px;overflow:visible}
+.ideahead{display:flex;align-items:center;gap:8px}.ideahead small{color:var(--dim);font-size:11px;margin-right:auto}
+.idealist{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
+.ideas .idea{display:flex!important;align-items:flex-start;gap:6px;min-width:0;max-height:none;-webkit-line-clamp:unset;cursor:pointer}
+.ideas .idea>div{flex:1;display:flex;flex-direction:column;gap:2px}
+.ideas .idea small{color:var(--dim);font-size:11px;font-style:italic}
+.ideas .idea .idsend{flex:none;border:1px solid var(--line);background:rgba(255,255,255,.06);color:inherit;border-radius:8px;padding:2px 8px;cursor:pointer}
+.ideas .idea .idsend:hover{border-color:#ff3ea5}
+.ideasteer{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.ideasteer .chip{padding:3px 9px;font-size:11.5px}.ideasteer input{flex:1 1 140px;min-width:0;font-size:12px;padding:3px 8px}

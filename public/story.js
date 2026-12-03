@@ -222,29 +222,55 @@ function openDirector() {
 function renderDirector() { const b = $('#btnDirect'); if (!b) return; const dn = chatState?.director; b.classList.toggle('on', !!dn?.text); b.title = dn?.text ? 'Direction: ' + dn.text : 'Steer the scene'; }
 
 // ---------- reply ideas ----------
-async function replyIdeas() {
-  if (!cur || busy) return;
-  const box = $('#ideas'); box.hidden = false; box.innerHTML = '<span class="spin sm"></span> Thinking of replies…';
+// ---------- 💡 Ideas: what you could say or do next, fitted to the chat mode and to what is going on ----------
+// one: her mood, closeness, where you are · group: one idea for each girl + one for everyone · story: the scene, your goal, your bag, the danger
+const IDEA_STEER = { one: ['more romantic', 'funny', 'deeper talk', 'make a move', 'change the scene'], group: ['tease them', 'one of them alone', 'start something fun', 'calm things down'], story: ['safer', 'riskier', 'sneaky', 'talk my way through', 'push the plot'] };
+const IDEAS = { steer: '', last: null };
+function ideasContext(mode) {
+  const recent = msgs.filter(m => !m.streaming && !m.sys).slice(-6).map(m => `${nameOf(m)}: ${fill(m.text || '').slice(0, 600)}`).join('\n');
+  if (mode === 'story') {
+    const P = typeof storyP === 'function' && storyActive?.() ? storyP() : null, st = P ? SS() : null, e = P ? curEp() : null, b = e?.beats?.[st.beat];
+    const here = typeof knownSpeakers === 'function' ? [...new Set([...knownSpeakers().values()].filter(v => new RegExp(`\\b${v.name.split(' ').pop()}\\b`).test(recent)).map(v => v.name))].slice(0, 5) : [];
+    return [`You are ${S.user}${typeof ROLE === 'function' && ROLE()?.name ? `, a ${ROLE().name}` : ''}, the player of a story.`,
+      typeof rpgStateLine === 'function' ? `Your state: ${rpgStateLine()}` : '',
+      e ? `Episode: "${e.title}". What would move it forward (the player does not know this; only nudge toward it, never reveal it): ${b?.step || e.cliffhanger || ''}` : '',
+      here.length ? `Characters in the scene: ${here.join(', ')}` : '', `Recent story:\n${recent}`].filter(Boolean).join('\n');
+  }
+  if (mode === 'group') return `${S.user} is with ${members().map(c => `${c.name} (${(c.data.personality || '').slice(0, 120)}; ${typeof moodOf === 'function' ? 'mood ' + moodOf(c).m : ''})`).join('; ')}.\n\nRecent chat:\n${recent}`;
+  const c = cur, st = relState(c.file), where = chatState?.location || (typeof nowActivity === 'function' ? nowActivity(c)?.place : '');
+  return `${c.name}: ${(c.data.personality || '').slice(0, 450)}\nHow close you are: ${typeof stageOf === 'function' ? stageOf(st.affection ?? 40)[1] : ''} (affection ${st.affection ?? 40}/100). Her mood: ${typeof moodLine === 'function' ? moodLine(c) : st.mood}.${where ? ` Where: ${where}.` : ''}${typeof dateOn === 'function' && dateOn() ? ' You are on a date.' : ''}\n\nRecent chat:\n${recent}`;
+}
+async function replyIdeas(steer = IDEAS.steer) {
+  const mode = typeof chatMode === 'function' ? chatMode() : isAdventure() ? 'story' : isGroup() ? 'group' : 'one';
+  if (!cur || busy || !mode) return;
+  IDEAS.steer = steer;
+  const box = $('#ideas'); box.hidden = false; box.innerHTML = `<div class="ideahead"><b>💡 Ideas</b><span class="spin sm"></span><small>thinking${steer ? ` (${esc(steer)})` : ''}…</small></div>`;
   try {
     await pendingState;
-    const recent = msgs.filter(m => !m.streaming).slice(-6).map(m => `${nameOf(m)}: ${fill(m.text || '').slice(0, 700)}`).join('\n');
-    const tg = who(), st = relState(tg.file);
-    const ask = () => llmOnce(`You suggest what ${S.user} could say next in a roleplay. Output one JSON object only. Inside JSON strings never use double quotes; write speech without quote marks.`,
-      `${tg.name}'s personality: ${(tg.data.personality || '').slice(0, 500)}\nRelationship: affection ${st.affection}/100, her mood: ${st.mood}\n\nRecent chat:\n${recent}\n\n` +
-      `Write 3 short options for ${S.user}'s NEXT message. Each one is said or done BY ${S.user}${isGroup() ? '' : ` TO ${tg.name}`}, in first person ("I", "me"), never in ${tg.name}'s voice. ` +
-      `Max 20 words each, may include a short *action*. Option 1 charming or flirty, option 2 bold or teasing, option 3 moves the story forward. ` +
-      `Pick what would actually work on ${tg.name} given HER personality and mood. Return {"ideas":[{"tag":"Flirty","text":"..."},{"tag":"Bold","text":"..."},{"tag":"Story","text":"..."}]}`, 220, 0.8);
-    const parse = (t) => { try { return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)).ideas || []; }
-      catch (e) { return [...t.matchAll(/"tag"\s*:\s*"([^"]*)"\s*,\s*"text"\s*:\s*"([\s\S]*?)"\s*}/g)].map(m => ({ tag: m[1], text: m[2].replace(/\\"/g, '"') })); } };
-    let list = parse(await ask()); if (list.length < 2) list = parse(await ask());
-    const j = { ideas: list };
-    const bad = new RegExp(`^\\*?(${members().map(c => c.name.split(' ')[0]).join('|')})\\b|,\\s*${S.user}\\b|^${S.user}\\b`, 'i');
-    const ideas = (j.ideas || []).filter(x => x?.text && !bad.test(x.text)).slice(0, 3);
+    const kinds = mode === 'story' ? '"Act" (do something bold: fight, use a skill), "Investigate" (look, search, listen), "Talk" (to a character in the scene, by name), "Item" (use something from your bag, by name) or "Move on" (go somewhere / push the plot)'
+      : mode === 'group' ? `one idea addressed to each of ${members().map(c => c.name.split(' ')[0]).join(', ')} by name (tag = her first name), plus one "Everyone" idea for the whole group`
+      : '"Sweet" (warm, charming), "Bold" (teasing or a move), "Deeper" (ask about her, her life, her feelings), "Scene" (do something together / move the scene) and "Wild" (a surprise)';
+    const n = mode === 'group' ? members().length + 1 : mode === 'story' ? 4 : 5;
+    const j = await strictJSON(`You suggest what ${S.user} could say or do next in a ${mode === 'story' ? 'story game' : 'roleplay'}. One JSON object only. Inside JSON strings never use double quotes; write speech without quote marks.`,
+      `${ideasContext(mode)}\n\nWrite ${n} different options for ${S.user}'s NEXT message, kinds: ${kinds}. Each is said or done BY ${S.user} in first person ("I", "me"), never in anyone else's voice. Max 22 words, may include a short *action*. Fit them to what is actually happening${mode === 'one' ? ' and to HER personality and mood' : ''}.${steer ? ` The player wants: ${steer}.` : ''} For each add "why": max 8 words on why it fits now.\nReturn {"ideas":[{"tag":"...","text":"...","why":"..."}]}`,
+      520, 0.85, j => Array.isArray(j.ideas) && j.ideas.length >= 2);
+    const bad = new RegExp(`^\\*?(${members().map(c => c.name.split(' ')[0]).join('|')})\\s*:|^${S.user}\\s*:`, 'i');
+    const ideas = j.ideas.filter(x => x?.text && !bad.test(x.text)).map(x => ({ tag: String(x.tag || 'Idea').slice(0, 18), text: String(x.text).trim(), why: String(x.why || '').slice(0, 70) })).slice(0, n);
     if (!ideas.length) throw new Error('try again');
-    box.innerHTML = ideas.map((x, i) => `<button class="idea" data-ii="${i}"><b>${esc(x.tag || 'Idea')}</b>${esc(x.text)}</button>`).join('') + '<button class="idea x" data-ix>✕</button>';
-    box.querySelectorAll('[data-ii]').forEach(b => b.onclick = () => { input.value = ideas[+b.dataset.ii].text; input.dispatchEvent(new Event('input')); input.focus(); box.hidden = true; });
+    IDEAS.last = ideas;
+    const icon = (t) => ({ sweet: '💗', bold: '😏', deeper: '💬', scene: '🎬', wild: '🎲', act: '⚔', investigate: '🔍', talk: '💬', item: '🎒', 'move on': '➜', everyone: '👥' })[t.toLowerCase()] || (mode === 'group' ? '💬' : '💡');
+    box.innerHTML = `<div class="ideahead"><b>💡 Ideas</b><small>tap to edit · ➤ to send</small><button class="ghost sm" data-imore title="Other ideas">↻</button><button class="ghost sm" data-ix title="Close">✕</button></div>
+      <div class="idealist">${ideas.map((x, i) => `<div class="idea" data-ii="${i}"><div><b>${icon(x.tag)} ${esc(x.tag)}</b><span>${esc(x.text)}</span>${x.why ? `<small>${esc(x.why)}</small>` : ''}</div><button class="idsend" data-isend="${i}" title="Send it now">➤</button></div>`).join('')}</div>
+      <div class="ideasteer">${(IDEA_STEER[mode] || []).map(t => `<button class="chip ${steer === t ? 'on' : ''}" data-isteer="${esc(t)}">${esc(t)}</button>`).join('')}<input data-isin placeholder="or say what you want…" value="${esc(IDEA_STEER[mode]?.includes(steer) ? '' : steer)}"></div>`;
+    const put = (i) => { input.value = ideas[i].text; input.dispatchEvent(new Event('input')); input.focus(); };
+    box.querySelectorAll('[data-ii]').forEach(b => b.onclick = (e) => { if (e.target.closest('[data-isend]')) return; put(+b.dataset.ii); box.hidden = true; });
+    box.querySelectorAll('[data-isend]').forEach(b => b.onclick = () => { put(+b.dataset.isend); box.hidden = true; send(); });
+    box.querySelector('[data-imore]').onclick = () => replyIdeas(steer);
     box.querySelector('[data-ix]').onclick = () => { box.hidden = true; };
-  } catch (e) { box.innerHTML = `<span class="hint">No ideas right now (${esc(e.message)})</span>`; setTimeout(() => { box.hidden = true; }, 3000); }
+    box.querySelectorAll('[data-isteer]').forEach(b => b.onclick = () => replyIdeas(steer === b.dataset.isteer ? '' : b.dataset.isteer));
+    const si = box.querySelector('[data-isin]'); si.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); replyIdeas(si.value.trim()); } };
+  } catch (e) { box.innerHTML = `<div class="ideahead"><b>💡 Ideas</b><small>none right now (${esc(e.message)})</small><button class="ghost sm" data-imore>↻ Try again</button><button class="ghost sm" data-ix>✕</button></div>`;
+    box.querySelector('[data-imore]').onclick = () => replyIdeas(steer); box.querySelector('[data-ix]').onclick = () => { box.hidden = true; }; }
 }
 
 // ---------- chat brain (fast / smart model) ----------
@@ -329,6 +355,6 @@ function openGroupSheet(group = null) {
 // ---------- wiring ----------
 $('#relChip').onclick = () => cur && openRelSheet();
 $('#btnDirect').onclick = () => cur && openDirector();
-$('#btnIdeas').onclick = replyIdeas;
+$('#btnIdeas').onclick = () => { const b = $('#ideas'); if (!b.hidden && IDEAS.last) { b.hidden = true; return; } replyIdeas(''); };
 $('#btnGroup') && ($('#btnGroup').onclick = () => openGroupSheet());
 setInterval(() => renderRel(), 5000);
