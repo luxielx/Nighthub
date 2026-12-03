@@ -33,14 +33,15 @@ function overlapScan(tags, info, styleSet) {   // -> groups of tag indexes
     (by.get(h.head) || by.set(h.head, []).get(h.head)).push({ i, mods: h.mods }); });
   return [...by.values()].filter(g => g.length > 1 && new Set(g.map(x => x.mods)).size > 1).map(g => g.map(x => x.i));
 }
-// the AI designer: one tag for each group of overlapping tags; everything else stays exactly where it is
-async function designerFix(tags, groups) {
-  const lines = groups.map((g, k) => `${k + 1}. ${g.map(i => tags[i]).join(' + ')}`).join('\n');
-  const j = await strictJSON(`You are a prompt designer for anime SDXL pictures. Some tags in a prompt describe the same thing twice. For each numbered group write ONE tag that keeps what was meant: merge compatible details ("white coat" + "lab coat" -> "white lab coat"; "long hair" + "black hair" -> "long black hair"); for real contradictions ("black hair" + "silver hair") keep the more specific one, or combine if it makes sense ("black hair with silver streaks"). Keep a weight like (tag:1.2) if one had it. Short booru-style tags. One JSON object only.`,
-    `Whole prompt, for context: ${tags.join(', ')}\n\nGroups:\n${lines}\n\nReturn {"fix":[{"g":1,"tag":"..."}]} with one entry per group.`, 300, 0.3, j => Array.isArray(j.fix) && j.fix.length);
-  const out = [...tags], drop = new Set();
-  for (const f of j.fix) { const g = groups[+f.g - 1], tag = String(f.tag || '').replace(/["\n]/g, '').trim(); if (!g || !tag) continue; out[g[0]] = tag; g.slice(1).forEach(i => drop.add(i)); }
-  return out.filter((x, i) => !drop.has(i));
+// the AI designer: reads the whole prompt and finds tags that are the same thing (synonyms too: "lab coat" + "white jacket"),
+// with one merged tag for each group. It only suggests: the groups are highlighted and you apply, edit or keep each one
+async function designerCheck(tags, hints) {
+  const j = await strictJSON(`You are a prompt designer for anime SDXL pictures. Find tags in the prompt that describe the SAME thing: exact or near synonyms ("lab coat" + "white jacket", "black hair" + "dark hair", "smile" + "smiling"), or two descriptions of one feature with different details ("white coat" + "lab coat", "long black hair" + "silver hair"). Do NOT group things that can exist together (a hair ribbon and a dress ribbon, two kinds of light, a pose and an expression). Ignore quality and style tags (masterpiece, best quality, art style words). For each group write ONE merged tag that keeps what was meant ("white lab coat", "long black hair with silver streaks"); keep a weight like (tag:1.2) if one had it. Use the tags exactly as written in the prompt. One JSON object only.`,
+    `Prompt: ${tags.join(', ')}${hints.length ? `\nThe code already noticed: ${hints.map(g => g.map(i => tags[i]).join(' + ')).join('; ')}` : ''}\n\nReturn {"groups":[{"tags":["tag as written","tag as written"],"to":"merged tag"}]} — an empty list if nothing overlaps.`, 400, 0.2, j => Array.isArray(j.groups));
+  const have = new Map(tags.map(t => [tagKey(t), t])), out = [];
+  for (const g of j.groups) { const ts = [...new Set((g.tags || []).map(x => have.get(tagKey(String(x)))).filter(Boolean))], to = String(g.to || '').replace(/["\n]/g, '').trim();
+    if (ts.length > 1 && to) out.push({ tags: ts, to }); }
+  return out;
 }
 function cleanTags(text, near = false) { const t = splitTags(text), info = dupScan(t); return t.filter((x, i) => !(info[i] && (info[i].kind === 'dup' || near))).join(', '); }
 // ----- the picture window's prompt, grouped: the same tags (and the same final prompt, in its own order), shown by kind -----
@@ -81,25 +82,41 @@ function pillify(ta) {
     if (!box.isConnected) return;
     const styleSet0 = new Set(splitTags(typeof stylePos === 'function' && $('#gdStyle') ? stylePos($('#gdStyle').value) : '').map(tagKey));
     const tags = splitTags(proto.get.call(ta)), info = dupScan(tags), nDup = info.filter(Boolean).length, fe = document.activeElement;
-    const ovl = neg ? [] : overlapScan(tags, info, styleSet0); ovl.forEach((g, k) => g.forEach(i => { if (!info[i]) info[i] = { kind: 'ovl', g: k, by: g.filter(x => x !== i).map(x => tags[x]).join('", "') }; }));
+    const keyIx = new Map(tags.map((t, i) => [tagKey(t), i])), kept = box.__kept ||= new Set();
+    const aiG = (box.__ai || []).map(g => ({ ...g, ix: g.tags.map(t => keyIx.get(tagKey(t))).filter(x => x != null) })).filter(g => g.ix.length > 1);
+    const ovl = neg ? [] : box.__ai ? aiG.map(g => g.ix) : overlapScan(tags, info, styleSet0).filter(g => !kept.has(g.map(i => tagKey(tags[i])).sort().join('|')));
+    ovl.forEach((g, k) => g.forEach(i => { if (!info[i] || info[i].kind === 'near') info[i] = { kind: 'ovl', g: k, by: g.filter(x => x !== i).map(x => tags[x]).join('", "') }; }));
     const nFix = nDup + ovl.length, focus = fe?.classList.contains('tpadd') && box.contains(fe), typed = focus ? fe.value : '', fcat = focus ? fe.dataset.cat || '' : '';
+    function suggHtml() {   // what the AI designer suggests, one row per highlighted group
+      if (!box.__ai || !aiG.length) return box.__ai && !box.__fixing ? '<small class="tpsugg-none">🪄 The AI designer found no overlaps.</small>' : '';
+      return `<div class="tpsugg">${aiG.map((g, k) => `<div class="tpsg og${k % 4}"><span>${g.ix.map(i => `<b>${esc(tags[i])}</b>`).join(' + ')} →</span><input value="${esc(g.to)}" data-sgi="${k}"><button type="button" class="primary sm" data-sga="${k}">Apply</button><button type="button" class="ghost sm" data-sgk="${k}" title="They are different things: keep both">Keep</button></div>`).join('')}${aiG.length > 1 ? '<button type="button" class="ghost sm" data-sgall="1">Apply all</button>' : ''}</div>`;
+    }
     const pill = (t, i) => { const d = info[i]; const { w } = weightOf(t);
-      return `<span class="tpill${d ? ' ' + d.kind : ''}${d?.kind === 'ovl' ? ' og' + (d.g % 4) : ''}${w !== 1 ? (w > 1 ? ' up' : ' down') : ''}" data-i="${i}" title="${d ? (d.kind === 'dup' ? `Duplicate of "${esc(d.by)}". ` : d.kind === 'ovl' ? `Describes the same thing as "${esc(d.by)}" (🧹 lets the AI designer merge them). ` : `Already covered by "${esc(d.by)}". `) : ''}Tap ✕ to remove · double-click to edit · − / + weight"><button class="tpw" data-w="-1" tabindex="-1">−</button><em>${esc(t)}</em><button class="tpw" data-w="1" tabindex="-1">+</button><button class="tpx" data-x="${i}" tabindex="-1" title="Remove">✕</button></span>`; };
-    const tools = `${nFix ? `<button class="tpclean" type="button" title="Removes repeated tags and tags covered by a more specific one; overlapping tags (same thing, different details) are merged by the AI designer">${box.__fixing ? '<span class="spin"></span> designing…' : `🧹 Fix ${[nDup ? nDup + ' duplicate' + (nDup > 1 ? 's' : '') : '', ovl.length ? ovl.length + ' overlap' + (ovl.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ')}`}</button>` : ''}${box.__undo != null ? '<button class="tpundo" type="button" title="Put the prompt back as it was before the fix">↶ Undo fix</button>' : ''}${grouped ? `<button class="tpgrp" type="button" title="Show the tags by kind, or in one row">${flat ? '▤ Grouped' : '▦ One row'}</button>` : ''}<button class="tptxt" type="button" title="Edit the whole prompt as text">${ta.classList.contains('tp-hidden') ? '✏ Text' : '▦ Pills'}</button><small class="tpcount">${tags.length} tags</small>`;
+      return `<span class="tpill${d ? ' ' + d.kind : ''}${d?.kind === 'ovl' ? ' og' + (d.g % 4) : ''}${w !== 1 ? (w > 1 ? ' up' : ' down') : ''}" data-i="${i}" title="${d ? (d.kind === 'dup' ? `Duplicate of "${esc(d.by)}". ` : d.kind === 'ovl' ? `Describes the same thing as "${esc(d.by)}" (🧹 lets the AI designer merge them). ` : `Already covered by "${esc(d.by)}". `) : ''}Click the text to edit · ✕ to remove · − / + weight"><button class="tpw" data-w="-1" tabindex="-1">−</button><em>${esc(t)}</em><button class="tpw" data-w="1" tabindex="-1">+</button><button class="tpx" data-x="${i}" tabindex="-1" title="Remove">✕</button></span>`; };
+    const fixLbl = box.__fixing ? '<span class="spin"></span> the AI designer is checking…' : nFix ? `🧹 Fix ${[nDup ? nDup + ' duplicate' + (nDup > 1 ? 's' : '') : '', ovl.length ? ovl.length + ' overlap' + (ovl.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ')}` : '🪄 Check overlaps (AI)';
+    const tools = `${!neg || nDup ? `<button class="tpclean" type="button" title="Removes repeated tags (code), then the AI designer reads the whole prompt for tags that are the same thing (synonyms too) and suggests one tag for each group: nothing changes until you apply">${fixLbl}</button>` : ''}${box.__undo != null ? '<button class="tpundo" type="button" title="Put the prompt back as it was before the fix">↶ Undo fix</button>' : ''}${grouped ? `<button class="tpgrp" type="button" title="Show the tags by kind, or in one row">${flat ? '▤ Grouped' : '▦ One row'}</button>` : ''}<button class="tptxt" type="button" title="Edit the whole prompt as text">${ta.classList.contains('tp-hidden') ? '✏ Text' : '▦ Pills'}</button><small class="tpcount">${tags.length} tags</small>`;
     box.classList.toggle('grouped', grouped && !flat);
     if (grouped && !flat) {   // by kind; the final prompt keeps every tag in its own order
       const styleSet = new Set(splitTags(typeof stylePos === 'function' && $('#gdStyle') ? stylePos($('#gdStyle').value) : '').map(tagKey));
       const by = {}; tags.forEach((t, i) => (by[tagCat(t, styleSet)] ||= []).push(i));
       box.innerHTML = TAG_ORDER.map(cid => `<div class="tpgroup" data-cat="${cid}"><small class="tpglabel">${catLabel(cid)}</small><div class="tpgpills">${(by[cid] || []).map(i => pill(tags[i], i)).join('')}<input class="tpadd" data-cat="${cid}" placeholder="+ ${cid === 'other' ? 'other tags' : 'add'}"></div></div>`).join('') +
-        `<div class="tptools">${tools}</div><details class="tpfinal"><summary>📝 Final prompt (what is sent, ${tags.length} tags)</summary><div>${esc(tags.join(', '))}</div></details>`;
+        `<div class="tptools">${tools}</div>${suggHtml()}<details class="tpfinal"><summary>📝 Final prompt (what is sent, ${tags.length} tags)</summary><div>${esc(tags.join(', '))}</div></details>`;
     } else
-      box.innerHTML = tags.map(pill).join('') + `<input class="tpadd" placeholder="${tags.length ? '+ add tags (Enter)' : (neg ? 'what to avoid… (Enter)' : 'type tags, Enter to add')}">` + tools;
+      box.innerHTML = tags.map(pill).join('') + `<input class="tpadd" placeholder="${tags.length ? '+ add tags (Enter)' : (neg ? 'what to avoid… (Enter)' : 'type tags, Enter to add')}">` + tools + suggHtml();
     if (focus) { const n = box.querySelector(`.tpadd${fcat ? `[data-cat="${fcat}"]` : ''}`); if (n) { n.value = typed; n.focus(); } }
     const g = box.querySelector('.tpgrp'); if (g) g.onclick = (e) => { e.preventDefault(); flat = !flat; if (typeof S !== 'undefined') { S.pillsFlat = flat; saveSettings?.(); } render(); };
     box.querySelectorAll('[data-x]').forEach(b => b.onclick = (e) => { e.preventDefault(); const t = splitTags(proto.get.call(ta)); t.splice(+b.dataset.x, 1); write(t); render(); });
     box.querySelectorAll('.tpw').forEach(b => b.onclick = (e) => { e.preventDefault(); const i = +b.closest('.tpill').dataset.i, t = splitTags(proto.get.call(ta)), { tag, w } = weightOf(t[i]);
       t[i] = withWeight(tag, Math.max(0.3, Math.min(2, w + 0.1 * +b.dataset.w))); write(t); render(); });
-    box.querySelectorAll('.tpill em').forEach(em => em.ondblclick = () => { const i = +em.closest('.tpill').dataset.i, t = splitTags(proto.get.call(ta)); const old = t.splice(i, 1)[0]; write(t); render(); const n = box.querySelector('.tpadd'); n.value = old; n.focus(); });
+    // every tag is editable where it stands: click its text, Enter or click away saves, Esc cancels (commas make several tags)
+    box.querySelectorAll('.tpill em').forEach(em => em.onclick = (e) => { e.preventDefault(); e.stopPropagation(); if (em.querySelector('input')) return;
+      const i = +em.closest('.tpill').dataset.i, old = splitTags(proto.get.call(ta))[i]; if (old == null) return;
+      em.innerHTML = `<input class="tpedit" value="${esc(old)}" size="${Math.max(4, old.length + 1)}">`; const inp = em.querySelector('input'); inp.focus(); inp.select();
+      let done = false; const save = (ok) => { if (done) return; done = true; const t = splitTags(proto.get.call(ta)), nv = splitTags(inp.value);
+        if (ok && inp.value.trim() !== old) { t.splice(i, 1, ...nv); box.__undo = null; write(t); } render(); };
+      inp.oninput = () => inp.size = Math.max(4, inp.value.length + 1);
+      inp.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); save(true); } else if (ev.key === 'Escape') { ev.preventDefault(); save(false); } };
+      inp.onblur = () => save(true); inp.onclick = (ev) => ev.stopPropagation(); });
     // adding in a group puts the tag after that group's last tag (so the prompt keeps its order); one row: at the end
     const styleSet = new Set(splitTags(typeof stylePos === 'function' && $('#gdStyle') ? stylePos($('#gdStyle').value) : '').map(tagKey));
     box.querySelectorAll('.tpadd').forEach(inp => {
@@ -116,12 +133,23 @@ function pillify(ta) {
       inp.onblur = () => { if (inp.value.trim()) add(); };
     });
     const cl = box.querySelector('.tpclean'); if (cl) cl.onclick = async (e) => { e.preventDefault(); if (box.__fixing) return;
-      const before = proto.get.call(ta), inf = dupScan(splitTags(before)); let t = splitTags(before).filter((x, i) => !inf[i]);   // 1) plain duplicates: code
-      const groups = neg ? [] : overlapScan(t, dupScan(t), styleSet0);
-      if (groups.length) { box.__fixing = true; render();   // 2) overlaps: the AI designer
-        try { t = await designerFix(t, groups); toast(`🪄 Merged ${groups.length} overlap${groups.length > 1 ? 's' : ''}`); } catch (er) { toast('⚠️ The AI designer could not answer: ' + er.message); }
-        box.__fixing = false; }
-      box.__undo = before; write(t); render(); };
+      const before = proto.get.call(ta), inf = dupScan(splitTags(before)), t = splitTags(before).filter((x, i) => !inf[i]);   // 1) plain duplicates: code
+      if (t.length !== splitTags(before).length) { box.__undo = before; write(t); }
+      if (neg) return render();
+      box.__fixing = true; box.__ai = null; render();   // 2) the AI designer reads it all (synonyms too) and suggests
+      try { box.__ai = await designerCheck(t, overlapScan(t, dupScan(t), styleSet0)); box.__kept = new Set(); } catch (er) { toast('⚠️ The AI designer could not answer: ' + er.message); }
+      box.__fixing = false; render(); };
+    const gid = (g) => (g?.tags || []).map(tagKey).sort().join('|');
+    const applyG = (ks) => { const t = splitTags(proto.get.call(ta)), km = new Map(t.map((x, i) => [tagKey(x), i])), drop = new Set(), before = proto.get.call(ta);
+      for (const k of ks) { const g = aiG[k]; if (!g) continue; const to = box.querySelector(`[data-sgi="${k}"]`)?.value.trim() || g.to, ix = g.tags.map(x => km.get(tagKey(x))).filter(x => x != null);
+        if (ix.length < 2) continue; t[ix[0]] = to; ix.slice(1).forEach(x => drop.add(x)); }
+      const gone = new Set(ks.map(k => gid(aiG[k]))); box.__ai = (box.__ai || []).filter(g => !gone.has(gid(g)));
+      box.__undo = before; write(t.filter((x, i) => !drop.has(i))); render(); };
+    box.querySelectorAll('[data-sga]').forEach(b => b.onclick = (e) => { e.preventDefault(); applyG([+b.dataset.sga]); });
+    box.querySelectorAll('[data-sgall]').forEach(b => b.onclick = (e) => { e.preventDefault(); applyG(aiG.map((g, k) => k)); });
+    box.querySelectorAll('[data-sgk]').forEach(b => b.onclick = (e) => { e.preventDefault(); const id = gid(aiG[+b.dataset.sgk]); box.__ai = box.__ai.filter(x => gid(x) !== id); render(); });
+    box.querySelectorAll('[data-sgi]').forEach(inp => { inp.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); applyG([+inp.dataset.sgi]); } };
+      inp.oninput = () => { const id = gid(aiG[+inp.dataset.sgi]), g = box.__ai?.find(x => gid(x) === id); if (g) g.to = inp.value; }; });
     const un = box.querySelector('.tpundo'); if (un) un.onclick = (e) => { e.preventDefault(); const b = box.__undo; box.__undo = null; write(splitTags(b)); render(); };
     box.querySelector('.tptxt').onclick = (e) => { e.preventDefault(); ta.classList.toggle('tp-hidden'); if (!ta.classList.contains('tp-hidden')) ta.focus(); render(); };
   }
