@@ -192,23 +192,20 @@
 
     <!-- STUDIO -->
     <section id="view-studio" class="view">
-      <div class="studio">
-        <div class="panel">
-          <h2>// IMAGE</h2>
-          <textarea id="imgPrompt" rows="4" placeholder="Tags or description, e.g. 1girl, silver hair, rooftop at night, neon, rain"></textarea>
-          <div class="row">
-            <select id="imgSize"><option value="832x1216">Portrait</option><option value="1216x832">Landscape</option><option value="1024x1024">Square</option></select>
-            <select id="imgStyle" title="Image style"></select>
-            <button class="primary" id="btnImg">Generate</button>
-          </div>
+      <div class="studio mkgrid">
+        <div class="panel mkcard">
+          <h2>🎨 Make a picture</h2>
+          <label class="glabel">Of who <select id="mkWho"><option value="">No one in particular</option></select></label>
+          <textarea id="imgPrompt" rows="3" placeholder="Describe it: what she is doing, where, the mood… (tags or plain words)"></textarea>
+          <div class="row"><button class="primary" id="btnImg">🎨 Open the picture window</button></div>
+          <p class="hint">Picking her adds her look and keeps her face. Model, art style, style cards, add-ons, fine-tune and the tag groups are all in the window.</p>
         </div>
-        <div class="panel">
-          <h2>// VIDEO <small>Wan 2.2 5B · chat pauses automatically while rendering</small></h2>
-          <p class="hint">Click <b>🎬 Animate</b> on any picture (here or in chat), then describe the motion.</p>
-          <div class="row">
-            <select id="vidLen"><option value="49">2 s</option><option value="73" selected>3 s</option><option value="121">5 s</option></select>
-            <select id="vidRes"><option value="480" selected>480p (fast)</option><option value="704">704p (slow)</option></select>
-          </div>
+        <div class="panel mkcard">
+          <h2>🎬 Make a video</h2>
+          <div id="mkVidStart" class="mkstart"><span class="hint">Pick the picture it starts from</span></div>
+          <div class="row wrap"><button class="ghost sm" id="mkVidGal">🖼 From gallery</button><button class="ghost sm" id="mkVidDev">📁 From device</button><button class="ghost sm" id="mkVidNew">🎨 Make one first</button></div>
+          <div class="row"><button class="primary" id="mkVidGo" disabled>🎬 Open the video window</button></div>
+          <p class="hint">Model, length, resolution, speed, camera, motion, steps and seed are in the window. The chat pauses by itself while a video renders.</p>
         </div>
       </div>
       <h2 class="gal-h">// GALLERY</h2>
