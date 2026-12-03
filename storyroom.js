@@ -796,6 +796,11 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
       };
       try {
         if (b.op === 'use') { if (!v) { json(res, 404, { error: 'That version is gone' }); return true; } await use(v); }
+        else if (b.op === 'adopt') {   // any picture (a remake, a gallery picture…) becomes this one; the current one is kept as a version
+          if (typeof b.url !== 'string' || !/^\/(comfy\/view\?|characters\/)/.test(b.url)) { json(res, 400, { error: 'Not a NIGHTDECK picture' }); return true; }
+          if (b.url === curUrl) { json(res, 200, { ok: true, url: curUrl, versions: V }); return true; }
+          await use({ url: b.url, at: Date.now(), pos: '', neg: '' }); a.lastPos = ''; a.lastNeg = ''; a.paintedAt = Date.now();
+        }
         else if (b.op === 'delete') {
           if (b.url === curUrl) {   // deleting the one in use: the newest older one takes its place
             if (!V.length) { json(res, 400, { error: 'It is the only picture: make a new one first' }); return true; }

@@ -1737,6 +1737,34 @@ const server = http.createServer(async (r, res) => {
     }
     if (p.startsWith('/characters/covers/')) return serveFile(res, path.join(COVERS, safe(p.slice(19))));
     if (p.startsWith('/characters/')) return serveFile(res, path.join(CHARS, safe(p.slice(12))));
+    if (p === '/api/cards/portrait' && r.method === 'POST') {   // a card that is not in a story: change her picture, keep the old ones { file, url, op: 'set' | 'use' | 'delete' | 'list' }
+      try {
+        const b = JSON.parse(await readBody(r) || '{}'), file = safe(b.file || ''), f = path.join(CHARS, file);
+        if (!/\.png$/i.test(file) || !fs.existsSync(f)) return json(res, 404, { error: 'No such character card' });
+        const data = cardFromPng(fs.readFileSync(f)); if (!data) return json(res, 400, { error: 'Not a character card' });
+        data.extensions ||= {}; const nd = data.extensions.nightdeck ||= {}; let V = Array.isArray(nd.portraits) ? nd.portraits : [];
+        if (b.op === 'list') return json(res, 200, { ok: true, now: { url: '/characters/' + encodeURIComponent(file), at: nd.portraitAt || null }, versions: V });
+        const keepNow = () => {   // the picture in use now, as a file of its own (her card PNG is overwritten next)
+          let u = nd.portraitUrl;
+          if (!u || !/^\/(comfy\/view\?|characters\/covers\/)/.test(u)) { const cf = file.replace(/\.png$/i, '') + '_p' + Date.now().toString(36) + '.png'; fs.writeFileSync(path.join(COVERS, cf), fs.readFileSync(f)); u = '/characters/covers/' + encodeURIComponent(cf); }
+          return { url: u, at: nd.portraitAt || null };
+        };
+        const trash = (u) => { if (/^\/comfy\/view\?/.test(u)) trashComfyUrls([u], 'portraits'); else if (u.startsWith('/characters/covers/')) { const cf = path.join(COVERS, safe(decodeURIComponent(u.slice(19)))); const d = path.join(ROOT, 'data', 'trash', 'portraits'); fs.mkdirSync(d, { recursive: true }); try { fs.renameSync(cf, path.join(d, path.basename(cf))); } catch (e) {} } };
+        if (b.op === 'set' || b.op === 'use') {
+          const url = String(b.url || ''); if (!/^\/(comfy\/view\?|characters\/covers\/)/.test(url)) return json(res, 400, { error: 'Not a NIGHTDECK picture' });
+          if (b.op === 'use' && !V.some(v => v.url === url)) return json(res, 404, { error: 'That version is gone' });
+          const old = keepNow(); const was = V.find(v => v.url === url);
+          V = [old, ...V.filter(v => v.url !== url && v.url !== old.url)].slice(0, 30);
+          nd.portraits = V; nd.portraitUrl = url; nd.portraitAt = was?.at || Date.now();
+          await saveCard({ data, avatar: url, file, overwrite: true });
+        } else if (b.op === 'delete') {
+          if (!V.some(v => v.url === b.url)) return json(res, 404, { error: 'That version is gone' });
+          nd.portraits = V = V.filter(v => v.url !== b.url); trash(b.url);
+          fs.writeFileSync(f, embedCard(fs.readFileSync(f), data));
+        } else return json(res, 400, { error: 'op must be set, use, delete or list' });
+        return json(res, 200, { ok: true, versions: V });
+      } catch (e) { return json(res, 400, { error: e.message }); }
+    }
     if (p === '/api/cards/save' && r.method === 'POST') { try { return json(res, 200, { ok: true, file: await saveCard(JSON.parse(await readBody(r))) }); } catch (e) { return json(res, 400, { error: e.message }); } }
     if (p.startsWith('/api/chats/')) {
       const [charFile, id] = p.slice(11).split('/');
