@@ -174,6 +174,7 @@ function renderProgress() {
       <button class="ghost" id="stPeek">👁 Peek (spoilers)</button>
       ${s.status === 'ready' ? '<button class="ghost" id="stRedoArt">🎨 Redo art</button>' : ''}
       ${running ? '<button class="ghost" id="stPause">⏸ Pause</button>' : s.status !== 'ready' ? '<button class="ghost" id="stResume">▶ Resume</button>' : ''}
+      ${s.playable ? '<button class="ghost" id="stClone">🔁 Clone</button>' : ''}
       ${s.playable ? '<button class="primary" id="stPlay">▶ Play</button>' : ''}</div>`;
   $('#stBack').onclick = () => { ST.cur = null; renderStudio(); };
   $('#stDel').onclick = () => deleteStory(s, $('#stDel'));
@@ -182,6 +183,7 @@ function renderProgress() {
   const re = $('#stResume'); if (re) re.onclick = async () => { await stApi(`/${s.id}/start`, { method: 'POST' }); refreshStudio(); };
   const ra = $('#stRedoArt'); if (ra) ra.onclick = async () => { if (ra.dataset.armed !== '1') { ra.dataset.armed = '1'; ra.textContent = 'Repaint everything? Tap again'; return; } await stApi(`/${s.id}/rewrite`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'artdir' }) }); refreshStudio(); };
   const pl = $('#stPlay'); if (pl) pl.onclick = () => startStory(s.id);
+  const cl = $('#stClone'); if (cl) cl.onclick = () => cloneStory(s);
   if (running) ST.poll = setInterval(refreshStudio, 4000);
 }
 async function refreshStudio() {
@@ -229,11 +231,13 @@ function storyMenu(x) {
       ${plays.map(c => `<button class="pwr" data-splay="${c.file}"><b>💬 Continue: ${esc(c.name)}</b><small>${esc(c.data?.extensions?.nightdeck?.rpg?.role?.name || '')}</small></button>`).join('')}
       ${x.status === 'ready' || x.playable ? '<button class="pwr" id="smWarp"><b>💠 Warp</b><small>Recruit the cast with Stellar Jade</small></button>' : ''}
       <button class="pwr" id="smOpen"><b>${x.status === 'draft' ? '📝 Continue the brief' : '📊 Writers\' room'}</b></button>
+      ${x.playable ? '<button class="pwr" id="smClone"><b>🔁 Clone story</b><small>A fresh copy to replay from episode 1, maybe as another hero</small></button>' : ''}
     </div>`);
   const pl = $('#smPlay'); if (pl) pl.onclick = () => { closeSheet(); startStory(x.id); };
   document.querySelectorAll('[data-splay]').forEach(b => b.onclick = () => { closeSheet(); openChar(chars.find(c => c.file === b.dataset.splay)); });
   $('#smOpen').onclick = () => { closeSheet(); openStudio(x.id); };
   const sw = $('#smWarp'); if (sw) sw.onclick = () => { closeSheet(); openWarp('story:' + x.id); };
+  const sc = $('#smClone'); if (sc) sc.onclick = () => cloneStory(x);
 }
 
 // ----- start a playthrough -----
@@ -254,4 +258,22 @@ async function startStory(id) {
     extensions: { nightdeck: { cover: P.assets?.cover || null, rpg: { world: w.id, story: id, setting: `${w.name}: ${w.tagline}`, role: me, diff: w.rules?.diff || 'normal', companions: [], startMin, seasonOff } } } } };
   await fetch('/api/characters?file=' + encodeURIComponent(file), { method: 'POST', body: JSON.stringify(card) });
   await loadChars(); const c = chars.find(x => x.file === file); if (c) { await openChar(c); episodeCard(P, 1, 'start', true); }
+}
+
+// ----- 🔁 clone: the same written story (plan, cast, art) as a new entry, to replay it from the start or as another hero -----
+async function cloneStory(x) {
+  const full = await stApi('/' + x.id).catch(() => x), p = full.protagonist || {}, r = p.role || {};
+  sheet(`<h3>🔁 Clone "${esc(x.title)}"</h3><p class="hint">A copy of the whole story: every episode, the cast and the pictures. Play it again from episode 1 with different choices, or as someone else. The original and its playthroughs stay as they are.</p>
+    <label>Title<input id="clT" value="${esc(x.title + ' (replay)')}"></label>
+    <label>Your name in it<input id="clN" value="${esc(p.name || '')}"></label>
+    <label>Your role<input id="clR" value="${esc(r.name || '')}"></label>
+    <label>Who you are (one line)<input id="clC" value="${esc(r.concept || '')}"></label>
+    <div class="row end"><button class="ghost" id="clNo">Cancel</button><button class="primary" id="clGo">🔁 Clone</button></div>`);
+  $('#clNo').onclick = closeSheet;
+  $('#clGo').onclick = async () => {
+    const body = { title: $('#clT').value.trim(), protagonist: { name: $('#clN').value.trim() || p.name, role: { name: $('#clR').value.trim() || r.name, concept: $('#clC').value.trim() || r.concept } } };
+    const c = await stApi(`/${x.id}/clone`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(e => ({ error: e.message }));
+    if (!c?.id) return toast('⚠️ ' + (c?.error || 'Could not clone'));
+    closeSheet(); toast(`🔁 "${c.title}" is ready to play`); renderDeckStories(); if (ST.cur) { ST.cur = await stApi('/' + c.id); renderStudio(); }
+  };
 }

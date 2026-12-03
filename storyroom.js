@@ -517,7 +517,7 @@ function cleanTags(t, gender) {
   function planAssets(s, w) {
     const q = [], add = (o) => q.push({ ...o, done: false });
     add({ k: 'cover', label: 'Cover art' });
-    const drawn = s.bible.cast.filter(c => !c.light);
+    const drawn = s.bible.cast.filter(c => !c.light && !c.official);   // official characters keep the picture you gave them
     drawn.forEach((c, i) => add({ k: 'portrait', who: c.name, label: `Portrait ${i + 1} of ${drawn.length}` }));
     // no full-body art or sprites: nothing used them. Her body stays written in her look profile for any picture that needs it
     s.bible.episodes.forEach(e => add({ k: 'card', ep: e.n, label: `Episode ${e.n} title card` }));
@@ -534,7 +534,7 @@ function cleanTags(t, gender) {
     for (const c of (s.bible.cast || []).filter(c => !c.light && /^m(ale)?$|^man$/i.test(String(c.gender || '').trim()))) {
       c.light = true; c.image_tags = ''; if (s.assets?.queue) s.assets.queue = s.assets.queue.filter(a => a.who !== c.name || a.done); note(s, `${c.name} is a man: no more pictures for him`); save(s); }
     // older stories: give every drawn woman a look profile (age, height, build, bust...) so redone pictures follow the current rules
-    for (const c of (s.bible.cast || []).filter(c => !c.light && !(c.look && typeof c.look === 'object'))) {
+    for (const c of (s.bible.cast || []).filter(c => !c.light && !c.official && !(c.look && typeof c.look === 'object'))) {
       try {
         setLabel(cur, `Appearance profile: ${c.name}`);
         c.look = await askJSON(WRITER, `Character: ${c.name}, ${c.role || ''}, age ${c.age || 25}.\nAppearance: ${c.appearance || ''}\nTags: ${c.image_tags || ''}\n\nWrite her permanent visual profile. She is an adult woman. Keep what her appearance says; if it says nothing about her body use: ${BODY_HINT()}. Return {${BODY_FIELDS},"hair":"color, length, style","eyes":"","skin":"","face":"face shape, marks","outfit":"concrete pieces","accessories":""}`,
@@ -796,8 +796,20 @@ function cleanTags(t, gender) {
       if (cur?.id === s.id) { json(res, 409, { error: 'busy' }); return true; }
       const KEYS = { artdir: ['art'], concept: ['concept'], outline: ['outline'], cast: ['elements', 'cast'], foes: ['foes'], episodes: ['episodes'], tableread: ['review'] };
       s.bible ||= {}; for (const k of STAGES.slice(STAGES.indexOf(st))) for (const x of (KEYS[k] || [])) delete s.bible[x];
-      if (STAGES.indexOf(st) <= STAGES.indexOf('assets')) s.assets = null; s.playable = false; s.status = 'writing';
+      if (STAGES.indexOf(st) <= STAGES.indexOf('assets')) s.assets = null;
+      if (['artdir', 'assets'].includes(st)) s.art = { ...(s.art || {}), skip: false };   // asking for the art means: paint it now
+      s.playable = STAGES.indexOf(st) > STAGES.indexOf('tableread') && !!s.bible.episodes?.length; s.status = 'writing';   // a written story stays playable while it is painted
       s.job = { stage: st }; save(s); run(s.id); json(res, 200, { ok: true }); return true;
+    }
+    if (act === 'clone' && r.method === 'POST') {   // a copy of the whole story to play again from the start (or with another hero); the original and its playthroughs stay
+      const b = await body().catch(() => ({}));
+      const c = JSON.parse(JSON.stringify(s)); c.id = 's' + Date.now().toString(36); c.created = Date.now(); c.clonedFrom = s.id;
+      c.title = String(b.title || '').trim().slice(0, 120) || `${s.title} (copy)`;
+      if (b.protagonist && typeof b.protagonist === 'object') c.protagonist = { ...(s.protagonist || {}), ...b.protagonist, role: { ...(s.protagonist?.role || {}), ...(b.protagonist.role || {}) } };
+      if (['writing', 'painting', 'queued'].includes(c.status)) c.status = c.playable ? 'ready' : 'paused';
+      delete c.repainting; delete c.retries; delete c.retryAt; delete c.shelve;
+      c.log = [...(c.log || []).slice(-20), { t: Date.now(), msg: `Cloned from "${s.title}"` }];
+      save(c); json(res, 200, summary(c)); return true;
     }
     if (!act && r.method === 'DELETE') {
       if (cur?.id === s.id) cur.stop = true; DELETED.add(s.id); { const i = line.indexOf(s.id); if (i >= 0) line.splice(i, 1); }
