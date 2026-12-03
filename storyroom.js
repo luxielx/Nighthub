@@ -548,6 +548,40 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
       return r?.name ? (r.subfolder ? r.subfolder + '/' + r.name : r.name) : null;
     } catch (e) { log('Story room: face reference upload failed: ' + e.message); return null; }
   }
+  // ----- picture versions: a redo keeps the old picture, so you can switch back or delete the ones you don't like -----
+  function assetUrl(s, a) {
+    const A = s.assets || {};
+    if (a.k === 'cover') return A.cover || null;
+    if (a.k === 'portrait') return (s.bible?.cast || []).find(c => c.name === a.who)?.portrait || null;
+    if (a.k === 'card') return A.cards?.[a.ep] || null;
+    if (a.k === 'location') return A.locations?.[a.loc] || null;
+    if (a.k === 'foe') return A.foes?.[a.who] || null;
+    if (a.k === 'cg') return a.url || (A.gallery || []).find(g => +g.ep === +a.ep && g.i === a.i)?.url || null;
+    return null;
+  }
+  async function setAssetUrl(s, a, url) {
+    const A = s.assets ||= {};
+    if (a.k === 'cover') A.cover = url;
+    else if (a.k === 'card') (A.cards ||= {})[a.ep] = url;
+    else if (a.k === 'location') (A.locations ||= {})[a.loc] = url;
+    else if (a.k === 'foe') (A.foes ||= {})[a.who] = url;
+    else if (a.k === 'cg') { a.url = url; const g = (A.gallery || []).find(g => +g.ep === +a.ep && g.i === a.i); if (g) g.url = url; }
+    else if (a.k === 'portrait') {
+      const c = (s.bible?.cast || []).find(c => c.name === a.who); if (!c) throw new Error('She is not in the cast any more');
+      c.portrait = url;
+      A.faces ||= {}; A.faces[c.name] = await asFaceRef(url, `story_${s.id}_${safe(c.name).replace(/\s+/g, '_')}.png`) || A.faces[c.name];
+      // her character card keeps its text (your edits too); only the picture changes
+      if (c.file && /\.png$/i.test(c.file) && ctx.cardFromPng) {
+        const f = path.join(CHARS, safe(c.file));
+        const data = fs.existsSync(f) ? ctx.cardFromPng(fs.readFileSync(f)) : null;
+        if (data) c.file = await saveCard({ data, avatar: url, file: c.file, overwrite: true });
+      }
+    }
+  }
+  function keepVersion(a, prev) {   // the picture being replaced goes on the version list (newest first)
+    if (!prev?.url) return;
+    a.versions = [prev, ...(a.versions || []).filter(v => v.url !== prev.url)].slice(0, 30);
+  }
   function addSceneArt(s) {
     s.art = { ...(s.art || {}), cg: true }; s.assets ||= {}; s.assets.queue ||= [];
     const have = new Set(s.assets.queue.filter(x => x.k === 'cg').map(x => x.ep + ':' + x.i)); let n = 0;
@@ -605,6 +639,7 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
     for (const a of s.assets.queue) { curAsset = a; if (cur?.sceneArt && cur.id === s.id) { cur.sceneArt = false; if (addSceneArt(s)) save(s); }
       if (a.done) continue;
       note(s, a.label);
+      const prevPic = (() => { const u = assetUrl(s, a); return u ? { url: u, at: a.paintedAt || null, pos: a.lastPos || '', neg: a.lastNeg || '', style: a.artStyle?.name || '' } : null; })();
       try {
         if (a.k === 'cover') { s.assets.cover = await paint(s, 'image', sdxl(s, `key visual, dramatic, cinematic lighting, ${s.bible.cast.filter(c => c.importance === 'main').slice(0, 2).map(c => c.image_tags).join(', ')}, ${tone}`, 832, 1216)); }
         else if (a.k === 'portrait') {
@@ -627,6 +662,8 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
         else if (a.k === 'cg') { const e = s.bible.episodes[a.ep - 1], ks = e.key_scenes[a.i]; const lead = (ks.who || []).map(castBy).find(Boolean);
           const url = await paint(s, lead && s.assets.faces[lead.name] ? 'imageface' : 'image', sdxl(s, `${ks.art || ks.scene}, ${lead ? lead.image_tags + ', ' + sig(s, lead.name) : ''}cinematic, dramatic lighting`, 1216, 832, lead && s.assets.faces[lead.name]));
           s.assets.gallery = s.assets.gallery.filter(g => !(g.ep === a.ep && (g.i === a.i || g.scene === ks.scene))); s.assets.gallery.push({ ep: a.ep, i: a.i, scene: ks.scene, url, who: (ks.who || []).filter(Boolean) }); a.url = url; }
+        if (prevPic && prevPic.url !== assetUrl(s, a)) keepVersion(a, prevPic);
+        a.paintedAt = Date.now();
         a.done = true; delete a.redo; delete a.restyle; delete a.editPos; delete a.editNeg;
       } catch (e) { if (e.pause) throw e; a.done = true; a.failed = String(e.message).slice(0, 120); log(`Story room: ${a.label} failed: ${e.message}`); }
       save(s);
@@ -745,6 +782,30 @@ function tuneShot(wf, shot) {   // scenery needs fewer steps; close-ups a touch 
       failed.forEach(a => { a.done = false; delete a.failed; });
       s.job ||= {}; s.job.stage = 'assets'; s.repainting = true; s.status = cur ? 'queued' : 'writing'; save(s); runSoon(s.id);
       json(res, 200, { ...summary(s), repaint: failed.length }); return true;
+    }
+    if (act === 'version' && r.method === 'POST') {   // { qi, url, op: 'use' | 'delete' }: switch a picture back to an older version, or delete one
+      const b = await body().catch(() => ({})), Q = s.assets?.queue || [], a = Q[+b.qi];
+      if (!a) { json(res, 404, { error: 'No such picture' }); return true; }
+      if (cur?.id === s.id || (a.redo && !a.done)) { json(res, 409, { error: 'The writers\' room is painting this story right now: try again when it is done' }); return true; }
+      const curUrl = assetUrl(s, a), now = { url: curUrl, at: a.paintedAt || null, pos: a.lastPos || '', neg: a.lastNeg || '', style: a.artStyle?.name || '' };
+      const V = a.versions || [], v = V.find(x => x.url === b.url);
+      const use = async (x) => {   // x becomes the picture in use; the current one goes on the list
+        await setAssetUrl(s, a, x.url);
+        a.versions = [now, ...V.filter(y => y.url !== x.url && y.url !== curUrl)].filter(y => y.url);
+        a.lastPos = x.pos || ''; a.lastNeg = x.neg || ''; a.paintedAt = x.at || null;
+      };
+      try {
+        if (b.op === 'use') { if (!v) { json(res, 404, { error: 'That version is gone' }); return true; } await use(v); }
+        else if (b.op === 'delete') {
+          if (b.url === curUrl) {   // deleting the one in use: the newest older one takes its place
+            if (!V.length) { json(res, 400, { error: 'It is the only picture: make a new one first' }); return true; }
+            await use(V[0]); a.versions = a.versions.filter(y => y.url !== curUrl);
+          } else if (v) a.versions = V.filter(y => y.url !== b.url);
+          else { json(res, 404, { error: 'That version is gone' }); return true; }
+          try { if (ctx.trashUrls) ctx.trashUrls([b.url], 'story_' + s.id + '_versions'); } catch (e) {}
+        } else { json(res, 400, { error: 'op must be use or delete' }); return true; }
+      } catch (e) { json(res, 500, { error: e.message }); return true; }
+      save(s); json(res, 200, { ok: true, url: assetUrl(s, a), versions: a.versions || [] }); return true;
     }
     if (act === 'fill') {   // older stories: what newer features are missing (look profiles, full-body art, sprites cut from it) and queue just those
       const drawn = (s.bible?.cast || []).filter(c => !c.light && c.portrait), Q = s.assets?.queue;

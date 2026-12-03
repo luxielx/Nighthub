@@ -1280,7 +1280,7 @@ try { const ED = path.join(CHARS, 'expressions'), T = path.join(ROOT, 'data', 't
     try { if (!fs.readdirSync(dir).length) fs.rmdirSync(dir); } catch (e) {} }
   if (n) log(`Moved ${n} old expression/sticker pictures to data/trash/expressions`);
 } catch (e) { log('Expression cleanup: ' + e.message); }
-setTimeout(() => { try { STORY = require('./storyroom')({ lqAhead, queuePaused: () => QP.on, silent: () => QP.silent, silentGap, trashUrls: (urls, tag) => trashComfyUrls(urls, tag), ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
+setTimeout(() => { try { STORY = require('./storyroom')({ lqAhead, queuePaused: () => QP.on, silent: () => QP.silent, silentGap, trashUrls: (urls, tag) => trashComfyUrls(urls, tag), cardFromPng, ROOT, CFG, req, ensure, stop, svc, addJob, jobs, saveCard, fetchLocal, log, sleep, safe, CHARS, STYLES, storyBrain, brainIs, addonReady: (id) => { const a = ADDONS.find(x => x.id === id); return !!a && addonInstalled(a); } }); } catch (e) { log('Story room failed to load: ' + e.message); } }, 0);
 const server = http.createServer(async (r, res) => {
   try {
     const u = new URL(r.url, 'http://127.0.0.1');
