@@ -40,8 +40,8 @@ const TAG_CATS = [   // first match wins; anything else is "Additional"
 const TAG_ORDER = ['char', 'style', 'hair', 'eyes', 'face', 'body', 'outfit', 'pose', 'scene', 'other'];
 function tagCat(t, styleSet) {
   const k = tagKey(weightOf(t).tag);
-  if (styleSet?.has(k)) return 'style';
   if (/^\d+(girl|boy|other)s?$|^solo$|^adult$|^mature (female|woman)$/.test(k)) return 'char';
+  if (styleSet?.has(k)) return 'style';
   if (/\b(face focus|close.up|portrait|upper body|full body|cowboy shot|head and shoulders)\b/.test(k)) return 'pose';
   for (const [id, , re] of TAG_CATS) if (re.test(k)) return id;
   return 'other';
@@ -107,7 +107,7 @@ const _sdxlWFdup = sdxlWF;
 sdxlWF = function (...a) { const wf = _sdxlWFdup(...a); try { for (const id of ['6', '7']) if (wf?.[id]?.inputs?.text) wf[id].inputs.text = cleanTags(wf[id].inputs.text); } catch (e) {} return wf; };
 
 // a face portrait is about HER: drop held props, lower-body clothes and scenery words from her look tags
-const PORTRAIT_DROP_C = /\b(aesthetic|aura|vibe|atmosphere|cart|vendor|stall|staff|wand|sword|katana|knife|dagger|gun|pistol|rifle|weapon|blade|spear|shield|bag|backpack|briefcase|holding|wielding|carrying|boots?|shoes?|sneakers|heels|sandals|pants|trousers|jeans|cargo|skirt|shorts|socks|stockings|thighhighs|pantyhose|legs?|ankles?|feet|knees?|background|scenery|street|city|room|forest|laboratory|lab|office|tavern|castle|building|vehicle)\b/i;
+const PORTRAIT_DROP_C = /\b(aesthetic|aura|vibe|atmosphere|cart|vendor|stall|staff|wand|sword|katana|knife|dagger|gun|pistol|rifle|weapon|blade|spear|shield|bag|backpack|briefcase|holding|wielding|carrying|boots?|shoes?|sneakers|heels|sandals|pants|trousers|jeans|cargo|skirt|shorts|socks|stockings|thighhighs|pantyhose|legs?|ankles?|feet|knees?|background|scenery|street|city|room|forest|laboratory|lab(?! coat)|office|tavern|castle|building|vehicle)\b/i;
 const portraitClean = (t) => splitTags(t).filter(x => !PORTRAIT_DROP_C.test(x)).join(', ');
 // adults only: child words never stay in a positive prompt
 const _sdxlWFadult = sdxlWF;
