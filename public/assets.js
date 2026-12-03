@@ -98,10 +98,14 @@ async function askRedo(qi) {
   const notes = a.k === 'body' ? [`Her full-body art is drawn from her face close-up, so her face stays the same. It is her big gacha card, and her sprite (VN view, battles) is cut out of it.`, rel.length ? 'Her sprite is cut from this picture: redo it too so it matches.' : ''] : a.k === 'portrait' ? [`It is ${a.who}'s card picture (Home, chats, gacha), and her face reference.`, rel.length ? `${rel.length} other pictures were drawn from her current face (full body, sprite, stickers, expressions, scenes). After a new face they will not match her any more.` : ''] : [REDO_NOTE[a.k] || ''];
   // the same picture window as every other picture (genDialog), with this redo's last prompt, style and the related pictures
   const art0 = a.artStyle || s.artStyle || { model: s.art?.style || S.style || 'anime' }, key = (x) => JSON.stringify([x?.model || '', x?.tags || '', x?.neg || '', x?.preset || '']);
-  const o = await genDialog({ kind: 'image', ctx: 'story', title: `🔁 Make a new ${what}`, base: a.lastPos || '', neg: a.lastNeg || '', final: true, art: art0, style: art0.model, ideas: false,
+  // no saved prompt (a picture taken from the gallery, an old story): every picture carries its own recipe, so start from that
+  let pos0 = a.lastPos || '', neg0 = a.lastNeg || '', fromPng = false;
+  if (!pos0) { const now = assetNow(s, a); const pr = now && typeof pngPrompt === 'function' ? await pngPrompt(now).catch(() => null) : null;
+    if (pr?.['6']?.inputs?.text) { pos0 = pr['6'].inputs.text; neg0 = String(pr['7']?.inputs?.text || '').replace(/^(embedding:\S+,\s*)+/, ''); fromPng = true; } }
+  const o = await genDialog({ kind: 'image', ctx: 'story', title: `🔁 Make a new ${what}`, base: pos0, neg: neg0, final: true, art: art0, style: art0.model, ideas: false,
     hide: ['size', 'count', 'face'], size: ['card', 'location', 'cg'].includes(a.k) ? '1216x832' : '832x1216', go: '🔁 Make a new one',
     notes: [...notes, 'The old picture is kept: 🕘 on it switches back, or deletes the ones you don\'t want. The story stays playable; the new one is painted in the background (it waits while you chat).',
-      a.lastPos ? 'The prompt below is exactly what was sent last time. Change anything; the art style swaps its own words.' : 'Not painted yet: leave the prompt as it is to build it automatically, or write your own.'],
+      a.lastPos ? 'The prompt below is exactly what was sent last time. Change anything; the art style swaps its own words.' : fromPng ? 'The prompt below is the one saved inside the picture in use. Change anything.' : 'No saved prompt: leave it as it is to build it automatically, or write your own.'],
     extra: rel.length ? `<label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" data-gx="rel" checked> Also redo the ${rel.length} related picture${rel.length > 1 ? 's' : ''} so ${a.k === 'body' ? 'it matches' : 'they match her new face'}</label>` : '' });
   if (!o) return;
   const items = [qi, ...(o.extra?.rel ? rel : [])];
@@ -111,7 +115,7 @@ async function askRedo(qi) {
   const refs = {};
   try { if (o.poseUrl) refs.pose = (await uploadToComfy(o.poseUrl)).name; if (o.styleUrl) refs.styleRef = (await uploadToComfy(o.styleUrl)).name; } catch (e) {}
   const fxs = o.fx ? Object.fromEntries(items.map(i => [i, { ...o.fx, ...refs }])) : undefined;
-  const posCh = o.posEdited || (a.lastPos && o.pos !== a.lastPos), negCh = o.negEdited || (a.lastNeg && o.neg !== a.lastNeg);
+  const posCh = o.posEdited || fromPng || (a.lastPos && o.pos !== a.lastPos), negCh = o.negEdited || fromPng || (a.lastNeg && o.neg !== a.lastNeg);
   const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, styles, fxs, prompts: posCh || negCh ? { [qi]: { pos: posCh ? o.pos : '', neg: negCh ? o.neg : '' } } : undefined }) }).then(r => r.json()).catch(() => ({}));
   toast(j.repaint ? `🔁 ${j.repaint} picture${j.repaint > 1 ? 's' : ''} queued next in the Control hub (a story being written steps aside). I'll tell you when they are done.` : 'Could not queue it');
   REDO_WATCH[id] = s.title; if ($('#assetScr')) openStoryAssets(id);
@@ -127,9 +131,14 @@ setInterval(async () => {
 }, 15000);
 
 // ----- 🕘 versions of one picture: use an older one again, or delete the ones you don't like -----
+// the picture a story job shows right now (same rule as the server's assetUrl)
+function assetNow(s, a) {
+  const A = s.assets || {};
+  return a.k === 'cover' ? A.cover : a.k === 'portrait' ? (s.cast || []).find(c => c.name === a.who)?.portrait : a.k === 'card' ? A.cards?.[a.ep] : a.k === 'location' ? A.locations?.[a.loc] : a.k === 'foe' ? A.foes?.[a.who] : a.k === 'cg' ? (a.url || (A.gallery || []).find(g => +g.ep === +a.ep && g.i === a.i)?.url) : null;
+}
 function openVersions(qi) {
   const { id, s } = ASSET_CUR || {}; if (!s) return; const a = s.assets.queue[qi]; if (!a) return;
-  const urlNow = a.k === 'cover' ? s.assets.cover : a.k === 'portrait' ? (s.cast || []).find(c => c.name === a.who)?.portrait : a.k === 'card' ? s.assets.cards?.[a.ep] : a.k === 'location' ? s.assets.locations?.[a.loc] : a.k === 'foe' ? s.assets.foes?.[a.who] : a.k === 'cg' ? (a.url || (s.assets.gallery || []).find(g => +g.ep === +a.ep && g.i === a.i)?.url) : null;
+  const urlNow = assetNow(s, a);
   const what = a.k === 'portrait' ? `${a.who}'s portrait` : (a.label || a.k);
   const call = (op) => async (url) => {
     const j = await fetch(`/api/stories/${id}/version`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qi, url, op }) }).then(r => r.json());
