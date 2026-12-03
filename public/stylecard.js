@@ -193,7 +193,7 @@ function artSwap(posEl, negEl, from, to) {   // replace one art style's tags (an
 }
 const _genDialogFinal = genDialog;
 genDialog = function (opts = {}) {
-  const p = _genDialogFinal(opts);
+  const p = _genDialogFinal(opts); let prevArt = null;
   if (opts.kind === 'video') return p;
   try {
     const sh = document.getElementById('sheet'), row = sh?.querySelector('.row.wrap'), head = sh?.querySelector('.optshead'), fxd = sh?.querySelector('#gdFxD');
@@ -203,12 +203,16 @@ genDialog = function (opts = {}) {
       artD.innerHTML = '<summary>🎨 Art style / model <small class="hint" id="gdArtLbl"></small></summary><div id="gdArt"></div>';
       head.before(top); top.append(row, artD); if (fxd) top.append(fxd);
       const c = opts.char || (opts.ctx === 'chat' && typeof who === 'function' && cur ? who() : null);
-      const A0 = (c && typeof artStyleOf === 'function' ? artStyleOf(c) : null) || S.artStyle || null;
+      const A0 = opts.art || (c && typeof artStyleOf === 'function' ? artStyleOf(c) : null) || S.artStyle || null;
       const v = JSON.parse(JSON.stringify(A0 || { model: $('#gdStyle').value }));
       let prev = { model: $('#gdStyle').value };
-      if (v.model && v.model !== $('#gdStyle').value && typeof modelOk === 'function' && modelOk(v.model)) { $('#gdStyle').value = v.model; $('#gdStyle').onchange?.(); prev.model = v.model; }
-      if (v.tags || v.neg) { artSwap($('#gdPos'), $('#gdNeg'), prev, { ...v, model: $('#gdStyle').value }); }
+      if (opts.final && opts.base) { if (v.model && modelOk(v.model)) $('#gdStyle').value = v.model; }   // a redo's prompt already holds its style words: don't add them twice
+      else {
+        if (v.model && v.model !== $('#gdStyle').value && typeof modelOk === 'function' && modelOk(v.model)) { $('#gdStyle').value = v.model; $('#gdStyle').onchange?.(); prev.model = v.model; }
+        if (v.tags || v.neg) { artSwap($('#gdPos'), $('#gdNeg'), prev, { ...v, model: $('#gdStyle').value }); }
+      }
       prev = JSON.parse(JSON.stringify({ ...v, model: $('#gdStyle').value }));
+      prevArt = () => JSON.parse(JSON.stringify(prev));
       const lbl = () => { const l = $('#gdArtLbl'); if (l) l.textContent = `· ${typeof artLabel === 'function' ? artLabel({ ...prev }) : prev.model}`; };
       lbl();
       artPicker($('#gdArt'), v, { title: 'Art style for this picture', onChange: (nv) => {
@@ -218,5 +222,5 @@ genDialog = function (opts = {}) {
       $('#gdStyle').addEventListener('change', () => { prev.model = $('#gdStyle').value; });
     }
   } catch (e) { console.warn('final prompt layout', e); }
-  return p.then(o => { if (o) o.fx = { ...(o.fx || {}), noArtStyle: true }; return o; });   // its tags are already in the prompt you approved
+  return p.then(o => { if (o) { o.fx = { ...(o.fx || {}), noArtStyle: true }; o.art = typeof prevArt === 'function' ? prevArt() : null; } return o; });   // its tags are already in the prompt you approved
 };

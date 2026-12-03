@@ -156,7 +156,7 @@ async function aiPerson(w, sketch) {
     `"look":{${BODY_FIELDS},"hair":"color, length, style","eyes":"","skin":"","face":"","outfit":"concrete pieces","accessories":""},` +
     `"first_mes":"their opening line when meeting the player: *action* and \\"dialogue\\", 2-3 sentences"}\nWomen differ in body and vibe (petite and cute, tall, curvy, mature…). Unless the sketch says otherwise she is: ${BODY_HINT()}.`, 700, 0.85);
 }
-async function makeFullCharacter(w, npc, withPortrait, onStep) {
+async function makeFullCharacter(w, npc, withPortrait, onStep) {   // withPortrait: true = paint it now, 'ask' = open the picture window first
   onStep?.('Writing character…');
   const p = await aiPerson(w, npc);
   const age = Math.max(18, parseInt(p.age, 10) || 25);
@@ -166,9 +166,8 @@ async function makeFullCharacter(w, npc, withPortrait, onStep) {
   let avatar = null;
   if (withPortrait) {
     onStep?.('Painting portrait…');
-    const styleId = styleById(S.style).id, tags = [lookTags(data.extensions.nightdeck.look), data.extensions.nightdeck.image_tags].filter(Boolean).join(', ');
-    const res = await runImages({ pos: `${stylePos(styleId)}, solo, ${typeof portraitClean === 'function' ? portraitClean(tags) : tags}, (close-up, portrait, head and shoulders, face focus:1.2), looking at viewer, detailed eyes, simple background`, neg: styleNeg(styleId), w: 832, h: 1216, count: 1, style: styleId }, () => {});
-    avatar = res[0]?.url || null;
+    const tags = [lookTags(data.extensions.nightdeck.look), data.extensions.nightdeck.image_tags].filter(Boolean).join(', ');
+    avatar = await paintPortrait({ name: data.name, tags, girl: false, ask: withPortrait === 'ask' });
   }
   onStep?.('Saving…');
   const r = await fetch('/api/cards/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, avatar, file: npc.file || null, overwrite: !!npc.file }) }).then(r => r.json());
@@ -238,9 +237,9 @@ async function openRoster() {
     <div class="row"><input id="npcNew" placeholder="Add someone: name, role (e.g. Mira, blacksmith's daughter)" style="flex:1"><button class="ghost" id="npcAdd">＋ Add</button></div>`);
   const busyBtn = (b, t) => { b.disabled = true; b.textContent = t; };
   document.querySelectorAll('[data-full]').forEach(b => b.onclick = async () => { const i = +b.dataset.full; busyBtn(b, 'Working…');
-    try { await makeFullCharacter(w, w.npcs[i], true, (t) => { const s = $('#npcst' + i); if (s) s.textContent = t; }); toast(`✓ ${w.npcs[i].name} is now a full character`); openRoster(); } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; b.textContent = '✨ Make full character'; } });
+    try { await makeFullCharacter(w, w.npcs[i], 'ask', (t) => { const s = $('#npcst' + i); if (s) s.textContent = t; }); toast(`✓ ${w.npcs[i].name} is now a full character`); openRoster(); } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; b.textContent = '✨ Make full character'; } });
   document.querySelectorAll('[data-port]').forEach(b => b.onclick = async () => { const i = +b.dataset.port; busyBtn(b, 'Painting…');
-    try { await makeFullCharacter(w, w.npcs[i], true, (t) => { const s = $('#npcst' + i); if (s) s.textContent = t; }); openRoster(); } catch (e) { toast('⚠️ ' + e.message); } });
+    try { await makeFullCharacter(w, w.npcs[i], 'ask', (t) => { const s = $('#npcst' + i); if (s) s.textContent = t; }); openRoster(); } catch (e) { toast('⚠️ ' + e.message); } });
   document.querySelectorAll('[data-party]').forEach(b => b.onclick = () => { const n = w.npcs[+b.dataset.party]; const h = R(); h.party ||= [];
     if (party.has(n.name.toLowerCase())) h.party = h.party.filter(x => x.toLowerCase() !== n.name.toLowerCase());
     else { if (h.party.length >= 3) return toast('Party is full (3 companions)'); h.party.push(n.name); chatState.director = { text: `${n.name} agrees to travel with ${S.user} from now on. Show it briefly.`, keep: false }; }

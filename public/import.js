@@ -101,9 +101,8 @@ async function impCharacter(card, image, info, o, step) {
   if (o.repaint || !image) {
     step('Painting her face close-up in NIGHTDECK style…');
     if (image) addToGallery?.([{ kind: 'img', url: image, prompt: 'original card picture' }], c.file);
-    const styleId = styleById(S.style).id, tags = await charTags(c);
-    const res = await runImages({ pos: `${stylePos(styleId)}, solo, 1girl, ${typeof portraitClean === 'function' ? portraitClean(tags) : tags}, (close-up, portrait, head and shoulders, face focus:1.2), looking at viewer, detailed eyes, simple background`, neg: styleNeg(styleId) + ', ' + LOOK_NEG, w: 832, h: 1216, count: 1, style: styleId }, () => {});
-    if (res[0]?.url) { const s2 = await fetch('/api/cards/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: c.data, avatar: res[0].url, file: c.file, overwrite: true }) }).then(r => r.json()); if (s2.error) step('  ' + s2.error); }
+    const url = await paintPortrait({ name: c.name, tags: await charTags(c), neg: LOOK_NEG });
+    if (url) { const s2 = await fetch('/api/cards/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: c.data, avatar: url, file: c.file, overwrite: true }) }).then(r => r.json()); if (s2.error) step('  ' + s2.error); }
     await loadChars(); c = chars.find(x => x.file === r.file) || c;
   }
   if (o.world) {

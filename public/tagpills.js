@@ -1,5 +1,5 @@
 // ---------- 🏷 prompt pills: every prompt / negative prompt in a picture window shows as tags you tap to remove or type to add ----------
-const PILL_IDS = ['gdPos', 'gdNeg', 'redoPos', 'redoNeg', 'rpPos', 'rpNeg', 'stcTags', 'stcNeg', 'seTags', 'seNeg'];
+const PILL_IDS = ['gdPos', 'gdNeg', 'rpPos', 'rpNeg', 'stcTags', 'stcNeg', 'seTags', 'seNeg'];
 function splitTags(t) {   // commas and new lines, but not inside (weights:1.2) or [brackets]
   const out = []; let cur = '', d = 0;
   for (const ch of String(t || '')) {

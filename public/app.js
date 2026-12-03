@@ -796,12 +796,27 @@ function fxPanel(root, getStyle) {
     if (el.type === 'checkbox') { if (!el.checked) o[k] = false; } else if (el.value !== '') o[k] = el.type === 'number' ? +el.value : el.value; }); return o; };
   return { render, refs, fx: () => ({ ...Object.fromEntries(FXL.map(([k]) => [k, !!q(k)?.checked])), ...tune() }) };
 }
-function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '832x1216', count = 1, char = null, go = null, neg = '', ideas = true, style = null }) {
+// her face close-up: the one portrait prompt (world characters, imported cards); story portraits build theirs on the server the same way
+function portraitBody(tags, girl = true) {
+  return `solo, ${girl ? '1girl, ' : ''}${typeof portraitClean === 'function' ? portraitClean(tags) : tags}, (close-up, portrait, head and shoulders, face focus:1.2), looking at viewer, detailed eyes, simple background`;
+}
+function portraitPrompt(styleId, tags, girl = true) { return `${stylePos(styleId)}, ${portraitBody(tags, girl)}`; }
+// paint her portrait: ask = open the picture window first (a button you pressed), else straight away (a batch you ticked)
+async function paintPortrait({ name, tags, girl = true, neg = '', ask = false, char = null }) {
+  const styleId = styleById(S.style).id;
+  let o = { pos: portraitPrompt(styleId, tags, girl), neg: styleNeg(styleId) + (neg ? ', ' + neg : ''), w: 832, h: 1216, count: 1, style: styleId };
+  if (ask) { o = await genDialog({ kind: 'image', ctx: 'portrait', title: `🎨 ${name ? name + "'s portrait" : 'Portrait'}`, base: portraitBody(tags, girl), neg, size: '832x1216', hide: ['count', 'face'], ideas: false, go: '🎨 Paint her portrait' }); if (!o) return null; o.count = 1; }
+  const res = await runImages(o, () => {}); return res[0]?.url || null;
+}
+// the ONE picture window: every place that makes or remakes a picture opens this (redos too).
+// final: base/neg are the exact prompts (a redo's last prompt), not a description to put the style words in front of
+// hide: ['size','count','face'] for callers that decide those; notes: hint lines; extra: html with [data-gx] inputs, read back into o.extra
+function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '832x1216', count = 1, char = null, go = null, neg = '', ideas = true, style = null, final = false, hide = [], notes = [], extra = '', art = null }) {
   return new Promise((resolve) => {
     const isVid = kind === 'video';
     let styleId = isVid ? null : style && STY.find(x => x.id === style && x.installed) ? style : (char && S.charStyle?.[char.file] && STY.find(x => x.id === S.charStyle[char.file] && x.installed) ? S.charStyle[char.file] : preferredStyle(ctx));
     const fullPos = (p) => isVid ? `${p}${p && !/[.,]\s*$/.test(p) ? ', ' : ''}${S.vidPos}` : `${stylePos(styleId)}, ${p}`;
-    sheet(`<h3>${esc(title || (isVid ? '🎬 Make a video' : '🎨 Make a picture'))}</h3>
+    sheet(`<h3>${esc(title || (isVid ? '🎬 Make a video' : '🎨 Make a picture'))}</h3>${(notes || []).filter(Boolean).map(n => `<p class="hint">• ${esc(n)}</p>`).join('')}
       <div class="optshead"><span class="hint">✨ AI ideas for this ${ctx === 'chat' ? 'scene' : 'prompt'}</span><button class="ghost sm" id="gdMore">↻ More ideas</button></div>
       <div id="gdOpts" class="opts"></div>
       <label class="glabel">Prompt <small>(what you want: edit freely)</small><textarea id="gdPos" rows="6"></textarea></label>
@@ -813,14 +828,16 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
           <label>Decode <select id="gdDec"><option value="fast" ${addonOk('fastvae') ? 'selected' : 'disabled'}>⚡ Fast (seconds)${addonOk('fastvae') ? '' : ' (install in Settings)'}</option><option value="best" ${addonOk('fastvae') ? '' : 'selected'}>Best quality (~3 min)</option></select></label>
           <label class="switch"><input type="checkbox" id="gdSmooth" ${addonOk('rife') ? 'checked' : 'disabled'}><span></span> Smooth 48 fps</label>`
         : `<label>Style <select id="gdStyle">${styleOptions(styleId)}</select></label>
-          <label>Shape <select id="gdSize"><option value="832x1216">Portrait</option><option value="1216x832">Landscape</option><option value="1024x1024">Square</option></select></label>
-          <label>How many <select id="gdCount"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
-          ${(char || (ctx === 'chat' && who()))?.avatar ? `<label class="switch" title="Uses her avatar as a face reference"><input type="checkbox" id="gdFace" ${addonOk('face') ? 'checked' : 'disabled'}><span></span> Keep her face${addonOk('face') ? '' : ' (install in Settings)'}</label>` : ''}`}
+          <label ${hide.includes('size') ? 'hidden' : ''}>Shape <select id="gdSize"><option value="832x1216">Portrait</option><option value="1216x832">Landscape</option><option value="1024x1024">Square</option></select></label>
+          <label ${hide.includes('count') ? 'hidden' : ''}>How many <select id="gdCount"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+          ${!hide.includes('face') && (char || (ctx === 'chat' && who()))?.avatar ? `<label class="switch" title="Uses her avatar as a face reference"><input type="checkbox" id="gdFace" ${addonOk('face') ? 'checked' : 'disabled'}><span></span> Keep her face${addonOk('face') ? '' : ' (install in Settings)'}</label>` : ''}`}
         <button class="ghost sm" id="gdReset" title="Use your default prompts">Reset to defaults</button>
       </div>
       ${isVid ? '' : fxPanelHtml('gdFxD')}
+      ${extra ? `<div class="gdextra">${extra}</div>` : ''}
       <div class="row end"><button class="ghost" id="gdCancel">Cancel</button><button class="primary" id="gdGo">${go || (isVid ? '🎬 Animate' : '🎨 Generate')}</button></div>`, 'gen');
-    $('#gdPos').value = fullPos(base); $('#gdNeg').value = isVid ? S.vidNeg : styleNeg(styleId) + (neg ? ', ' + neg : '');
+    $('#gdPos').value = final && base ? base : fullPos(base); $('#gdNeg').value = final && neg ? neg : isVid ? S.vidNeg : styleNeg(styleId) + (neg ? ', ' + neg : '');
+    let posEdited = false, negEdited = false; $('#gdPos').addEventListener('input', () => posEdited = true); $('#gdNeg').addEventListener('input', () => negEdited = true);
     const FXP = isVid ? null : fxPanel($('#gdFxD'), () => styleId);
     if (!isVid) {
       FXP.render();
@@ -837,12 +854,14 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
     $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') finish(null); };
     $('#gdReset').onclick = () => { $('#gdNeg').value = isVid ? S.vidNeg : styleNeg(styleId); const p = $('#gdPos').value; if (!isVid && !p.startsWith(stylePos(styleId))) $('#gdPos').value = fullPos(p); };
     $('#gdGo').onclick = () => {
-      const o = { pos: $('#gdPos').value.trim(), neg: $('#gdNeg').value.trim() };
+      const o = { pos: $('#gdPos').value.trim(), neg: $('#gdNeg').value.trim(), posEdited, negEdited, extra: {} };
+      document.querySelectorAll('#sheet [data-gx]').forEach(el => o.extra[el.dataset.gx] = el.type === 'checkbox' ? el.checked : el.value);
       if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number); o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.turbo = $('#gdTurbo').value === '1'; o.hq = $('#gdTurbo').value === 'hq'; o.smooth = $('#gdSmooth').checked; o.fastDecode = $('#gdDec').value === 'fast'; }
       else {
         [o.w, o.h] = $('#gdSize').value.split('x').map(Number); o.count = +$('#gdCount').value; o.style = styleId; o.fx = FXP.fx(); o.poseUrl = FXP.refs.pose; o.styleUrl = FXP.refs.style;
         if ($('#gdFace')?.checked) o.face = char || who();
-        if (ctx === 'chat' && cur) { S.charStyle = { ...(S.charStyle || {}), [cur.file]: styleId }; } else if (char) { S.charStyle = { ...(S.charStyle || {}), [char.file]: styleId }; } else if (ctx === 'studio') S.style = styleId;
+        if (ctx === 'story') {}   // a story picture's redo: the story keeps its own style, your defaults stay
+        else if (ctx === 'chat' && cur) { S.charStyle = { ...(S.charStyle || {}), [cur.file]: styleId }; } else if (char) { S.charStyle = { ...(S.charStyle || {}), [char.file]: styleId }; } else if (ctx === 'studio') S.style = styleId;
         saveSettings(); renderStyles();
       }
       finish(o);
@@ -854,7 +873,7 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
         const opts = await aiOptions(kind, ctx, base);
         if (done) return;
         box.innerHTML = opts.map((o, i) => `<button class="opt" data-o="${i}"><b>${esc(o.title)}</b><span>${esc(o.prompt)}</span></button>`).join('') || '<p class="hint">No ideas this time.</p>';
-        box.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { box.querySelectorAll('.opt').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); $('#gdPos').value = fullPos(opts[+b.dataset.o].prompt); });
+        box.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { box.querySelectorAll('.opt').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); $('#gdPos').value = fullPos(opts[+b.dataset.o].prompt); posEdited = true; });
         if (!base && opts[0]) box.querySelector('[data-o="0"]').click();
       } catch (e) { if (!done) box.innerHTML = `<p class="hint">AI ideas unavailable (${esc(e.message)}). Write your own prompt below.</p>`; }
     };

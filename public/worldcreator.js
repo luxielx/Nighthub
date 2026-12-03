@@ -209,17 +209,23 @@ function bindWorldEditor() {
       (j.npcs || []).filter(n => n?.name && !isMinor(n)).slice(0, 3).forEach(n => w.npcs.push({ ...n, sketch: true })); } catch (e) { toast(e.message); }
     renderWorldEditor(); };
   document.querySelectorAll('[data-nfull]').forEach(b => b.onclick = async () => { readWorldEditor(); if (!w.id) { await putWorld(w); } const i = +b.dataset.nfull; b.disabled = true;
-    try { await makeFullCharacter(w, w.npcs[i], true, (t) => { const s = $('#wnst' + i); if (s) s.textContent = t; }); renderWorldEditor(); } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; } });
+    try { await makeFullCharacter(w, w.npcs[i], 'ask', (t) => { const s = $('#wnst' + i); if (s) s.textContent = t; }); renderWorldEditor(); } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; } });
   // map
   bindMapDrag($('#weMap'), w, (moved, i) => { if (!moved && i != null) { readWorldEditor(); WE.sel = i; renderWorldEditor(); document.getElementById('wreg' + i)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
   $('#weRoads').onclick = () => { readWorldEditor(); autoRoads(w); renderWorldEditor(); };
   $('#weLayout').onclick = () => { readWorldEditor(); autoLayout(w, true); renderWorldEditor(); };
   $('#weMapArt').onclick = async () => { readWorldEditor(); const b = $('#weMapArt'); b.disabled = true; $('#weMapSt').textContent = 'Painting the map… (~40 s)';
     try { const kinds = [...new Set(w.regions.map(r => r.kind))].join(', ');
-      const res = await runImages({ pos: `masterpiece, best quality, (old map:1.2), top-down view, hand-drawn cartography, painted parchment, ${w.genre || 'fantasy'} world, ${w.tone || ''} mood, ${kinds}, detailed terrain, no text`, neg: 'text, letters, words, labels, watermark, signature, people, person, character, 1girl, 1boy, frame, border, compass rose', w: 1216, h: 832, count: 1, style: 'anime' }, () => {});
+      const o = await genDialog({ kind: 'image', ctx: 'world', title: `🗺 Map of ${w.name || 'this world'}`, final: true, art: { model: 'anime' }, style: 'anime', ideas: false, hide: ['face'], size: '1216x832', go: '🗺 Paint the map',
+        base: `masterpiece, best quality, (old map:1.2), top-down view, hand-drawn cartography, painted parchment, ${w.genre || 'fantasy'} world, ${w.tone || ''} mood, ${kinds}, detailed terrain, no text`, neg: 'text, letters, words, labels, watermark, signature, people, person, character, 1girl, 1boy, frame, border, compass rose' });
+      if (!o) { b.disabled = false; $('#weMapSt').textContent = ''; return; }
+      const res = await runImages({ ...o, count: 1 }, () => {});
       if (res[0]?.url) { w.map = res[0].url; renderWorldEditor(); } } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; } };
   $('#weCover').onclick = async () => { readWorldEditor(); const b = $('#weCover'); b.disabled = true; b.textContent = 'Painting…';
-    try { const res = await runImages({ pos: `${stylePos('anime')}, scenery, no humans, ${w.tagline || w.name}, ${w.genre || ''}, ${w.tone || ''}, epic landscape, dramatic lighting, wide shot`, neg: styleNeg('anime') + ', 1girl, people, text', w: 1216, h: 832, count: 1, style: 'anime' }, () => {});
+    try { const o = await genDialog({ kind: 'image', ctx: 'world', title: `🖼 Cover of ${w.name || 'this world'}`, art: w.artStyle || null, ideas: false, hide: ['face'], size: '1216x832', go: '🖼 Paint the cover',
+        base: `scenery, no humans, ${w.tagline || w.name}, ${w.genre || ''}, ${w.tone || ''}, epic landscape, dramatic lighting, wide shot`, neg: '1girl, people, text' });
+      if (!o) { b.disabled = false; b.textContent = `🎨 ${w.cover ? 'Redo' : 'Make'} cover art`; return; }
+      const res = await runImages({ ...o, count: 1 }, () => {});
       if (res[0]?.url) { w.cover = res[0].url; renderWorldEditor(); } } catch (e) { toast('⚠️ ' + e.message); b.disabled = false; } };
   // save / play / delete
   const save = async () => { readWorldEditor(); if (!w.name) return toast('Give the world a name'); autoLayout(w); await putWorld(w); await listWorlds(); renderDeckWorlds(); toast(`🌍 ${w.name} saved`); renderWorldEditor(); };

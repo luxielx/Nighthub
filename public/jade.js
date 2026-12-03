@@ -152,7 +152,7 @@ async function afterUnlock(units) {
   if (units?.length) for (const u of units) {
     if (u.file || !u.world) continue;
     try { const w = await getWorld(u.world); const npc = (w.npcs || []).find(n => n.name === u.name); if (!npc) continue;
-      toast(`✍ Writing ${u.name}'s card…`); const file = await makeFullCharacter(w, npc, true); await jApi('/link', { scope: WARP?.scope || 'world:' + u.world, id: u.id, file }); } catch (e) { toast('⚠️ ' + u.name + ': ' + e.message); }
+      toast(`✍ Writing ${u.name}'s card…`); const file = await makeFullCharacter(w, npc, 'ask'); await jApi('/link', { scope: WARP?.scope || 'world:' + u.world, id: u.id, file }); } catch (e) { toast('⚠️ ' + u.name + ': ' + e.message); }
   }
   await loadUnlocked(); await loadChars();
 }
