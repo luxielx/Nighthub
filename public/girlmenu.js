@@ -60,8 +60,18 @@ renderMsgs = function (...a) {
   const r = _renderMsgsGM.apply(this, a);
   try {
     const mode = chatMode(), el = $('#msgs'); if (!mode || !el) return r;
-    if (mode === 'story') {   // each character's line in the narration
+    if (mode === 'story') {   // each character's line in the narration, and a row of who is in each part of the story
       const names = typeof knownSpeakers === 'function' ? knownSpeakers() : new Map();
+      const cast = [...new Map([...names.values()].filter(v => v.card).map(v => [v.card.file, v.card])).values()];
+      const words = (c) => c.name.split(/\s+/).map(w => w.replace(/[^\p{L}'’-]/gu, '')).filter(w => w.length > 2 && !/^(dr|doctor|director|professor|prof|captain|lady|lord|miss|mrs|ms|mr|sir|madam|sister|agent|officer|detective|commander|general)$/i.test(w));
+      el.querySelectorAll('.m:not(.user)').forEach(row => {
+        const bub = row.querySelector('.bub[data-mi]'), m = bub && msgs[+bub.dataset.mi]; if (!m || m.sys || m.streaming || row.querySelector('.gmcast')) return;
+        const here = cast.filter(c => words(c).some(w => new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(m.text || '')));
+        if (!here.length) return;
+        const box = document.createElement('div'); box.className = 'gmcast'; box.innerHTML = '<small>In this scene</small>';
+        for (const c of here) { const b = document.createElement('button'); b.className = 'gmchip'; b.title = `${c.name}: our story, let her act, her picture, her number…`; b.innerHTML = `${avatarHtml(c, 'sm')}<span>${esc(words(c)[0] || c.name)}</span>`; b.onclick = (e) => { e.stopPropagation(); girlMenu(c, b); }; box.appendChild(b); }
+        bub.after(box);
+      });
       el.querySelectorAll('.say').forEach(sy => { if (sy.querySelector('.gmbtn')) return; const n = sy.querySelector('b')?.textContent?.trim(), hit = n && names.get(n.toLowerCase()); if (!hit?.card) return;
         const b = document.createElement('button'); b.className = 'gmbtn'; b.title = `${hit.card.name}: our story, her picture, her number…`; b.textContent = '⋯'; b.onclick = (e) => { e.stopPropagation(); girlMenu(hit.card, b); };
         sy.querySelector('b').after(b); });

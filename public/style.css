@@ -1350,3 +1350,8 @@ textarea.tp-hidden{display:none!important}
 .gmenu .gmhead small{margin-left:auto;color:var(--dim);font-size:11px}
 .gmenu button{text-align:left;background:none;border:0;color:inherit;padding:7px 8px;border-radius:8px;cursor:pointer;font-size:13px}
 .gmenu button:hover{background:rgba(255,255,255,.07)}
+.gmcast{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 2px}
+.gmcast>small{color:var(--dim);font-size:11px}
+.gmchip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:inherit;border-radius:999px;padding:2px 9px 2px 2px;font-size:12px;cursor:pointer}
+.gmchip img,.gmchip .ini{width:20px;height:20px;border-radius:50%;object-fit:cover}
+.gmchip:hover{border-color:var(--vio,#b98cff)}
