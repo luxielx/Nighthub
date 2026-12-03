@@ -2,7 +2,7 @@
 
 function assetGrid(items, cls = '') {
   if (!items.length) return '<p class="hint">Nothing yet.</p>';
-  return `<div class="agrid ${cls}">${items.map(x => `<figure class="aitem" data-full="${esc(x.url)}" data-cap="${esc(x.cap || '')}"><img loading="lazy" src="${x.url}">${x.qi != null ? `<button class="aredo" data-qi="${x.qi}" title="Make a new one">🔁</button>` : ''}${x.pending ? '<em class="apend">⏳ redoing</em>' : ''}<figcaption>${esc(x.cap || '')}</figcaption></figure>`).join('')}</div>`;
+  return `<div class="agrid ${cls}">${items.map(x => `<figure class="aitem" data-full="${esc(x.url)}" data-cap="${esc(x.cap || '')}"><img loading="lazy" src="${x.url}">${x.qi != null ? `<button class="aredo" data-qi="${x.qi}" title="Make a new one">🔁</button>` : ''}${x.vers ? `<button class="aver" data-qv="${x.qi}" title="Older versions: switch back or delete">🕘 ${x.vers + 1}</button>` : ''}${x.pending ? '<em class="apend">⏳ redoing</em>' : ''}<figcaption>${esc(x.cap || '')}</figcaption></figure>`).join('')}</div>`;
 }
 async function castAssets(cards, Q = null) {
   // portraits and her full body saved on each character card
@@ -16,9 +16,10 @@ async function castAssets(cards, Q = null) {
   return out.join('') || '<p class="hint">No character cards yet.</p>';
 }
 // which writers'-room job made a picture (so it can be made again)
-function qOf(Q, pred) { if (!Q) return {}; const i = Q.findIndex(pred); return i < 0 ? {} : { qi: i, pending: !!Q[i].redo && !Q[i].done }; }
+function qOf(Q, pred) { if (!Q) return {}; const i = Q.findIndex(pred); return i < 0 ? {} : { qi: i, pending: !!Q[i].redo && !Q[i].done, vers: (Q[i].versions || []).length }; }
 function bindAssetViewer(root) {
   root.querySelectorAll('.aredo').forEach(b => b.onclick = (e) => { e.stopPropagation(); askRedo(+b.dataset.qi); });
+  root.querySelectorAll('.aver').forEach(b => b.onclick = (e) => { e.stopPropagation(); openVersions(+b.dataset.qv); });
   root.querySelectorAll('.aitem').forEach(f => f.onclick = () => {
     const lb = document.createElement('div'); lb.className = 'alight';
     lb.innerHTML = `<img src="${f.dataset.full}"><p>${esc(f.dataset.cap || '')}</p><div class="row"><a class="ghost sm" href="${f.dataset.full}" download>⬇ Save</a><button class="ghost sm">✕ Close</button></div>`;
@@ -98,7 +99,7 @@ function askRedo(qi) {
   const what = a.k === 'portrait' ? `${a.who}'s portrait` : (a.label || a.k);
   const notes = a.k === 'body' ? [`Her full-body art is drawn from her face close-up, so her face stays the same. It is her big gacha card, and her sprite (VN view, battles) is cut out of it.`, rel.length ? 'Her sprite is cut from this picture: redo it too so it matches.' : ''] : a.k === 'portrait' ? [`It is ${a.who}'s card picture (Home, chats, gacha), and her face reference.`, rel.length ? `${rel.length} other pictures were drawn from her current face (full body, sprite, stickers, expressions, scenes). After a new face they will not match her any more.` : ''] : [REDO_NOTE[a.k] || ''];
   sheet(`<h3>🔁 Make a new ${esc(what)}?</h3>${notes.filter(Boolean).map(n => `<p class="hint">• ${esc(n)}</p>`).join('')}
-    <p class="hint">• The old picture is replaced. The story stays playable; the new one is painted in the background (it waits while you chat).</p>
+    <p class="hint">• The old picture is kept: if you don't like the new one, tap 🕘 on it to switch back, and delete the ones you don't want. The story stays playable; the new one is painted in the background (it waits while you chat).</p>
     <details class="redoprompt" id="redoArtD" open><summary>🎨 Art style / model for this picture</summary><p class="hint">Draw just this picture (and the related ones you keep ticked) in another model or style. The rest of the story keeps its style.</p><div id="redoArt"></div></details>
     <details class="redoprompt" open><summary>Edit the final prompt</summary>
       <p class="hint">${a.lastPos ? 'This is exactly what will be sent (art style tags included: they change when you pick another style above). Change anything; empty = build it again automatically.' : 'Not painted yet, so there is no saved prompt. Leave empty to build it automatically, or write your own.'}</p>
@@ -134,3 +135,37 @@ setInterval(async () => {
     else if (x?.status === 'error') { toast(`⚠️ Redo for "${REDO_WATCH[id]}" stopped: ${x.error}`); delete REDO_WATCH[id]; }
   }
 }, 15000);
+
+// ----- 🕘 versions of one picture: use an older one again, or delete the ones you don't like -----
+function openVersions(qi) {
+  const { id, s } = ASSET_CUR || {}; if (!s) return; const a = s.assets.queue[qi]; if (!a) return;
+  const urlNow = a.k === 'cover' ? s.assets.cover : a.k === 'portrait' ? (s.cast || []).find(c => c.name === a.who)?.portrait : a.k === 'card' ? s.assets.cards?.[a.ep] : a.k === 'location' ? s.assets.locations?.[a.loc] : a.k === 'foe' ? s.assets.foes?.[a.who] : a.k === 'cg' ? (a.url || (s.assets.gallery || []).find(g => +g.ep === +a.ep && g.i === a.i)?.url) : null;
+  const list = [{ url: urlNow, at: a.paintedAt, style: a.artStyle?.name || '', now: true }, ...(a.versions || [])].filter(v => v.url);
+  const when = (t) => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'earlier';
+  const what = a.k === 'portrait' ? `${a.who}'s portrait` : (a.label || a.k);
+  sheet(`<h3>🕘 Versions: ${esc(what)}</h3>
+    <p class="hint">${a.k === 'portrait' ? 'The one in use is her card picture and face reference. ' : ''}Tap a picture to see it big. Deleted pictures go to the trash folder (Settings → Cleanup empties it).</p>
+    <div class="verlist">${list.map((v, k) => `<figure class="vitem ${v.now ? 'now' : ''}"><img loading="lazy" src="${v.url}" data-big="${esc(v.url)}">
+      <figcaption>${v.now ? '<b>✓ In use</b>' : `<span>${k === 1 ? 'Previous' : 'Older'}</span>`}<small>${esc(when(v.at))}${v.style ? ' · ' + esc(v.style) : ''}</small>
+      <div class="row">${v.now ? '' : `<button class="primary sm" data-use="${esc(v.url)}">Use this</button>`}<button class="ghost sm vdel" data-del="${esc(v.url)}" ${v.now && list.length < 2 ? 'disabled title="The only picture: make a new one first"' : ''}>🗑</button></div></figcaption></figure>`).join('')}</div>
+    <div class="row end"><button class="ghost" onclick="closeSheet()">Close</button></div>`);
+  const box = document.querySelector('.verlist'); if (!box) return;
+  box.querySelectorAll('img[data-big]').forEach(im => im.onclick = () => {
+    const lb = document.createElement('div'); lb.className = 'alight'; lb.innerHTML = `<img src="${im.dataset.big}"><div class="row"><button class="ghost sm">✕ Close</button></div>`;
+    lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
+  const send = async (op, url, btn) => {
+    box.querySelectorAll('button').forEach(b => b.disabled = true);
+    const j = await fetch(`/api/stories/${id}/version`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qi, url, op }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (j.error) { toast('⚠️ ' + j.error); box.querySelectorAll('button').forEach(b => b.disabled = false); return; }
+    toast(op === 'use' ? (a.k === 'portrait' ? `✓ ${a.who}'s old portrait is back (card picture too)` : '✓ Switched back') : '🗑 Deleted');
+    if (a.k === 'portrait' && typeof loadChars === 'function') await loadChars().catch(() => {});
+    const fresh = await fetch(`/api/stories/${id}/play`).then(r => r.json()).catch(() => null);
+    if (fresh?.assets) { ASSET_CUR = { id, s: fresh }; openVersions(qi); } else closeSheet();
+    if ($('#assetScr')) openStoryAssets(id).then(() => {}).catch(() => {});
+  };
+  box.querySelectorAll('[data-use]').forEach(b => b.onclick = () => send('use', b.dataset.use, b));
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = '🗑 Delete?'; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = '🗑'; } }, 4000); return; }
+    send('delete', b.dataset.del, b);
+  });
+}

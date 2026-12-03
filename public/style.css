@@ -1227,3 +1227,15 @@ textarea.tp-hidden{display:none!important}
 .gdtop{display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line,#ffffff14)}
 .tpill.near{outline:1px dashed #8be9fd99}
 .tpclean{background:#3a2a10;border:1px solid #ffb86b80;border-radius:8px;color:#ffd7a8;font-size:11.5px;padding:2px 8px;cursor:pointer}
+
+/* 🕘 picture versions */
+.aver{position:absolute;bottom:34px;right:6px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(10,8,20,.8);color:#fff;cursor:pointer;font-size:11px;padding:3px 8px}
+.aver:hover{border-color:var(--cyan)}
+.verlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin:10px 0;max-height:62vh;overflow:auto}
+.vitem{margin:0;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.vitem.now{border-color:var(--cyan)}
+.vitem img{width:100%;display:block;aspect-ratio:2/3;object-fit:cover;cursor:zoom-in}
+.vitem figcaption{padding:6px;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.vitem figcaption small{color:var(--dim);font-size:11px}
+.vitem .row{gap:6px;flex-wrap:wrap}
+.vdel.sure{border-color:#e55;color:#f88}
