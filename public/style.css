@@ -1296,7 +1296,7 @@ textarea.tp-hidden{display:none!important}
 .gprof img.big,.gprof .ini.big,.gset img.big,.gset .ini.big{width:72px;height:72px;border-radius:50%;object-fit:cover}
 
 /* 🏷 prompt pills grouped by kind */
-.tpills.grouped{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.tpills.grouped{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;max-height:none;overflow:visible}
 .tpgroup{display:flex;flex-direction:column;gap:3px;padding:4px 0;border-bottom:1px dashed var(--line,#ffffff1f)}
 .tpglabel{font-size:11px;color:var(--dim);font-weight:600}
 .tpgpills{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
