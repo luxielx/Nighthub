@@ -205,7 +205,7 @@ function plSetting(k, v) {
   if (k === 'airplane') {
     if (v) s.airSince = Date.now();
     else { const held = PL.doc.held, who = Object.entries(held).filter(([, x]) => x.n);
-      for (const [f, x] of who) noticed(f, 'airplane', `You tried to reach ${S.user} ${x.n === 1 ? 'once' : x.n + ' times'} (${hm(x.first)}${x.n > 1 ? '–' + hm(x.last) : ''}) but nothing got through: his phone was off or in airplane mode for ${typeof gapText === 'function' ? gapText(Date.now() - s.airSince) : 'a while'}`, { mood: herAff(chars.find(c => c.file === f) || {}) >= 48 ? 'lonely' : 'annoyed', i: 0.45 });
+      for (const [f, x] of who) noticed(f, 'airplane', `You tried to reach ${S.user} ${x.n === 1 ? 'once' : x.n + ' times'} (${hm(x.first)}${x.last - x.first > 60e3 ? '–' + hm(x.last) : ''}) but nothing got through: his phone was off or in airplane mode for ${typeof gapText === 'function' ? gapText(Date.now() - s.airSince) : 'a while'}`, { mood: herAff(chars.find(c => c.file === f) || {}) >= 48 ? 'lonely' : 'annoyed', i: 0.45 });
       if (who.length) toast(`📶 Back online. ${who.map(([f, x]) => `${plName(chars.find(c => c.file === f) || { name: '?', file: f })} tried ${x.n}×`).join(', ')}`);
       PL.doc.held = {}; s.airSince = 0; }
   }
@@ -232,7 +232,7 @@ async function plTick() {
   if (now - (lastInput || 0) < 5 * 60e3) d.lastActive = now;
   for (const c of contacts()) {
     const t = PHONE.threads[c.file]?.last;
-    if (t && t.from === 'her' && s.lastSeen && !s.airplane && now - t.t > 90 * 60e3 && (d.lastActive || 0) > t.t + 30 * 60e3 && herAff(c) >= 32)
+    if (t && t.from === 'her' && t.t > (d.grandfathered || now) && s.lastSeen && !s.airplane && now - t.t > 90 * 60e3 && (d.lastActive || 0) > t.t + 30 * 60e3 && herAff(c) >= 32)
       noticed(c.file, 'ignored', `${S.user} was online (his "last seen" showed it) but did not answer your last text: "${String(t.text || 'a photo').slice(0, 60)}"`, { once: 'ign' + t.t, mood: herAff(c) >= 64 ? 'hurt' : 'annoyed', i: 0.4 });
     const call = d.calls.find(x => x.file === c.file && x.dir === 'in' && x.missed && !x.noted && now - x.t > 3 * 36e5);
     if (call) { call.noted = true; if (!d.calls.some(x => x.file === c.file && x.dir === 'out' && x.t > call.t)) noticed(c.file, 'callback', `You called ${S.user} at ${hm(call.t)} and he never called back`, { mood: 'annoyed', i: 0.35 }); }
