@@ -17,7 +17,9 @@ function renderScene() {
   if (!el) { el = document.createElement('div'); el.id = 'sceneCard'; msgsEl.before(el); }
   const c = cur, act = typeof nowActivity === 'function' ? nowActivity(c) : null, [dp, dpi] = dayPart(), [wt, wti] = weatherNow(c), o = outfitNow(c), m = typeof moodOf === 'function' ? moodOf(c) : null;
   const place = chatState?.location || act?.place || '';
-  el.innerHTML = `${place ? `<span title="Where">📍 ${esc(place)}</span>` : ''}<span title="Time">${dpi} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span title="Weather">${wti} ${esc(wt)}</span>` +
+  const wn = typeof worldOfCard === 'function' ? worldOfCard(c)?.name || (typeof WORLDS !== 'undefined' && Array.isArray(WORLDS) ? WORLDS.find(w => w.id === (c.data?.extensions?.nightdeck?.world || c.data?.extensions?.nightdeck?.rpg?.world))?.name : '') : '';
+  const locOff = typeof plS === 'function' && !plS().location;
+  el.innerHTML = `<span title="Where you are${locOff ? ' (location sharing is off: nobody sees it)' : ''}">📍 ${esc(place || 'Unknown')}${wn ? ' · ' + esc(wn) : ''}${locOff ? ' 🚫' : ''}</span><span title="Time">${dpi} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span title="Weather">${wti} ${esc(wt)}</span>` +
     `${o ? `<span title="What she is wearing">👗 ${esc(String(o).split(',').slice(0, 2).join(','))}</span>` : ''}${m ? `<span title="Her mood">${typeof moodShown === 'function' && !hasPerk?.(c, 'mood') ? '🔒 mood' : `${MOOD_ICON?.[m.m] || ''} ${m.m}`}</span>` : ''}`;
 }
 // ----- 9) action chips: things you can do right now, from her closeness, mood, the place and the weather (code) -----

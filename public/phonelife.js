@@ -140,12 +140,12 @@ async function plNumberDecision(c, text) {
   const lean = Math.max(0.03, Math.min(0.97, 0.08 + (a - 16) / 55 + v * 0.05 + Math.min(0.12, metFor / 100) - (soon ? 0.25 : 0) - Math.max(0, ask.n - 1) * 0.08));
   PL.doc.asks[c.file] = { n: ask.n + 1, t: Date.now() }; plSave();
   const dev = await deviceOf(c).catch(() => ({ modern: true, name: 'phone' }));
-  const what = dev.modern ? 'your phone number' : `the twin of your ${dev.name} (so he can write to you)`;
+  const what = dev.modern ? 'your phone number' : `the twin of your ${dev.name} (so he can write to you)`, hers = dev.modern ? 'her phone number' : `the twin of her ${dev.name}`;
   const d = await herDecision(c, { ask: `${S.user} asks for ${what}: "${String(text).slice(0, 140)}". Do you give it to him?`, lean,
     facts: [`How close you are: ${plStage(c)[1]} (affection ${a}/100)`, soon ? `He already asked ${typeof gapText === 'function' ? gapText(Date.now() - ask.t) : 'a little while'} ago.` : '', ask.n > 1 ? `He has asked ${ask.n} times now.` : ''].filter(Boolean) });
   let insta = false;
   if (!d.yes && a >= 30 && dev.modern && typeof phoneWorld === 'function' && phoneWorld(c) && Math.random() < 0.55) insta = true;
-  chatState.director = { text: `${S.user} asked ${c.name} for ${what}. She ${d.yes ? `gives it to him${dev.modern ? ' (she types it into his phone or tells him)' : ''}` : insta ? 'does not give her number yet, but tells him her Glimmer handle instead so he can follow her' : 'does not give it to him this time'}${d.line ? `, saying something like: "${d.line}"` : ''}.`, keep: false };
+  chatState.director = { text: `${S.user} asked ${c.name} for ${hers}. She ${d.yes ? `gives it to him${dev.modern ? ' (she types it into his phone or tells him)' : ''}` : insta ? 'does not give her number yet, but tells him her Glimmer handle instead so he can follow her' : 'does not give it to him this time'}${d.line ? `, saying something like: "${d.line}"` : ''}.`, keep: false };
   renderDirector?.();
   if (d.yes) PL.doc.offered[c.file] = { kind: 'number', t: Date.now(), dev: dev.modern ? 'phone' : dev.name };
   else if (insta) PL.doc.offered[c.file] = { kind: 'glimmer', t: Date.now() };
