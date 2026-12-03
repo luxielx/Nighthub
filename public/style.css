@@ -1340,3 +1340,13 @@ textarea.tp-hidden{display:none!important}
 .vdchips .chip.on{border-color:var(--cyan,#00e5ff);background:rgba(0,229,255,.12)}
 .vdadv{width:100%;margin-top:8px}.vdadv summary{cursor:pointer;font-size:12px;color:var(--dim)}
 .vdstart{width:100%;box-sizing:border-box}
+
+/* 💗 her menu on her message */
+.gmbtn{margin-left:6px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:inherit;border-radius:999px;padding:0 7px;font-size:12px;line-height:16px;cursor:pointer;opacity:.6;vertical-align:middle}
+.gmbtn:hover,.m:hover .gmbtn,.say:hover .gmbtn{opacity:1;border-color:var(--vio,#b98cff)}
+.gmenu{position:fixed;z-index:9500;min-width:210px;max-width:280px;background:#17131f;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:6px;display:flex;flex-direction:column}
+.gmenu .gmhead{display:flex;align-items:center;gap:8px;padding:4px 6px 8px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.gmenu .gmhead img,.gmenu .gmhead .ini{width:26px;height:26px;border-radius:50%;object-fit:cover}
+.gmenu .gmhead small{margin-left:auto;color:var(--dim);font-size:11px}
+.gmenu button{text-align:left;background:none;border:0;color:inherit;padding:7px 8px;border-radius:8px;cursor:pointer;font-size:13px}
+.gmenu button:hover{background:rgba(255,255,255,.07)}
