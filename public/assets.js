@@ -2,7 +2,7 @@
 
 function assetGrid(items, cls = '') {
   if (!items.length) return '<p class="hint">Nothing yet.</p>';
-  return `<div class="agrid ${cls}">${items.map(x => `<figure class="aitem" data-full="${esc(x.url)}" data-cap="${esc(x.cap || '')}"><img loading="lazy" src="${x.url}">${x.qi != null ? `<button class="aredo" data-qi="${x.qi}" title="Make a new one">🔁</button>` : ''}${x.vers ? `<button class="aver" data-qv="${x.qi}" title="Older versions: switch back or delete">🕘 ${x.vers + 1}</button>` : ''}${x.pending ? '<em class="apend">⏳ redoing</em>' : ''}<figcaption>${esc(x.cap || '')}</figcaption></figure>`).join('')}</div>`;
+  return `<div class="agrid ${cls}">${items.map(x => `<figure class="aitem" data-full="${esc(x.url)}" data-cap="${esc(x.cap || '')}"${x.qi != null ? ` data-qi="${x.qi}"` : ''}><img loading="lazy" src="${x.url}">${x.qi != null ? `<button class="aredo" data-qi="${x.qi}" title="Make a new one">🔁</button>` : ''}${x.vers ? `<button class="aver" data-qv="${x.qi}" title="Older versions: switch back or delete">🕘 ${x.vers + 1}</button>` : ''}${x.pending ? '<em class="apend">⏳ redoing</em>' : ''}<figcaption>${esc(x.cap || '')}</figcaption></figure>`).join('')}</div>`;
 }
 async function castAssets(cards, Q = null) {
   // portraits and her full body saved on each character card
@@ -22,8 +22,11 @@ function bindAssetViewer(root) {
   root.querySelectorAll('.aver').forEach(b => b.onclick = (e) => { e.stopPropagation(); openVersions(+b.dataset.qv); });
   root.querySelectorAll('.aitem').forEach(f => f.onclick = () => {
     const lb = document.createElement('div'); lb.className = 'alight';
-    lb.innerHTML = `<img src="${f.dataset.full}"><p>${esc(f.dataset.cap || '')}</p><div class="row"><a class="ghost sm" href="${f.dataset.full}" download>⬇ Save</a><button class="ghost sm">✕ Close</button></div>`;
-    lb.onclick = (e) => { if (e.target.tagName !== 'A') lb.remove(); }; document.body.appendChild(lb);
+    const qi = f.dataset.qi;
+    lb.innerHTML = `<img src="${f.dataset.full}"><p>${esc(f.dataset.cap || '')}</p><div class="row"><a class="ghost sm" href="${f.dataset.full}" download>⬇ Save</a>${qi != null ? `<button class="ghost sm" data-act="gal">🖼 From gallery</button><button class="ghost sm" data-act="ver">🕘 Versions</button><button class="ghost sm" data-act="redo">🔁 New one</button>` : ''}<button class="ghost sm">✕ Close</button></div>`;
+    lb.onclick = (e) => { if (e.target.tagName === 'A') return; lb.remove(); const act = e.target.dataset?.act;
+      if (act === 'gal') assetFromGallery(+qi); else if (act === 'ver') openVersions(+qi); else if (act === 'redo') askRedo(+qi); };
+    document.body.appendChild(lb);
   });
 }
 function assetsScreen(title, html) {
@@ -148,7 +151,8 @@ function openVersions(qi) {
     <div class="verlist">${list.map((v, k) => `<figure class="vitem ${v.now ? 'now' : ''}"><img loading="lazy" src="${v.url}" data-big="${esc(v.url)}">
       <figcaption>${v.now ? '<b>✓ In use</b>' : `<span>${k === 1 ? 'Previous' : 'Older'}</span>`}<small>${esc(when(v.at))}${v.style ? ' · ' + esc(v.style) : ''}</small>
       <div class="row">${v.now ? '' : `<button class="primary sm" data-use="${esc(v.url)}">Use this</button>`}<button class="ghost sm vdel" data-del="${esc(v.url)}" ${v.now && list.length < 2 ? 'disabled title="The only picture: make a new one first"' : ''}>🗑</button></div></figcaption></figure>`).join('')}</div>
-    <div class="row end"><button class="ghost" onclick="closeSheet()">Close</button></div>`);
+    <div class="row end"><button class="ghost" id="vGal">🖼 From gallery</button><button class="ghost" onclick="closeSheet()">Close</button></div>`);
+  $('#vGal').onclick = () => assetFromGallery(qi);
   const box = document.querySelector('.verlist'); if (!box) return;
   box.querySelectorAll('img[data-big]').forEach(im => im.onclick = () => {
     const lb = document.createElement('div'); lb.className = 'alight'; lb.innerHTML = `<img src="${im.dataset.big}"><div class="row"><button class="ghost sm">✕ Close</button></div>`;
@@ -168,4 +172,20 @@ function openVersions(qi) {
     if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = '🗑 Delete?'; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = '🗑'; } }, 4000); return; }
     send('delete', b.dataset.del, b);
   });
+}
+
+// ----- 🖼 use any gallery picture for this story picture (the current one is kept as a version) -----
+async function assetFromGallery(qi) {
+  const { id, s } = ASSET_CUR || {}; if (!s) return; const a = s.assets.queue[qi]; if (!a) return;
+  const who = a.k === 'portrait' ? (s.cast || []).find(c => c.name === a.who) : null;
+  const what = a.k === 'portrait' ? `${a.who}'s portrait` : (a.label || a.k);
+  const url = await pickFromGallery({ title: `🖼 Pick a picture for ${what}`, char: who?.file || null, wide: ['card', 'location', 'cg'].includes(a.k) });
+  if (!url) return;
+  const j = await fetch(`/api/stories/${id}/version`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qi, url, op: 'adopt' }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+  if (j.error) return toast('⚠️ ' + j.error);
+  if (who?.file && typeof faceRefs === 'object') delete faceRefs[who.file];
+  if (a.k === 'portrait' && typeof loadChars === 'function') await loadChars().catch(() => {});
+  toast(`✓ New ${what} (the old one is kept: 🕘 to switch back)`);
+  const fresh = await fetch(`/api/stories/${id}/play`).then(r => r.json()).catch(() => null); if (fresh?.assets) ASSET_CUR = { id, s: fresh };
+  if ($('#assetScr')) await openStoryAssets(id).catch(() => {});
 }

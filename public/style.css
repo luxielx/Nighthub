@@ -1247,3 +1247,11 @@ textarea.tp-hidden{display:none!important}
 .upchar.guess{border-color:var(--cyan)}
 .upchar:hover{border-color:var(--cyan)}
 #lightbox .lbbar{flex-wrap:wrap}
+
+/* 🖼 pick from the gallery */
+.gpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;max-height:58vh;overflow:auto;margin:6px 0}
+.gpick.wide{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.gpick img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;cursor:pointer;border:2px solid transparent}
+.gpick.wide img{aspect-ratio:3/2}
+.gpick img.on{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,229,255,.25)}
+.alight .row{flex-wrap:wrap;justify-content:center}

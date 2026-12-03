@@ -301,7 +301,9 @@ async function openPortraitVersions(file) {
       <figcaption>${v.now ? '<b>✓ In use</b>' : `<span>${k === 1 ? 'Previous' : 'Older'}</span>`}<small>${esc(when(v.at))}</small>
       ${v.now ? '' : `<div class="row"><button class="primary sm" data-use="${esc(v.url)}">Use this</button><button class="ghost sm vdel" data-del="${esc(v.url)}">🗑</button></div>`}</figcaption></figure>`).join('')}</div>
     ${list.length < 2 ? '<p class="hint">No older portraits yet: they are kept from now on, each time she gets a new one.</p>' : ''}
-    <div class="row end"><button class="ghost" onclick="closeSheet()">Close</button></div>`);
+    <div class="row end"><button class="ghost" id="pvGal">🖼 From gallery</button><button class="ghost" onclick="closeSheet()">Close</button></div>`);
+  $('#pvGal').onclick = async () => { const u = await pickFromGallery({ title: `🖼 A new portrait for ${c.name}`, char: file }); if (!u) return openPortraitVersions(file);
+    try { await setPortrait(c, u); toast(`👤 New portrait for ${c.name} (the old one is kept)`); } catch (e) { toast('⚠️ ' + e.message); } openPortraitVersions(file); };
   const box = document.querySelector('.verlist');
   box.querySelectorAll('img[data-big]').forEach(im => im.onclick = () => { const lb = document.createElement('div'); lb.className = 'alight'; lb.innerHTML = `<img src="${im.dataset.big}"><div class="row"><button class="ghost sm">✕ Close</button></div>`; lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
   const send = async (op, url) => {
@@ -339,4 +341,29 @@ function openUsePortrait(src) {
     };
   };
   if (meta.char && list[0]?.file === meta.char) confirmIt(list[0]); else pick();   // the picture says whose it is: straight to the question
+}
+
+// ---------- 🖼 pick any picture from the gallery (for a portrait, cover, location…) ----------
+function pickFromGallery({ title = '🖼 Pick from the gallery', char = null, wide = false } = {}) {
+  return new Promise(async (done) => {
+    const g = await fetch('/api/gallery').then(r => r.json()).catch(() => []);
+    const all = (Array.isArray(g) ? g : (g.items || g.gallery || [])).filter(x => x && x.url && (x.kind || 'img') === 'img').sort((a, b) => (b.t || 0) - (a.t || 0));
+    const hers = char ? all.filter(x => x.char === char) : [];
+    let tab = hers.length ? 'hers' : 'all', shown = 90, chosen = null;
+    const draw = () => {
+      const L = tab === 'hers' ? hers : all;
+      sheet(`<h3>${esc(title)}</h3>
+        ${char ? `<div class="row" style="gap:6px;margin-bottom:6px"><button class="${tab === 'hers' ? 'primary' : 'ghost'} sm" data-tab="hers">Her pictures (${hers.length})</button><button class="${tab === 'all' ? 'primary' : 'ghost'} sm" data-tab="all">All (${all.length})</button></div>` : ''}
+        <div class="gpick ${wide ? 'wide' : ''}">${L.slice(0, shown).map(x => `<img loading="lazy" src="${x.url}" data-u="${esc(x.url)}" data-nozoom class="${x.url === chosen ? 'on' : ''}">`).join('') || '<p class="hint">Nothing here yet.</p>'}</div>
+        ${L.length > shown ? '<button class="ghost sm" id="gpMore" style="width:100%">Show more</button>' : ''}
+        <div class="row end"><button class="ghost" id="gpNo">Cancel</button><button class="primary" id="gpOk" ${chosen ? '' : 'disabled'}>Use this picture</button></div>`);
+      document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; shown = 90; draw(); });
+      const m = $('#gpMore'); if (m) m.onclick = () => { shown += 90; draw(); };
+      document.querySelectorAll('.gpick img').forEach(im => { im.onclick = () => { chosen = im.dataset.u; document.querySelectorAll('.gpick img').forEach(x => x.classList.toggle('on', x === im)); $('#gpOk').disabled = false; };
+        im.ondblclick = () => { chosen = im.dataset.u; closeSheet(); done(chosen); }; });
+      $('#gpNo').onclick = () => { closeSheet(); done(null); };
+      $('#gpOk').onclick = () => { closeSheet(); done(chosen); };
+    };
+    draw();
+  });
 }
