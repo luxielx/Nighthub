@@ -157,7 +157,10 @@ const _streamReplyPL = streamReply;
 streamReply = async function (...a) {
   try {
     await plLoad();
-    if (cur && !isGroup() && !(typeof isAdventure === 'function' && isAdventure())) {
+    const tgt = PL.askFor && chars.find(x => x.file === PL.askFor.file);   // asked from her menu (any chat mode): this girl decides
+    if (tgt && Date.now() - PL.askFor.t < 60e3) { const last = msgs[msgs.length - 1]; PL.askFor = null; PL.bannerFor = tgt.file; if (plC(tgt.file)?.has !== true) await plNumberDecision(tgt, last?.text || 'Can I have your number?'); }
+    else if (cur && !isGroup() && !(typeof isAdventure === 'function' && isAdventure())) {
+      PL.bannerFor = cur.file;
       plMark();
       const last = msgs[msgs.length - 1], c = cur;
       if (last?.role === 'user' && NUM_ASK.test(last.text || '') && plC(c.file)?.has !== true) await plNumberDecision(c, last.text);
@@ -174,7 +177,7 @@ streamReply = async function (...a) {
 // the card under the scene: add her to your phone (or follow her on Glimmer)
 function plBanner() {
   let el = $('#plBanner'); const at = $('#sceneCard') || $('#msgs');
-  const c = cur, o = c && !isGroup() ? PL.doc?.offered?.[c.file] : null;
+  const c = (PL.bannerFor && chars.find(x => x.file === PL.bannerFor)) || (cur && !isGroup() ? cur : null), o = c ? PL.doc?.offered?.[c.file] : null;
   const show = o && !o.done && (o.kind === 'number' ? plC(c.file)?.has !== true : !(SOC?.doc?.follows?.[c.file]?.me));
   if (!show || !at) { el?.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'plBanner'; at.after(el); }
@@ -188,15 +191,7 @@ function plBanner() {
   if ($('#plFollow')) $('#plFollow').onclick = () => { glFollow(c.file, true); done(); toast(`✨ Following ${c.name} on Glimmer`); };
   $('#plLater').onclick = done;
 }
-// the button next to the scene card (only while she is not in your phone yet)
-setInterval(() => {
-  try {
-    const sc = $('#sceneCard'); if (!sc || !cur || isGroup() || !PL.doc) return;
-    let b = sc.querySelector('.plask'); const need = plC(cur.file)?.has !== true;
-    if (!need) { b?.remove(); return; }
-    if (!b) { b = document.createElement('button'); b.className = 'plask'; b.textContent = '📇 Ask for her number'; b.title = 'She decides in character (closeness, mood, how often you asked)'; b.onclick = plAskButton; sc.appendChild(b); }
-  } catch (e) {}
-}, 1500);
+// asking for her number lives in her menu on her message (girlmenu.js), in every chat mode
 
 // ----- ⚙️ settings that she feels -----
 function plSetting(k, v) {
