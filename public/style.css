@@ -1255,3 +1255,42 @@ textarea.tp-hidden{display:none!important}
 .gpick.wide img{aspect-ratio:3/2}
 .gpick img.on{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,229,255,.25)}
 .alight .row{flex-wrap:wrap;justify-content:center}
+
+/* ---------- 📱 phone life ---------- */
+.phomescr{background-size:cover;background-position:center}
+.plwhere{display:block;font-size:11px;opacity:.85;margin-top:4px}
+.pappi{background:rgba(255,255,255,.1)}
+.plbody{padding:8px 12px;overflow:auto;flex:1}
+.plbody h4{margin:14px 0 6px;font-size:13px;color:var(--dim)}
+.plrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.plrow>span:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.plrow small{color:var(--dim);font-size:11px}
+.plrow select{padding:1px 2px;font-size:11px}
+.plrow input[type=checkbox]{width:20px;height:20px;flex:none}
+.plnew{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.plnew input,.plnew select{flex:1 1 120px;min-width:0}
+.plnote{font-size:11px;color:var(--dim);background:rgba(255,255,255,.05);border-top:1px solid var(--line);padding:6px 10px}
+#plBanner{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 10px;padding:8px 10px;border:1px solid var(--cyan);border-radius:12px;background:rgba(0,229,255,.07);font-size:13px}
+#plBanner input{flex:1 1 120px;min-width:0}
+.plask{margin-left:auto;border:1px solid var(--line);background:rgba(255,255,255,.05);color:inherit;border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer}
+.plask:hover{border-color:var(--cyan)}
+.plcall{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 12px;height:100%;box-sizing:border-box}
+.plcall .big,.plcall img.big{width:92px;height:92px;border-radius:50%;object-fit:cover}
+.plcall .callog{flex:1;width:100%;overflow:auto;display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.callog p{margin:0;padding:6px 10px;border-radius:12px;max-width:85%;font-size:13px}.callog p.her{background:rgba(255,255,255,.07);align-self:flex-start}.callog p.me{background:rgba(0,229,255,.15);align-self:flex-end}
+.plcall .ptype{width:100%}
+.bad{color:#f77}
+/* ---------- ✨ Glimmer life ---------- */
+.gbadge{position:absolute;top:2px;right:0;font-size:9px;background:#e44;color:#fff;border-radius:999px;padding:0 4px;font-style:normal}
+.gtop .pback{position:relative}
+.gpmenu{margin-left:auto;display:flex;gap:4px}.gpmenu button{background:none;border:none;cursor:pointer;opacity:.7;font-size:13px;color:inherit}.gpmenu button:hover{opacity:1}
+.gatt{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.gatt>img{max-width:100%;max-height:200px;border-radius:10px;object-fit:cover}
+.gatt textarea{width:100%;font-size:12px}
+.gsugg{display:flex;gap:8px;overflow-x:auto;padding:8px 10px;align-items:center}
+.gsugg>small{flex:none;width:70px}
+.gsg{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px}.gsg img,.gsg .ini{width:48px;height:48px;border-radius:50%;object-fit:cover}
+.gstoryv{padding:10px}.gstoryv .gpimg{width:100%;border-radius:12px}
+.gwrole{display:flex;flex-direction:column;gap:4px;margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:10px}
+.gnews{border-color:rgba(255,200,80,.5)}
+.gisstory{border-style:dashed}
+.gprof img.big,.gprof .ini.big,.gset img.big,.gset .ini.big{width:72px;height:72px;border-radius:50%;object-fit:cover}

@@ -1,5 +1,5 @@
 // ---------- 📱 Phone: texts with the girls (and their world's version of a phone), apart from being together ----------
-const PHONE = { open: false, view: 'home', file: null, cache: {}, threads: {}, busy: false, dev: {} };
+const PHONE = { open: false, view: 'social', file: null, cache: {}, threads: {}, busy: false, dev: {} };
 const pApi = (p, b) => fetch('/api/phone' + p, b ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : undefined).then(r => r.json());
 // ----- does her world have phones? if not, what do they use instead? -----
 const NO_PHONE = /\b(kingdom|empire|dynasty|medieval|feudal|sword|sorcer|magic|mage|witch|cultivat|sect|wuxia|xianxia|monaster|knight|castle|guild|oath|tribe|ancient|edo|heian|joseon|tang|ming|victorian|steampunk|samurai|ronin|elven|dragon|realm|fae)\b/i;
@@ -33,9 +33,9 @@ async function deviceOf(c) {
   }
   return PHONE.dev[c.file] = d;
 }
-function contacts() {   // everyone you have met (or recruited)
-  return chars.filter(c => cardKind(c) === 'character' && !isGroup(c) &&
-    (CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n || (typeof JADE !== 'undefined' && JADE.unlocked?.has(c.file)) || !c.data?.extensions?.nightdeck?.world));
+function contacts() {   // everyone whose number is in your phone (earned: ask her; people you knew before numbers mattered keep theirs). Until the phone data loads: the old rule
+  const old = (c) => CMETA?.[c.file]?.last || PHONE.threads[c.file]?.n || (typeof JADE !== 'undefined' && JADE.unlocked?.has(c.file)) || !c.data?.extensions?.nightdeck?.world;
+  return chars.filter(c => cardKind(c) === 'character' && !isGroup(c) && (typeof PL !== 'undefined' && PL.doc?.grandfathered ? plHas(c.file) : old(c)));
 }
 const herAff = (c) => META?.[c.file]?.mem?.rel?.a ?? (cur?.file === c.file ? chatState?.affection : null) ?? 35;
 const unreadTotal = () => Object.values(PHONE.threads).reduce((a, t) => a + (t.unread || 0), 0);
@@ -66,7 +66,7 @@ function textSystem(c, dev) {   // (never write times or timestamps: the app add
 function threadText(msgs, c) {
   return msgs.slice(-16).map((m, i, arr) => {
     if (m.media) return `${c.name}: [sent a ${m.media.kind}: ${m.media.desc}] (${m.media.seen ? `${S.user} opened it` : `${S.user} has NOT opened it yet`})`;
-    const read = m.from === 'her' && i === arr.length - 1 && m.read ? ` (${S.user} read this${Date.now() - m.t > 2 * 36e5 ? ' and has not replied for a while' : ''})` : '';
+    const rcpt = typeof plS !== 'function' || plS().receipts, read = m.from === 'her' && i === arr.length - 1 && m.read && rcpt ? ` (${S.user} read this${Date.now() - m.t > 2 * 36e5 ? ' and has not replied for a while' : ''})` : '';
     return `${m.from === 'her' ? c.name : S.user}: ${m.img ? '[photo] ' : ''}${m.text}${read}`;
   }).join('\n');
 }
@@ -166,7 +166,9 @@ function renderPhone() {
     $('#phHome').onclick = () => { PHONE.view = 'home'; renderPhone(); }; }
   $('#phClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const scr = el.querySelector('.pscreen');
-  if (PHONE.view === 'home') { PHONE.view = 'social'; SOC.view = 'dms'; }   // the tab opens straight into Glimmer Chats
+  const sb = el.querySelector('.pstat span:last-child'); if (sb && typeof plStatusIcons === 'function') sb.textContent = plStatusIcons();
+  if (PHONE.view === 'home' && typeof plHome === 'function') return plHome(scr);
+  if (PHONE.view.startsWith('pl:') && typeof plRender === 'function') return plRender(scr);
   if (PHONE.view === 'home') {
     const n = unreadTotal();
     scr.innerHTML = `<div class="phomescr"><div class="pclock">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<small>${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</small></div>
@@ -183,12 +185,14 @@ function renderPhone() {
     const c = chars.find(x => x.file === PHONE.file); if (!c) { PHONE.view = 'list'; return renderPhone(); }
     const msgs = PHONE.cache[c.file] || [], dev = PHONE.dev[c.file] || { name: 'phone', modern: true };
     const lastMine = msgs.map((m, i) => m.from === 'me' ? i : -1).filter(i => i >= 0).pop(), seenMine = lastMine != null && msgs.slice(lastMine + 1).some(m => m.from === 'her');
-    scr.innerHTML = `<div class="phead thread"><button class="pback" id="phBack">‹</button><span class="pwho" id="phWho" title="${phoneWorld(c) ? 'View her profile' : ''}">${avatarHtml(c)}<div><b>${esc(c.name)}</b><small>${PHONE.busy ? 'typing…' : dev.modern ? (SOC?.doc?.profiles?.[c.file]?.handle || 'Glimmer') : 'via ' + esc(dev.name)}</small></div></span><button class="ghost sm" id="phClear" title="Delete this conversation">🗑</button><button class="ghost sm" id="phMeet" title="Go see her (in-person chat)">Meet</button></div>
+    scr.innerHTML = `<div class="phead thread"><button class="pback" id="phBack">‹</button><span class="pwho" id="phWho" title="${phoneWorld(c) ? 'View her profile' : ''}">${avatarHtml(c)}<div><b>${typeof plName === 'function' ? esc(plName(c)) : esc(c.name)}</b><small>${PHONE.busy ? 'typing…' : typeof herStatusKnown === 'function' && herStatusKnown(c) ? `${AVAIL_LBL[herStatusKnown(c).avail]} · ${esc(herStatusKnown(c).doing)}` : dev.modern ? (SOC?.doc?.profiles?.[c.file]?.handle || 'Glimmer') : 'via ' + esc(dev.name)}</small></div></span>${typeof plContactSheet === 'function' && plC(c.file) ? '<button class="ghost sm" id="phInfo" title="Contact: nickname, mute, block, call">⋯</button>' : ''}<button class="ghost sm" id="phClear" title="Delete this conversation">🗑</button><button class="ghost sm" id="phMeet" title="Go see her (in-person chat)">Meet</button></div>
       <div class="pmsgs" id="phMsgs">${msgs.map((m, i) => { const day = i === 0 || new Date(m.t).toDateString() !== new Date(msgs[i - 1].t).toDateString();
         return `${day ? `<div class="pday">${new Date(m.t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</div>` : ''}<div class="pb ${m.from} ${m.media ? 'pm' : ''}">${m.media ? mediaBubble(c, m, i) : m.img ? `<img src="${m.img}" class="pimg">` : ''}${m.text ? esc(m.text) : ''}<button class="pdel" data-pdel="${i}" title="Delete this text">✕</button><i>${new Date(m.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${m.media?.seen ? ' · opened' : ''}</i></div>${i === lastMine ? `<div class="pseen">${seenMine ? 'Seen' : 'Delivered'}</div>` : ''}`; }).join('')}
       ${!msgs.length && !PHONE.busy ? `<div class="pempty">${avatarHtml(c)}<b>${esc(c.name)}</b><small>${dev.modern ? 'No messages yet. Say hi 👋' : `You can write to her ${esc(dev.how ? 'with a ' + dev.name : 'from afar')}.`}</small></div>` : ''}
       ${PHONE.busy ? '<div class="pb her typing"><span></span><span></span><span></span></div>' : ''}</div>
+      ${typeof plThreadNote === 'function' ? plThreadNote(c) : ''}
       <div class="ptype"><input id="phIn" placeholder="${dev.modern ? 'Text' : 'Write to'} ${esc(c.name)}…" autocomplete="off"><button id="phSend">➤</button></div>`;
+    if ($('#phInfo')) $('#phInfo').onclick = () => plContactSheet(c.file);
     const box = $('#phMsgs'); box.scrollTop = box.scrollHeight;
     $('#phBack').onclick = () => { PHONE.view = 'social'; SOC.view = 'dms'; phoneRefresh().then(renderPhone); };
     $('#phWho').onclick = () => { if (!phoneWorld(c)) return; PHONE.view = 'social'; SOC.view = 'prof:' + c.file; socLoad().then(() => { ensureProfiles().then(renderSocialIf); renderPhone(); }); };
@@ -209,7 +213,9 @@ async function openThread(file) {
   if (c && last?.from === 'me' && Date.now() - last.t > 3 * 60e3 && !c.__late && !PHONE.busy) { PHONE.busy = true; renderPhone(); try { await herReply(c); } catch (e) {} finally { PHONE.busy = false; } if (PHONE.file === file) renderPhone(); phoneRefresh(); }
 }
 async function phoneSend(c) {
-  const inp = $('#phIn'), text = inp.value.trim(); if (!text || PHONE.busy) return; inp.value = '';
+  const inp = $('#phIn'), text = inp.value.trim(); if (!text || PHONE.busy) return;
+  if (typeof plCanSend === 'function') { const why = plCanSend(c); if (why) return toast(why); }
+  inp.value = ''; if (typeof PL !== 'undefined' && PL.doc) { PL.doc.lastActive = Date.now(); }
   const m = { from: 'me', text, t: Date.now(), read: true }; (PHONE.cache[c.file] ||= []).push(m); await pApi('/t', { file: c.file, msg: m }); relBump?.(c.file, 'texts');
   PHONE.busy = true; renderPhone();
   await new Promise(r => setTimeout(r, 900 + Math.random() * 1500));   // she is typing…
@@ -243,6 +249,7 @@ async function phonePing() {
   if (!cands.length) return;
   const c = cands[Math.floor(Math.random() * cands.length)]; await loadMeta?.(c);
   if (Math.random() > (0.15 + herAff(c) / 200) * (phoneWorld(c) ? 1 : 0.4) * (typeof moodPull === 'function' ? moodPull(c) : 1)) return;   // lonely: more likely; angry: less
+  if (typeof plGate === 'function' && plGate(c) !== 'ok') return;   // airplane mode / blocked: it never arrives (she remembers trying); or she called instead
   try { const out = await herReply(c, true); if (out.length) { toast(`📱 ${c.name}: ${out[0].text || (out[0].media ? 'sent you ' + (out[0].media.kind === 'video' ? 'a video' : 'a photo') : '')}`.slice(0, 90)); phoneRefresh(); if (PHONE.open && PHONE.view === 'list') renderPhone(); } } catch (e) {}
 }
 setTimeout(phonePing, 90e3); setInterval(phonePing, 20 * 60e3);
