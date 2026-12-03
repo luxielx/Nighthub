@@ -1294,3 +1294,13 @@ textarea.tp-hidden{display:none!important}
 .gnews{border-color:rgba(255,200,80,.5)}
 .gisstory{border-style:dashed}
 .gprof img.big,.gprof .ini.big,.gset img.big,.gset .ini.big{width:72px;height:72px;border-radius:50%;object-fit:cover}
+
+/* 🏷 prompt pills grouped by kind */
+.tpills.grouped{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.tpgroup{display:flex;flex-direction:column;gap:3px;padding:4px 0;border-bottom:1px dashed var(--line,#ffffff1f)}
+.tpglabel{font-size:11px;color:var(--dim);font-weight:600}
+.tpgpills{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.tpgpills .tpadd{flex:1 1 90px;min-width:80px;font-size:12px;padding:2px 6px;opacity:.75}
+.tpgroup:has(.tpill) .tpadd{opacity:.55}
+.tptools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tpfinal{font-size:11px;color:var(--dim)}.tpfinal summary{cursor:pointer}.tpfinal div{margin-top:4px;padding:6px;border-radius:8px;background:rgba(0,0,0,.25);overflow-wrap:anywhere;user-select:text}

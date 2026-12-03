@@ -24,6 +24,29 @@ function dupScan(tags) {
   return info;
 }
 function cleanTags(text, near = false) { const t = splitTags(text), info = dupScan(t); return t.filter((x, i) => !(info[i] && (info[i].kind === 'dup' || near))).join(', '); }
+// ----- the picture window's prompt, grouped: the same tags (and the same final prompt, in its own order), shown by kind -----
+const PILL_GROUPED = ['gdPos', 'rpPos'];
+const TAG_CATS = [   // first match wins; anything else is "Additional"
+  ['style', '✨ Image & style', /\b(masterpiece|best quality|high quality|quality|absurdres|highres|newest|score_\d|very awa|detailed|ultra|8k|4k|official art|game cg|cel shading|lineart|line art|illustration|anime( style| coloring)?|realistic|photorealistic|painting|watercolor|sketch|3d|render|vibrant colors?|colorful|aesthetic|artist|style|by [a-z]|hoyoverse|honkai|genshin|star rail|aidxl|embedding|lora|source_|rating_|highly|beautiful|great score|high score|sharp)\b/i],
+  ['hair', '💇 Hair', /\b(hair|bangs|ponytail|twintails?|braids?|braided|bun|ahoge|sidelocks?|bob cut|hime cut|ringlets|drills?|updo|pigtails?|fringe|hairband|hairclip|hair ornament|hairpin|streaks|highlights|gradient hair|ombre)\b/i],
+  ['eyes', '👁 Eyes', /\b(eyes?|pupils?|irises?|heterochromia|eyelashes|eyeliner|eyeshadow|tsurime|tareme|slit pupils|glowing eyes)\b/i],
+  ['face', '🙂 Face & expression', /\b(face|facial|smile|smiling|smirk|grin|blush|blushing|lips|lipstick|mouth|teeth|tongue|freckles|mole|makeup|expression|frown|pout|crying|tears|laughing|serious|angry|happy|sad|shy|seductive|sleepy|surprised|glasses|eyewear|sunglasses|monocle|earrings?|piercing|nose|cheeks?|forehead|eyebrows?|fang|looking at viewer|looking away|looking back|closed eyes|wink|parted lips|open mouth|closed mouth)\b/i],
+  ['body', '🧍 Body', /\b(breasts?|cleavage|chest|body|skin|tan|tanned|pale|figure|curvy|slim|slender|petite|tall|short|muscular|muscles|abs|toned|waist|hips|thighs?|legs?|arms?|shoulders?|collarbone|navel|stomach|belly|butt|ass|hands?|fingers?|nails|feet|tattoo|scar|wings?|tail|horns?|animal ears|elf|pointy ears|mature female|athletic|plump|chubby|height)\b/i],
+  ['outfit', '👗 Outfit & accessories', /\b(dress|shirt|blouse|top|jacket|coat|hoodie|sweater|cardigan|vest|uniform|suit|skirt|shorts|pants|jeans|trousers|kimono|yukata|hanfu|qipao|china dress|armor|cape|cloak|robe|gown|apron|swimsuit|bikini|leotard|bodysuit|lingerie|bra|panties|stockings|thighhighs|pantyhose|socks|boots|shoes|heels|sneakers|sandals|gloves|hat|cap|beret|crown|tiara|ribbon|bow|tie|necktie|choker|collar|necklace|bracelet|ring|jewelry|scarf|belt|bag|backpack|clothes|clothing|outfit|wear|wearing|sleeves?|sleeveless|lab coat|maid|nurse|school|sailor|neckline|off.shoulder|strapless|turtleneck|zipper|buttons|frills?|lace|pleated|cropped|hood|headphones|mask)\b/i],
+  ['pose', '🎬 Pose & shot', /\b(standing|sitting|lying|kneeling|walking|running|leaning|crouching|squatting|pose|posing|arms (up|crossed|behind)|hand on|hands on|holding|reaching|stretching|close.up|portrait|upper body|full body|cowboy shot|head and shoulders|face focus|from (above|below|side|behind)|side view|front view|pov|dutch angle|wide shot|depth of field|bokeh|dynamic angle|selfie|solo focus|centered|looking at)\b/i],
+  ['scene', '🌆 Scene & light', /\b(background|scenery|indoors|outdoors|room|bedroom|kitchen|bathroom|office|classroom|cafe|bar|street|city|town|alley|park|forest|beach|ocean|sea|lake|river|mountain|sky|clouds?|night|day|sunset|sunrise|dusk|dawn|evening|morning|rain|snow|fog|light|lighting|lights|lit|neon|glow|shadow|sunlight|moonlight|backlighting|rim light|lamp|window|mirror|reflection|bed|chair|table|couch|sofa|wall|floor|door|stairs|building|castle|temple|shrine|garden|flowers?|tree|cherry blossoms|petals|fire|water|smoke|atmosphere|ambient|cinematic|simple background|white background|scene)\b/i],
+  ['char', '👤 Characteristics', /\b(\d+(girl|boy|other)s?|solo|adult|woman|women|female|lady|girl|man|male|mature|young adult|milf|office lady|teacher|student|nurse|maid|knight|witch|princess|queen|idol|gyaru|tomboy|ojou.sama|elegant|confident|cute|kawaii|cool|gentle|tsundere|kuudere|yandere|dandere|smug|playful|innocent|mysterious|cold|kind|age|years old)\b/i],
+];
+const TAG_ORDER = ['char', 'style', 'hair', 'eyes', 'face', 'body', 'outfit', 'pose', 'scene', 'other'];
+function tagCat(t, styleSet) {
+  const k = tagKey(weightOf(t).tag);
+  if (styleSet?.has(k)) return 'style';
+  if (/^\d+(girl|boy|other)s?$|^solo$|^adult$|^mature (female|woman)$/.test(k)) return 'char';
+  if (/\b(face focus|close.up|portrait|upper body|full body|cowboy shot|head and shoulders)\b/.test(k)) return 'pose';
+  for (const [id, , re] of TAG_CATS) if (re.test(k)) return id;
+  return 'other';
+}
+const catLabel = (id) => id === 'other' ? '➕ Additional' : TAG_CATS.find(x => x[0] === id)[1];
 function pillify(ta) {
   if (!ta || ta.__pills) return; ta.__pills = true;
   const neg = /neg/i.test(ta.id), proto = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
@@ -33,24 +56,43 @@ function pillify(ta) {
   Object.defineProperty(ta, 'value', { configurable: true, get() { return proto.get.call(ta); }, set(v) { proto.set.call(ta, v); later(); } });   // code that fills the box updates the pills too
   ta.addEventListener('input', later);
   const write = (tags) => { proto.set.call(ta, tags.join(', ')); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true })); };
+  const grouped = !neg && PILL_GROUPED.includes(ta.id);
+  let flat = !!(typeof S !== 'undefined' && S.pillsFlat);
   function render() {
     if (!box.isConnected) return;
-    const tags = splitTags(proto.get.call(ta)), info = dupScan(tags), nDup = info.filter(Boolean).length, focus = document.activeElement?.classList.contains('tpadd') && box.contains(document.activeElement), typed = focus ? document.activeElement.value : '';
-    box.innerHTML = tags.map((t, i) => { const d = info[i]; const { w } = weightOf(t);
-      return `<span class="tpill${d ? ' ' + d.kind : ''}${w !== 1 ? (w > 1 ? ' up' : ' down') : ''}" data-i="${i}" title="${d ? (d.kind === 'dup' ? `Duplicate of "${esc(d.by)}". ` : `Already covered by "${esc(d.by)}". `) : ''}Tap ✕ to remove · double-click to edit · − / + weight"><button class="tpw" data-w="-1" tabindex="-1">−</button><em>${esc(t)}</em><button class="tpw" data-w="1" tabindex="-1">+</button><button class="tpx" data-x="${i}" tabindex="-1" title="Remove">✕</button></span>`; }).join('') +
-      `<input class="tpadd" placeholder="${tags.length ? '+ add tags (Enter)' : (neg ? 'what to avoid… (Enter)' : 'type tags, Enter to add')}">${nDup ? `<button class="tpclean" type="button" title="Remove repeated tags and tags already covered by a more specific one">🧹 ${nDup} duplicate${nDup > 1 ? 's' : ''}</button>` : ''}<button class="tptxt" type="button" title="Edit the whole prompt as text">${ta.classList.contains('tp-hidden') ? '✏ Text' : '▦ Pills'}</button><small class="tpcount">${tags.length} tags</small>`;
-    const inp = box.querySelector('.tpadd');
-    if (focus) { inp.value = typed; inp.focus(); }
+    const tags = splitTags(proto.get.call(ta)), info = dupScan(tags), nDup = info.filter(Boolean).length, fe = document.activeElement, focus = fe?.classList.contains('tpadd') && box.contains(fe), typed = focus ? fe.value : '', fcat = focus ? fe.dataset.cat || '' : '';
+    const pill = (t, i) => { const d = info[i]; const { w } = weightOf(t);
+      return `<span class="tpill${d ? ' ' + d.kind : ''}${w !== 1 ? (w > 1 ? ' up' : ' down') : ''}" data-i="${i}" title="${d ? (d.kind === 'dup' ? `Duplicate of "${esc(d.by)}". ` : `Already covered by "${esc(d.by)}". `) : ''}Tap ✕ to remove · double-click to edit · − / + weight"><button class="tpw" data-w="-1" tabindex="-1">−</button><em>${esc(t)}</em><button class="tpw" data-w="1" tabindex="-1">+</button><button class="tpx" data-x="${i}" tabindex="-1" title="Remove">✕</button></span>`; };
+    const tools = `${nDup ? `<button class="tpclean" type="button" title="Remove repeated tags and tags already covered by a more specific one">🧹 ${nDup} duplicate${nDup > 1 ? 's' : ''}</button>` : ''}${grouped ? `<button class="tpgrp" type="button" title="Show the tags by kind, or in one row">${flat ? '▤ Grouped' : '▦ One row'}</button>` : ''}<button class="tptxt" type="button" title="Edit the whole prompt as text">${ta.classList.contains('tp-hidden') ? '✏ Text' : '▦ Pills'}</button><small class="tpcount">${tags.length} tags</small>`;
+    box.classList.toggle('grouped', grouped && !flat);
+    if (grouped && !flat) {   // by kind; the final prompt keeps every tag in its own order
+      const styleSet = new Set(splitTags(typeof stylePos === 'function' && $('#gdStyle') ? stylePos($('#gdStyle').value) : '').map(tagKey));
+      const by = {}; tags.forEach((t, i) => (by[tagCat(t, styleSet)] ||= []).push(i));
+      box.innerHTML = TAG_ORDER.map(cid => `<div class="tpgroup" data-cat="${cid}"><small class="tpglabel">${catLabel(cid)}</small><div class="tpgpills">${(by[cid] || []).map(i => pill(tags[i], i)).join('')}<input class="tpadd" data-cat="${cid}" placeholder="+ ${cid === 'other' ? 'other tags' : 'add'}"></div></div>`).join('') +
+        `<div class="tptools">${tools}</div><details class="tpfinal"><summary>📝 Final prompt (what is sent, ${tags.length} tags)</summary><div>${esc(tags.join(', '))}</div></details>`;
+    } else
+      box.innerHTML = tags.map(pill).join('') + `<input class="tpadd" placeholder="${tags.length ? '+ add tags (Enter)' : (neg ? 'what to avoid… (Enter)' : 'type tags, Enter to add')}">` + tools;
+    if (focus) { const n = box.querySelector(`.tpadd${fcat ? `[data-cat="${fcat}"]` : ''}`); if (n) { n.value = typed; n.focus(); } }
+    const g = box.querySelector('.tpgrp'); if (g) g.onclick = (e) => { e.preventDefault(); flat = !flat; if (typeof S !== 'undefined') { S.pillsFlat = flat; saveSettings?.(); } render(); };
     box.querySelectorAll('[data-x]').forEach(b => b.onclick = (e) => { e.preventDefault(); const t = splitTags(proto.get.call(ta)); t.splice(+b.dataset.x, 1); write(t); render(); });
     box.querySelectorAll('.tpw').forEach(b => b.onclick = (e) => { e.preventDefault(); const i = +b.closest('.tpill').dataset.i, t = splitTags(proto.get.call(ta)), { tag, w } = weightOf(t[i]);
       t[i] = withWeight(tag, Math.max(0.3, Math.min(2, w + 0.1 * +b.dataset.w))); write(t); render(); });
     box.querySelectorAll('.tpill em').forEach(em => em.ondblclick = () => { const i = +em.closest('.tpill').dataset.i, t = splitTags(proto.get.call(ta)); const old = t.splice(i, 1)[0]; write(t); render(); const n = box.querySelector('.tpadd'); n.value = old; n.focus(); });
-    const add = () => { const list = splitTags(inp.value); if (!list.length) return; const t = splitTags(proto.get.call(ta)), have = new Set(t.map(tagKey)); for (const x of list) if (!have.has(tagKey(x))) { t.push(x); have.add(tagKey(x)); } inp.value = ''; write(t); render(); box.querySelector('.tpadd').focus(); };
-    inp.onkeydown = (e) => {
-      if (e.key === 'Enter' || (e.key === ',' && inp.value.trim() && !/[([{][^)\]}]*$/.test(inp.value))) { e.preventDefault(); e.stopPropagation(); add(); }
-      else if (e.key === 'Backspace' && !inp.value) { const t = splitTags(proto.get.call(ta)); if (t.length) { const last = t.pop(); write(t); render(); const n = box.querySelector('.tpadd'); n.value = last; n.focus(); e.preventDefault(); } }
-    };
-    inp.onblur = () => { if (inp.value.trim()) add(); };
+    // adding in a group puts the tag after that group's last tag (so the prompt keeps its order); one row: at the end
+    const styleSet = new Set(splitTags(typeof stylePos === 'function' && $('#gdStyle') ? stylePos($('#gdStyle').value) : '').map(tagKey));
+    box.querySelectorAll('.tpadd').forEach(inp => {
+      const cat = inp.dataset.cat || '', sel = `.tpadd${cat ? `[data-cat="${cat}"]` : ''}`;
+      const add = () => { const list = splitTags(inp.value); if (!list.length) return; const t = splitTags(proto.get.call(ta)), have = new Set(t.map(tagKey));
+        let at = -1; if (cat) t.forEach((x, i) => { if (tagCat(x, styleSet) === cat) at = i; });
+        for (const x of list) if (!have.has(tagKey(x))) { if (at >= 0) t.splice(++at, 0, x); else t.push(x); have.add(tagKey(x)); }
+        inp.value = ''; write(t); render(); box.querySelector(sel)?.focus(); };
+      inp.onkeydown = (e) => {
+        if (e.key === 'Enter' || (e.key === ',' && inp.value.trim() && !/[([{][^)\]}]*$/.test(inp.value))) { e.preventDefault(); e.stopPropagation(); add(); }
+        else if (e.key === 'Backspace' && !inp.value) { const t = splitTags(proto.get.call(ta)); let k = t.length - 1; if (cat) { k = -1; t.forEach((x, i) => { if (tagCat(x, styleSet) === cat) k = i; }); }
+          if (k >= 0) { const last = t.splice(k, 1)[0]; write(t); render(); const n = box.querySelector(sel); if (n) { n.value = last; n.focus(); } e.preventDefault(); } }
+      };
+      inp.onblur = () => { if (inp.value.trim()) add(); };
+    });
     const cl = box.querySelector('.tpclean'); if (cl) cl.onclick = (e) => { e.preventDefault(); const t = splitTags(proto.get.call(ta)), inf = dupScan(t); write(t.filter((x, i) => !inf[i])); render(); };
     box.querySelector('.tptxt').onclick = (e) => { e.preventDefault(); ta.classList.toggle('tp-hidden'); if (!ta.classList.contains('tp-hidden')) ta.focus(); render(); };
   }
