@@ -76,7 +76,7 @@ function pillify(ta) {
   Object.defineProperty(ta, 'value', { configurable: true, get() { return proto.get.call(ta); }, set(v) { proto.set.call(ta, v); later(); } });   // code that fills the box updates the pills too
   ta.addEventListener('input', later); box.addEventListener('keydown', (e) => { if (e.target.classList?.contains('tpadd') && e.key === 'Enter') box.__undo = null; });
   const write = (tags) => { proto.set.call(ta, tags.join(', ')); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true })); };
-  const grouped = !neg && PILL_GROUPED.includes(ta.id);
+  const grouped = !neg && PILL_GROUPED.includes(ta.id) && !ta.closest('#sheet')?.querySelector('#gdVModel');   // a video's motion prompt stays one row
   let flat = !!(typeof S !== 'undefined' && S.pillsFlat);
   function render() {
     if (!box.isConnected) return;

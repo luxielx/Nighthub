@@ -634,7 +634,7 @@ function renderStyles() {
     });
   }
   const def = $('#setStyle'); if (def) { def.innerHTML = styleOptions(styleById(S.style).id); def.onchange = () => { S.style = def.value; saveSettings(); }; }
-  const st = $('#imgStyle'); if (st) { st.innerHTML = styleOptions(styleById(S.style).id); st.onchange = () => { S.style = st.value; saveSettings(); renderStyles(); }; }
+  const st = null; if (st) { st.innerHTML = styleOptions(styleById(S.style).id); st.onchange = () => { S.style = st.value; saveSettings(); renderStyles(); }; }
   const pe = $('#setPromptStyle'); if (pe) { const v = pe.value || 'anime'; pe.innerHTML = STY.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join(''); pe.value = v; }
 }
 setInterval(() => { if (STY.some(x => x.dl?.state === 'downloading')) loadStyles(); }, 3000);
@@ -656,15 +656,15 @@ async function wan14Workflow(imageUrl, o) {
     '2': { class_type: 'UnetLoaderGGUF', inputs: { unet_name: 'Wan2.2-I2V-A14B-LowNoise-Q4_K_S.gguf' } },
     '3': { class_type: 'LoraLoaderModelOnly', inputs: { model: ['1', 0], lora_name: 'wan22_i2v_lightning_high.safetensors', strength_model: 1 } },
     '4': { class_type: 'LoraLoaderModelOnly', inputs: { model: ['2', 0], lora_name: 'wan22_i2v_lightning_low.safetensors', strength_model: 1 } },
-    '5': { class_type: 'ModelSamplingSD3', inputs: { model: ['3', 0], shift: 5 } },
-    '6': { class_type: 'ModelSamplingSD3', inputs: { model: ['4', 0], shift: 5 } },
+    '5': { class_type: 'ModelSamplingSD3', inputs: { model: ['3', 0], shift: o.shift || 5 } },
+    '6': { class_type: 'ModelSamplingSD3', inputs: { model: ['4', 0], shift: o.shift || 5 } },
     '7': { class_type: 'CLIPLoader', inputs: { clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', type: 'wan', device: 'default' } },
     '8': { class_type: 'CLIPTextEncode', inputs: { text: o.pos, clip: ['7', 0] } },
     '9': { class_type: 'CLIPTextEncode', inputs: { text: `${o.neg}, ${SAFE_NEG}`, clip: ['7', 0] } },
     '10': { class_type: 'VAELoader', inputs: { vae_name: 'wan_2.1_vae.safetensors' } },
     '13': { class_type: 'LoadImage', inputs: { image: name } },
     '14': { class_type: 'WanImageToVideo', inputs: { positive: ['8', 0], negative: ['9', 0], vae: ['10', 0], width: w, height: h, length: len, batch_size: 1, start_image: ['13', 0] } },
-    '15': { class_type: 'KSamplerAdvanced', inputs: { model: ['5', 0], add_noise: 'enable', noise_seed: Math.floor(Math.random() * 1e15), steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', positive: ['14', 0], negative: ['14', 1], latent_image: ['14', 2], start_at_step: 0, end_at_step: 2, return_with_leftover_noise: 'enable' } },
+    '15': { class_type: 'KSamplerAdvanced', inputs: { model: ['5', 0], add_noise: 'enable', noise_seed: o.seed != null ? Math.floor(o.seed) : Math.floor(Math.random() * 1e15), steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', positive: ['14', 0], negative: ['14', 1], latent_image: ['14', 2], start_at_step: 0, end_at_step: 2, return_with_leftover_noise: 'enable' } },
     '16': { class_type: 'KSamplerAdvanced', inputs: { model: ['6', 0], add_noise: 'disable', noise_seed: 0, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', positive: ['14', 0], negative: ['14', 1], latent_image: ['15', 0], start_at_step: 2, end_at_step: 10000, return_with_leftover_noise: 'disable' } },
     '17': { class_type: 'VAEDecode', inputs: { samples: ['16', 0], vae: ['10', 0] } },
   };
@@ -687,19 +687,21 @@ async function wanWorkflow(imageUrl, o) {
     '1': { class_type: 'UNETLoader', inputs: { unet_name: 'wan2.2_ti2v_5B_fp16.safetensors', weight_dtype: 'default' } },
     '2': { class_type: 'CLIPLoader', inputs: { clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', type: 'wan', device: 'default' } },
     '3': { class_type: 'VAELoader', inputs: { vae_name: 'wan2.2_vae.safetensors' } },
-    '4': { class_type: 'ModelSamplingSD3', inputs: { shift: 8, model: turbo ? ['13', 0] : ['1', 0] } },
+    '4': { class_type: 'ModelSamplingSD3', inputs: { shift: o.shift || 8, model: turbo ? ['13', 0] : ['1', 0] } },
     '5': { class_type: 'CLIPTextEncode', inputs: { text: o.pos, clip: ['2', 0] } },
     '6': { class_type: 'CLIPTextEncode', inputs: { text: `${o.neg}, ${SAFE_NEG}`, clip: ['2', 0] } },
     '7': { class_type: 'LoadImage', inputs: { image: name } },
   };
   if (turbo) wf['13'] = { class_type: 'LoraLoaderModelOnly', inputs: { model: ['1', 0], lora_name: 'Wan22_TI2V_5B_Turbo_lora_rank_64_fp16.safetensors', strength_model: 1 } };
   const samp = turbo ? { steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple' } : { steps: 20, cfg: 5, sampler_name: 'uni_pc', scheduler: 'simple' };
+  if (o.steps) samp.steps = Math.max(2, Math.min(40, Math.round(o.steps))); if (o.cfg) samp.cfg = Math.max(1, Math.min(10, o.cfg));
+  const seed0 = o.seed != null ? Math.floor(o.seed) : Math.floor(Math.random() * 1e15);
   let prevImages = null, start = ['7', 0], id = 100;
   const clips = Math.max(1, o.clips || 1);
   for (let c = 0; c < clips; c++) {   // longer videos: each clip starts from the last frame of the one before
     const L = `${id++}`, K = `${id++}`, D = `${id++}`;
     wf[L] = { class_type: 'Wan22ImageToVideoLatent', inputs: { vae: ['3', 0], width: w, height: h, length: o.frames, batch_size: 1, start_image: start } };
-    wf[K] = { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random() * 1e15), ...samp, denoise: 1, model: ['4', 0], positive: ['5', 0], negative: ['6', 0], latent_image: [L, 0] } };
+    wf[K] = { class_type: 'KSampler', inputs: { seed: seed0 + c, ...samp, denoise: 1, model: ['4', 0], positive: ['5', 0], negative: ['6', 0], latent_image: [L, 0] } };
     wf[D] = fastDec ? { class_type: 'NDFastVideoDecode', inputs: { samples: [K, 0], model_name: 'lighttaew2_2_v2.safetensors' } }
       : { class_type: 'VAEDecode', inputs: { samples: [K, 0], vae: ['3', 0] } };
     if (!prevImages) prevImages = [D, 0];
@@ -808,10 +810,29 @@ async function paintPortrait({ name, tags, girl = true, neg = '', ask = false, c
   if (ask) { o = await genDialog({ kind: 'image', ctx: 'portrait', title: `🎨 ${name ? name + "'s portrait" : 'Portrait'}`, base: portraitBody(tags, girl), neg, size: '832x1216', hide: ['count', 'face'], ideas: false, go: '🎨 Paint her portrait' }); if (!o) return null; o.count = 1; }
   const res = await runImages(o, () => {}); return res[0]?.url || null;
 }
+// ----- the video window's camera and motion presets: each adds one phrase to the motion prompt (the chosen one replaces the other choices) -----
+const VID_CAMERA = [['still', 'Still camera', 'static camera, fixed shot'], ['push', 'Slow push in', 'camera slowly pushes in'], ['pull', 'Pull back', 'camera slowly pulls back'], ['pan', 'Slow pan', 'camera slowly pans'], ['orbit', 'Orbit', 'camera orbits around her'], ['hand', 'Handheld', 'handheld camera, slight shake']];
+const VID_MOTION = [['subtle', 'Subtle', 'subtle motion, breathing, blinking, hair swaying'], ['natural', 'Natural', 'natural movement'], ['lively', 'Lively', 'lively energetic movement, expressive gestures']];
+const VCHOSEN = { camera: null, motion: null };
+function vidControls() {
+  const V = S.vid || {}; VCHOSEN.camera = V.camera || null; VCHOSEN.motion = V.motion || null;
+  const swap = (list, from, to) => { const all = list.map(x => x[2]); let t = splitTags($('#gdPos').value).filter(x => !all.includes(x)); const add = list.find(x => x[0] === to)?.[2]; if (add) t.unshift(add); $('#gdPos').value = t.join(', '); };
+  if (VCHOSEN.camera) swap(VID_CAMERA, null, VCHOSEN.camera); if (VCHOSEN.motion) swap(VID_MOTION, null, VCHOSEN.motion);
+  document.querySelectorAll('#sheet [data-vcam]').forEach(b => b.onclick = () => { VCHOSEN.camera = VCHOSEN.camera === b.dataset.vcam ? null : b.dataset.vcam; swap(VID_CAMERA, null, VCHOSEN.camera); document.querySelectorAll('#sheet [data-vcam]').forEach(x => x.classList.toggle('on', x.dataset.vcam === VCHOSEN.camera)); });
+  document.querySelectorAll('#sheet [data-vmot]').forEach(b => b.onclick = () => { VCHOSEN.motion = VCHOSEN.motion === b.dataset.vmot ? null : b.dataset.vmot; swap(VID_MOTION, null, VCHOSEN.motion); document.querySelectorAll('#sheet [data-vmot]').forEach(x => x.classList.toggle('on', x.dataset.vmot === VCHOSEN.motion)); });
+  const fit = () => { const big = $('#gdVModel').value === '14b';   // 14B: up to 5 s, its own few-step speed
+    [...$('#gdLen').options].forEach(o => { if (+o.value.split(':')[1] > 1) o.disabled = big; }); if (big && +$('#gdLen').value.split(':')[1] > 1) $('#gdLen').value = '121:1';
+    $('#gdTurbo').disabled = big; $('#gdTurbo').title = big ? '14B always uses its fast 4+4 step setup' : ''; };
+  $('#gdVModel').onchange = fit; fit();
+}
+// one way to make a video from a picture, used everywhere (chat, gallery, the picture viewer, Make, the phone): the video window, then the clip
+async function askVideo(src, { ctx = 'studio', base = '', title = '🎬 Make a video', char = null } = {}) {
+  return genDialog({ kind: 'video', ctx, base, title, src, char, go: '🎬 Make the video' });
+}
 // the ONE picture window: every place that makes or remakes a picture opens this (redos too).
 // final: base/neg are the exact prompts (a redo's last prompt), not a description to put the style words in front of
 // hide: ['size','count','face'] for callers that decide those; notes: hint lines; extra: html with [data-gx] inputs, read back into o.extra
-function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '832x1216', count = 1, char = null, go = null, neg = '', ideas = true, style = null, final = false, hide = [], notes = [], extra = '', art = null }) {
+function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '832x1216', count = 1, char = null, go = null, neg = '', ideas = true, style = null, final = false, hide = [], notes = [], extra = '', art = null, src = null }) {
   return new Promise((resolve) => {
     const isVid = kind === 'video';
     let styleId = isVid ? null : style && STY.find(x => x.id === style && x.installed) ? style : (char && S.charStyle?.[char.file] && STY.find(x => x.id === S.charStyle[char.file] && x.installed) ? S.charStyle[char.file] : preferredStyle(ctx));
@@ -822,11 +843,23 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
       <label class="glabel">Prompt <small>(what you want: edit freely)</small><textarea id="gdPos" rows="6"></textarea></label>
       <label class="glabel">Negative prompt <small>(what to avoid)</small><textarea id="gdNeg" rows="3"></textarea></label>
       <div class="row wrap">
-        ${isVid ? `<label>Length <select id="gdLen"><option value="49:1">2 s</option><option value="73:1" selected>3 s</option><option value="121:1">5 s</option><option value="121:2">10 s</option><option value="121:3">15 s</option></select></label>
-          <label>Quality <select id="gdRes"><option value="480" selected>480p · fast</option><option value="704">704p · slow</option></select></label>
-          <label>Speed <select id="gdTurbo"><option value="1" ${addonOk('turbo') ? 'selected' : 'disabled'}>⚡ Turbo${addonOk('turbo') ? '' : ' (install in Settings)'}</option><option value="0" ${addonOk('turbo') ? '' : 'selected'}>Quality (slow)</option><option value="hq" ${addonOk('wan14') ? '' : 'disabled'}>🎞 Best motion (Wan 14B)${addonOk('wan14') ? '' : ' (install in Settings)'}</option></select></label>
-          <label>Decode <select id="gdDec"><option value="fast" ${addonOk('fastvae') ? 'selected' : 'disabled'}>⚡ Fast (seconds)${addonOk('fastvae') ? '' : ' (install in Settings)'}</option><option value="best" ${addonOk('fastvae') ? '' : 'selected'}>Best quality (~3 min)</option></select></label>
-          <label class="switch"><input type="checkbox" id="gdSmooth" ${addonOk('rife') ? 'checked' : 'disabled'}><span></span> Smooth 48 fps</label>`
+        ${isVid ? (() => { const V = { model: '5b', len: '73:1', res: '480', speed: addonOk('turbo') ? '1' : '0', dec: addonOk('fastvae') ? 'fast' : 'best', smooth: addonOk('rife'), ...(S.vid || {}) }, sel = (v, x) => String(v) === String(x) ? 'selected' : '';
+          return `${src ? `<div class="vdstart"><img src="${esc(src)}" data-nozoom alt=""><div><b>Start frame</b><small>The video begins on this picture and moves from there.</small></div></div>` : ''}
+          <div class="vdgrid">
+          <label>Model <select id="gdVModel"><option value="5b" ${sel(V.model, '5b')}>Wan 2.2 5B · fast</option><option value="14b" ${addonOk('wan14') ? sel(V.model, '14b') : 'disabled'}>Wan 2.2 14B · best motion${addonOk('wan14') ? '' : ' (install in Settings)'}</option></select></label>
+          <label>Length <select id="gdLen"><option value="49:1" ${sel(V.len, '49:1')}>2 s</option><option value="73:1" ${sel(V.len, '73:1')}>3 s</option><option value="121:1" ${sel(V.len, '121:1')}>5 s</option><option value="121:2" ${sel(V.len, '121:2')}>10 s</option><option value="121:3" ${sel(V.len, '121:3')}>15 s</option></select></label>
+          <label>Resolution <select id="gdRes"><option value="480" ${sel(V.res, 480)}>480p · fast</option><option value="576" ${sel(V.res, 576)}>576p</option><option value="704" ${sel(V.res, 704)}>704p · slow</option></select></label>
+          <label>Speed <select id="gdTurbo"><option value="1" ${addonOk('turbo') ? sel(V.speed, '1') : 'disabled'}>⚡ Turbo (4 steps)${addonOk('turbo') ? '' : ' (install in Settings)'}</option><option value="0" ${sel(V.speed, '0')}>Quality (20 steps, slow)</option></select></label>
+          <label>Decode <select id="gdDec"><option value="fast" ${addonOk('fastvae') ? sel(V.dec, 'fast') : 'disabled'}>⚡ Fast (seconds)${addonOk('fastvae') ? '' : ' (install in Settings)'}</option><option value="best" ${sel(V.dec, 'best')}>Best quality (~3 min)</option></select></label>
+          <label class="switch"><input type="checkbox" id="gdSmooth" ${addonOk('rife') ? (V.smooth ? 'checked' : '') : 'disabled'}><span></span> Smooth 48 fps</label></div>
+          <div class="vdchips"><small>🎥 Camera</small>${VID_CAMERA.map(([k, l]) => `<button type="button" class="chip ${V.camera === k ? 'on' : ''}" data-vcam="${k}">${l}</button>`).join('')}</div>
+          <div class="vdchips"><small>💃 Motion</small>${VID_MOTION.map(([k, l]) => `<button type="button" class="chip ${V.motion === k ? 'on' : ''}" data-vmot="${k}">${l}</button>`).join('')}</div>
+          <details class="vdadv"><summary>⚙ Advanced</summary><div class="vdgrid">
+            <label>Steps <input id="gdSteps" type="number" min="2" max="40" placeholder="auto" value="${V.steps || ''}"></label>
+            <label>Guidance (CFG) <input id="gdCfg" type="number" min="1" max="10" step="0.5" placeholder="auto" value="${V.cfg || ''}"></label>
+            <label>Shift <input id="gdShift" type="number" min="1" max="12" step="0.5" placeholder="auto" value="${V.shift || ''}"></label>
+            <label>Seed <input id="gdSeed" type="number" min="0" placeholder="random" value=""></label></div>
+            <p class="hint">Empty = the model's own setting. Turbo and 14B are tuned for few steps and guidance 1. The same seed with the same settings gives the same motion.</p></details>`; })()
         : `<label>Style <select id="gdStyle">${styleOptions(styleId)}</select></label>
           <label ${hide.includes('size') ? 'hidden' : ''}>Shape <select id="gdSize"><option value="832x1216">Portrait</option><option value="1216x832">Landscape</option><option value="1024x1024">Square</option></select></label>
           <label ${hide.includes('count') ? 'hidden' : ''}>How many <select id="gdCount"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
@@ -837,6 +870,7 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
       ${extra ? `<div class="gdextra">${extra}</div>` : ''}
       <div class="row end"><button class="ghost" id="gdCancel">Cancel</button><button class="primary" id="gdGo">${go || (isVid ? '🎬 Animate' : '🎨 Generate')}</button></div>`, 'gen');
     $('#gdPos').value = final && base ? base : fullPos(base); $('#gdNeg').value = final && neg ? neg : isVid ? S.vidNeg : styleNeg(styleId) + (neg ? ', ' + neg : '');
+    if (isVid) vidControls();
     let posEdited = false, negEdited = false; $('#gdPos').addEventListener('input', () => posEdited = true); $('#gdNeg').addEventListener('input', () => negEdited = true);
     const FXP = isVid ? null : fxPanel($('#gdFxD'), () => styleId);
     if (!isVid) {
@@ -856,7 +890,10 @@ function genDialog({ kind = 'image', ctx = 'studio', title, base = '', size = '8
     $('#gdGo').onclick = () => {
       const o = { pos: $('#gdPos').value.trim(), neg: $('#gdNeg').value.trim(), posEdited, negEdited, extra: {} };
       document.querySelectorAll('#sheet [data-gx]').forEach(el => o.extra[el.dataset.gx] = el.type === 'checkbox' ? el.checked : el.value);
-      if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number); o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.turbo = $('#gdTurbo').value === '1'; o.hq = $('#gdTurbo').value === 'hq'; o.smooth = $('#gdSmooth').checked; o.fastDecode = $('#gdDec').value === 'fast'; }
+      if (isVid) { const [f, c] = $('#gdLen').value.split(':').map(Number), num = (id) => { const v = $(id).value.trim(); return v === '' ? null : +v; };
+        o.frames = f; o.clips = c; o.res = +$('#gdRes').value; o.hq = $('#gdVModel').value === '14b'; o.turbo = !o.hq && $('#gdTurbo').value === '1'; o.smooth = $('#gdSmooth').checked; o.fastDecode = $('#gdDec').value === 'fast';
+        o.steps = num('#gdSteps'); o.cfg = num('#gdCfg'); o.shift = num('#gdShift'); o.seed = num('#gdSeed');
+        S.vid = { model: $('#gdVModel').value, len: $('#gdLen').value, res: $('#gdRes').value, speed: $('#gdTurbo').value, dec: $('#gdDec').value, smooth: o.smooth, camera: VCHOSEN.camera, motion: VCHOSEN.motion, steps: o.steps, cfg: o.cfg, shift: o.shift }; saveSettings(); }
       else {
         [o.w, o.h] = $('#gdSize').value.split('x').map(Number); o.count = +$('#gdCount').value; o.style = styleId; o.fx = FXP.fx(); o.poseUrl = FXP.refs.pose; o.styleUrl = FXP.refs.style;
         if ($('#gdFace')?.checked) o.face = char || who();
@@ -910,7 +947,7 @@ async function chatPicture() {
 async function askMotion(btn) {
   const [mi, k] = btn.dataset.anim.split(':');
   const src = mi === 'g' ? gallery[+k] : msgs[+mi].media[+k];
-  const o = await genDialog({ kind: 'video', ctx: mi === 'g' ? 'studio' : 'chat', base: '', title: '🎬 Animate this picture' });
+  const o = await askVideo(src.url, { ctx: mi === 'g' ? 'studio' : 'chat', title: '🎬 Animate this picture' });
   if (o) animate(src, o, mi === 'g' ? null : +mi);
 }
 async function animate(src, o, msgIndex) {
@@ -982,14 +1019,33 @@ async function galleryDelete(ids) {
   const kill = new Set(ids); gallery = gallery.filter(x => !kill.has(x.id)); galSelect = null; renderGallery();
   toast(`Deleted ${j.removed}${j.kept ? ` · ${j.kept} still kept inside chats` : ''}`);
 }
-$('#btnImg').onclick = async () => {
-  const base = $('#imgPrompt').value.trim();
-  const o = await genDialog({ kind: 'image', ctx: 'studio', base, size: $('#imgSize').value });
+// ---------- Make: a picture (of her, if you pick her) and a video from any picture — both open the same windows as everywhere else ----------
+const MK = { vid: null };
+function mkFill() {
+  const w = $('#mkWho'); if (!w) return; const v = w.value;
+  w.innerHTML = '<option value="">No one in particular</option>' + chars.filter(c => cardKind?.(c) === 'character' && !isGroup(c)).sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${esc(c.file)}">${esc(c.name)}</option>`).join('');
+  w.value = v;
+  const box = $('#mkVidStart'); if (box) box.innerHTML = MK.vid ? `<img src="${esc(MK.vid.url)}" alt=""><button class="ghost sm" id="mkVidX" title="Pick another">✕</button>` : '<span class="hint">Pick the picture it starts from</span>';
+  if ($('#mkVidX')) $('#mkVidX').onclick = () => { MK.vid = null; mkFill(); };
+  if ($('#mkVidGo')) $('#mkVidGo').disabled = !MK.vid;
+}
+async function mkPicture(after) {   // after(url): used by "Make one first"
+  const base = $('#imgPrompt').value.trim(), c = chars.find(x => x.file === $('#mkWho')?.value) || null;
+  const look = c && typeof charTags === 'function' ? await charTags(c).catch(() => '') : '';
+  const o = await genDialog({ kind: 'image', ctx: 'studio', char: c, base: [c ? `solo, 1girl, ${look}` : '', base].filter(Boolean).join(', '), title: c ? `🎨 A picture of ${c.name}` : '🎨 Make a picture' });
   if (!o) return;
   const slots = Array.from({ length: o.count }, () => ({ kind: 'job', label: 'Queued…', t: Date.now() }));
   gallery.unshift(...slots); renderGallery();
-  await runImages(o, (i, x, e) => { const at = gallery.indexOf(slots[i]); if (at < 0) return; if (x && x.kind !== 'job') { gallery.splice(at, 1); addToGallery([x]); } else if (e) { gallery.splice(at, 1); renderGallery(); alertBar(e.message); } else { slots[i].label = x.label; renderGallery(); } });
-};
+  await runImages(o, (i, x, e) => { const at = gallery.indexOf(slots[i]); if (at < 0) return; if (x && x.kind !== 'job') { gallery.splice(at, 1); addToGallery([x], c?.file || null); if (after && i === 0) after(x); } else if (e) { gallery.splice(at, 1); renderGallery(); alertBar(e.message); } else { slots[i].label = x.label; renderGallery(); } });
+}
+$('#btnImg').onclick = () => mkPicture();
+if ($('#mkVidGal')) $('#mkVidGal').onclick = async () => { const u = await pickFromGallery({ title: '🎬 The picture the video starts from' }); if (u) { MK.vid = { url: u, char: gallery.find(x => x.url === u)?.char || null }; } mkFill(); };
+if ($('#mkVidDev')) $('#mkVidDev').onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+  f.onchange = async () => { if (!f.files[0]) return; try { const b = f.files[0], up = await fetch('/api/upload?ext=' + (b.type.includes('png') ? 'png' : 'jpg'), { method: 'POST', body: b }).then(r => r.json()); if (!up.url) throw new Error(up.error || 'upload failed'); MK.vid = { url: up.url, char: null }; mkFill(); } catch (e) { toast('⚠️ ' + e.message); } }; f.click(); };
+if ($('#mkVidNew')) $('#mkVidNew').onclick = () => mkPicture((x) => { MK.vid = { url: x.url, char: $('#mkWho').value || null }; mkFill(); toast('🎬 Picture ready: open the video window'); });
+if ($('#mkVidGo')) $('#mkVidGo').onclick = async () => { if (!MK.vid) return; const c = chars.find(x => x.file === MK.vid.char) || null;
+  const o = await askVideo(MK.vid.url, { ctx: 'studio', char: c, title: '🎬 Make a video' }); if (o) animate({ url: MK.vid.url, char: MK.vid.char }, o, null); };
+setTimeout(mkFill, 1500); if ($('#mkWho')) $('#mkWho').addEventListener('pointerdown', () => { if ($('#mkWho').options.length < 2) mkFill(); });
 
 // ---------- system ----------
 function bindSettings() {

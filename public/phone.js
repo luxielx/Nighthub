@@ -142,7 +142,9 @@ async function unveil(c, i) {
     m.media.url = r[0].url;
     if (m.media.kind === 'video') {
       m.media.label = 'Making the clip…'; renderPhone();
-      const vwf = await wanWorkflow(m.media.url, { pos: `${m.media.desc}, natural motion, ${S.vidPos}`, neg: S.vidNeg, frames: 73, res: 480, turbo: true, smooth: true, fastDecode: true });
+      const vo = await askVideo(m.media.url, { ctx: 'phone', base: `${m.media.desc}, natural motion`, title: '🎬 Her video: how it moves', char: c });   // the same video window as everywhere
+      if (!vo) { m.media.kind = 'photo'; m.media.state = 'ready'; m.media.seen = true; m.media.seenAt = Date.now(); m.media.label = ''; await saveThread(c.file); addToGallery?.([{ kind: 'img', url: m.media.url }], c.file); renderPhone(); toast('📷 No clip: kept it as a photo'); return; }
+      const vwf = await wanWorkflow(m.media.url, vo);
       const v = await jobRun('video', vwf, (t) => { m.media.label = t; if (PHONE.file === c.file) renderPhone(); });
       m.media.poster = m.media.url; m.media.url = v[0].url;
     }

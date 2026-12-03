@@ -69,7 +69,7 @@ async function enhanceImage(url, mode) {
 }
 function lightboxExtras(src, tag) {   // called by zoom()
   if (tag === 'VIDEO') return '';
-  return `<button class="ghost" id="lbStyle" title="Keep this picture's look (not the girl) as a style card for other characters">🎨 Save style</button><button class="ghost" id="lbInfo" title="See exactly how this picture was made: prompt, model, seed, settings">📝 Prompt</button><button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbPortrait" title="Make this picture a character's portrait (card picture + face). Her old portrait is kept: you can switch back">👤 Portrait</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
+  return `<button class="ghost" id="lbStyle" title="Keep this picture's look (not the girl) as a style card for other characters">🎨 Save style</button><button class="ghost" id="lbInfo" title="See exactly how this picture was made: prompt, model, seed, settings">📝 Prompt</button><button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbAnim" title="Make a video that starts from this picture">🎬 Animate</button><button class="ghost" id="lbPortrait" title="Make this picture a character's portrait (card picture + face). Her old portrait is kept: you can switch back">👤 Portrait</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
 }
 function bindLightboxExtras(src) {
   const run = async (mode, b) => {
@@ -82,6 +82,8 @@ function bindLightboxExtras(src) {
   const fx = $('#lbFix'); if (fx) fx.onclick = () => { $('#lightbox').hidden = true; openInpaint(src); };
   const rm = $('#lbRemake'); if (rm) rm.onclick = () => { $('#lightbox').hidden = true; remakePicture(src); };
   const pt = $('#lbPortrait'); if (pt) pt.onclick = () => { $('#lightbox').hidden = true; openUsePortrait(src); };
+  const an = $('#lbAnim'); if (an) an.onclick = async () => { $('#lightbox').hidden = true; const m = mediaMeta(src), c = chars.find(x => x.file === m.char) || null;
+    const o = await askVideo(src, { ctx: 'studio', char: c, title: '🎬 Animate this picture' }); if (o) animate({ url: src, char: m.char || null }, o, null); };
   const sst = $('#lbStyle'); if (sst) sst.onclick = () => { $('#lightbox').hidden = true; saveStyleCard(src); };
   const inf = $('#lbInfo'); if (inf) inf.onclick = () => { $('#lightbox').hidden = true; showRecipe(src); };
 }
