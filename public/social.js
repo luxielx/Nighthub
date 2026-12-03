@@ -75,20 +75,24 @@ function socThread(p, list, people, max = 4) {
 function cmThread(p, cm) { const chain = []; for (let x = cm; x && chain.length < 5; x = cmParent(p, x)) chain.unshift(x); return chain.map(x => `${cmName(x.by)}: ${x.text}`).join('\n'); }
 // who should answer one of your comments: the girl you replied to, or the girl whose post it is
 function answerer(p, cm) { const par = cmParent(p, cm); if (par && par.by !== 'me') return par.by; return p.by !== 'me' ? p.by : null; }
-const answered = (p, cm, who) => cm.ans || (p.comments || []).some(x => x.by === who && x.t > cm.t && (x.replyTo ? x.replyTo === cmId(cm) : true));
+// she answered it = a comment of hers placed after yours that replies to it (or replies to nothing). By position, not time: comments that "arrive over time" carry future times
+const answered = (p, cm, who) => { const cs = p.comments || [], k = cs.indexOf(cm); return !!cm.ans || cs.slice(k + 1).some(x => x.by === who && (x.replyTo ? x.replyTo === cmId(cm) : !cm.replyTo)); };
+// a girl's name in front of her own comment ("Juni: …", "# Juni …") is not part of it
+const stripWho = (t, c) => String(t || '').replace(new RegExp('^[#*\\s]*' + c.name.split(' ')[0].replace(/\W/g, '') + '\\b\\s*[:\\-—]?\\s*', 'i'), '').trim();
 async function answerMe(p, cm) {
   const who = answerer(p, cm), c = who && byFile(who); cm.ans = true; if (!c) return 0;
   const post = `${p.by === 'me' ? S.user : cmName(p.by)} posted: ${p.text}${p.photo?.caption ? ` [photo: ${p.photo.caption}]` : p.photo?.desc ? ` [photo: ${p.photo.desc}]` : ''}`;
   const r = await llmOnce(`You are ${c.name} replying to ${S.user} in the comments on Glimmer, a social app. One short typed reply in your voice, emoji welcome, no quotes, no name prefix, no *actions*.${typeof moodLine === 'function' ? ` You feel ${moodLine(c)}.` : ''}`,
     `${post}\nComments:\n${cmThread(p, cm)}\n${c.name}'s reply to ${S.user}:`, 70, 0.9);
-  const text = cmClean(r).replace(new RegExp('^' + c.name.split(' ')[0] + '\\s*:\\s*', 'i'), ''); if (!text) return 0;
-  p.comments.push({ id: newCmId(), by: c.file, text, t: Date.now(), replyTo: cmId(cm) });
+  const text = stripWho(cmClean(r), c); if (!text) return 0;
+  p.comments.push({ id: newCmId(), by: c.file, text, t: Math.max(Date.now(), cm.t + 1000), replyTo: cmId(cm) });
   // sometimes another girl from her world chimes in under it
-  const mates = socMates(c).filter(x => (p.comments || []).some(y => y.by === x.file) || x.file === p.by);
+  const waiting = new Set((p.comments || []).filter(x => x.by === 'me' && !x.ans && x !== cm).map(x => answerer(p, x)));
+  const mates = socMates(c).filter(x => ((p.comments || []).some(y => y.by === x.file) || x.file === p.by) && !waiting.has(x.file));
   if (mates.length && Math.random() < 0.25) try {
     const o = mates[Math.floor(Math.random() * mates.length)], last = p.comments[p.comments.length - 1];
     const r2 = await llmOnce(`You are ${o.name} adding a short comment on Glimmer. One line in your voice, no quotes, no name prefix. Write SKIP if you would not join in.`, `${post}\nComments:\n${cmThread(p, last)}\n${o.name}:`, 60, 0.9);
-    if (r2 && !/^\s*skip/i.test(r2)) p.comments.push({ id: newCmId(), by: o.file, text: cmClean(r2), t: Date.now() + 30e3, replyTo: cmId(last) });
+    const t2 = stripWho(cmClean(r2), o); if (t2 && !/^\s*skip/i.test(t2)) p.comments.push({ id: newCmId(), by: o.file, text: t2, t: Math.max(Date.now(), last.t) + 30e3, replyTo: cmId(last) });
   } catch (e) {}
   return 1;
 }
@@ -226,7 +230,7 @@ function renderSocial(scr) {
   scr.querySelectorAll('[data-cin]').forEach(i => i.onkeydown = (e) => { if (e.key === 'Enter') scr.querySelector(`[data-cgo="${i.dataset.cin}"]`)?.click(); });
   scr.querySelectorAll('[data-cgo]').forEach(b => b.onclick = async () => {
     const id = b.dataset.cgo, inp = scr.querySelector(`[data-cin="${id}"]`), t = inp.value.trim(); if (!t) return; const p = d.posts.find(x => x.id === id);
-    const cm = { id: newCmId(), by: 'me', text: t, t: Date.now() }; if (SOC.rt?.post === id) cm.replyTo = SOC.rt.cid; SOC.rt = null;
+    const cm = { id: newCmId(), by: 'me', text: t, t: Date.now() }; if (SOC.rt?.post === id) { cm.replyTo = SOC.rt.cid; const par = p.comments?.find(x => cmId(x) === cm.replyTo); if (par) cm.t = Math.max(cm.t, par.t + 1000); } SOC.rt = null;
     (p.comments ||= []).push(cm); socSave(); glAct(p, 'comment'); renderPhone();
     const who = answerer(p, cm); if (!who) return; const wc = byFile(who);
     const nw = wc && typeof herStatus === 'function' ? await herStatus(wc).catch(() => null) : null;   // what she is doing decides when she answers
