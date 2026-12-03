@@ -78,6 +78,7 @@ function storyHub(x) {
       ${ready ? hubBtn('hBattle', '⚔', 'Battle', '30 stages') : ''}
       ${ready ? hubBtn('hTeam', '👥', 'Roster & team') : ''}
       ${ready ? hubBtn('hRoom', '📊', 'Writers\' room') : ''}
+      ${ready ? hubBtn('hClone', '🔁', 'Clone', 'Replay from episode 1') : ''}
       ${w ? hubBtn('hWorld', '🌍', 'Its world') : ''}
     </div>
     ${plays.length ? `<h4 class="hubsub">Continue</h4><div class="pwrlist">${plays.map(c => `<button class="pwr" data-splay="${esc(c.file)}"><b>⏵ ${esc(c.name)}</b><small>${esc(c.data?.extensions?.nightdeck?.rpg?.role?.name || '')}</small></button>`).join('')}</div>` : ''}`);
@@ -87,6 +88,7 @@ function storyHub(x) {
   on('hBattle', () => { closeSheet(); openWarp(scope, 'battle'); });
   on('hTeam', () => { closeSheet(); openWarp(scope, 'team'); });
   on('hRoom', () => { closeSheet(); openStudio(x.id); });
+  on('hClone', () => cloneStory(x));
   on('hWorld', () => worldHub(w));
   document.querySelectorAll('[data-splay]').forEach(b => b.onclick = () => { closeSheet(); openChar(chars.find(c => c.file === b.dataset.splay)); });
 }
