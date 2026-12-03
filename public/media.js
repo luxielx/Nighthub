@@ -69,7 +69,7 @@ async function enhanceImage(url, mode) {
 }
 function lightboxExtras(src, tag) {   // called by zoom()
   if (tag === 'VIDEO') return '';
-  return `<button class="ghost" id="lbStyle" title="Keep this picture's look (not the girl) as a style card for other characters">🎨 Save style</button><button class="ghost" id="lbInfo" title="See exactly how this picture was made: prompt, model, seed, settings">📝 Prompt</button><button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
+  return `<button class="ghost" id="lbStyle" title="Keep this picture's look (not the girl) as a style card for other characters">🎨 Save style</button><button class="ghost" id="lbInfo" title="See exactly how this picture was made: prompt, model, seed, settings">📝 Prompt</button><button class="ghost" id="lbRemake" title="Draw it again with every setting: prompt, model, add-ons, steps, seed…">🎛 Remake</button><button class="ghost" id="lbPortrait" title="Make this picture a character's portrait (card picture + face). Her old portrait is kept: you can switch back">👤 Portrait</button><button class="ghost" id="lbFix" title="Paint over a part (hands, outfit, face…) and redraw only that">🖌 Fix a part</button><button class="ghost" id="lbEnh" title="Re-draw sharper: face, eyes, hands">✨ Enhance</button>${addonOk('upscale') ? '<button class="ghost" id="lbUp" title="2× bigger">⬆ 2×</button>' : ''}<span id="lbStatus" class="hint"></span>`;
 }
 function bindLightboxExtras(src) {
   const run = async (mode, b) => {
@@ -81,6 +81,7 @@ function bindLightboxExtras(src) {
   const u = $('#lbUp'); if (u) u.onclick = () => run('upscale', u);
   const fx = $('#lbFix'); if (fx) fx.onclick = () => { $('#lightbox').hidden = true; openInpaint(src); };
   const rm = $('#lbRemake'); if (rm) rm.onclick = () => { $('#lightbox').hidden = true; remakePicture(src); };
+  const pt = $('#lbPortrait'); if (pt) pt.onclick = () => { $('#lightbox').hidden = true; openUsePortrait(src); };
   const sst = $('#lbStyle'); if (sst) sst.onclick = () => { $('#lightbox').hidden = true; saveStyleCard(src); };
   const inf = $('#lbInfo'); if (inf) inf.onclick = () => { $('#lightbox').hidden = true; showRecipe(src); };
 }
@@ -269,3 +270,73 @@ async function loadBackups() {
 }
 $('#bkNow') && ($('#bkNow').onclick = async () => { const b = $('#bkNow'); b.disabled = true; b.textContent = 'Backing up…'; const r = await fetch('/api/backups', { method: 'POST' }).then(r => r.json()).catch(e => ({ error: e.message })); b.disabled = false; b.textContent = '💾 Back up now'; toast(r.error ? '⚠️ ' + r.error : '✓ Backup saved'); loadBackups(); });
 loadBackups();
+
+// ---------- 👤 use any picture as a character's portrait (her old portraits are kept as versions) ----------
+async function portraitSlot(c) {   // a story character's portrait lives in her story's pictures; others on her card
+  const nd = c?.data?.extensions?.nightdeck || {};
+  if (nd.story) { const p = await fetch(`/api/stories/${nd.story}/play`).then(r => r.json()).catch(() => null);
+    const name = (p?.cast || []).find(x => x.file === c.file)?.name || c.name, qi = (p?.assets?.queue || []).findIndex(a => a.k === 'portrait' && a.who === name);
+    if (qi >= 0) return { story: nd.story, play: p, qi }; }
+  return { card: c.file };
+}
+async function setPortrait(c, url) {
+  const slot = await portraitSlot(c);
+  const j = slot.story
+    ? await fetch(`/api/stories/${slot.story}/version`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qi: slot.qi, url, op: 'adopt' }) }).then(r => r.json()).catch(e => ({ error: e.message }))
+    : await fetch('/api/cards/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: c.file, url, op: 'set' }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+  if (j.error) throw new Error(j.error);
+  if (typeof faceRefs === 'object') delete faceRefs[c.file];
+  await loadChars().catch(() => {});
+  return slot;
+}
+async function openPortraitVersions(file) {
+  const c = chars.find(x => x.file === file); if (!c) return;
+  const slot = await portraitSlot(c);
+  if (slot.story) { ASSET_CUR = { id: slot.story, s: slot.play }; return openVersions(slot.qi); }
+  const j = await fetch('/api/cards/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, op: 'list' }) }).then(r => r.json()).catch(() => ({}));
+  const when = (t) => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'earlier';
+  const list = [{ url: c.avatar + '?t=' + Date.now(), at: j.now?.at, now: true }, ...(j.versions || [])];
+  sheet(`<h3>🕘 ${esc(c.name)}'s portraits</h3><p class="hint">The one in use is her card picture and face. Tap a picture to see it big. Deleted pictures go to the trash folder.</p>
+    <div class="verlist">${list.map((v, k) => `<figure class="vitem ${v.now ? 'now' : ''}"><img loading="lazy" src="${v.url}" data-big="${esc(v.url)}">
+      <figcaption>${v.now ? '<b>✓ In use</b>' : `<span>${k === 1 ? 'Previous' : 'Older'}</span>`}<small>${esc(when(v.at))}</small>
+      ${v.now ? '' : `<div class="row"><button class="primary sm" data-use="${esc(v.url)}">Use this</button><button class="ghost sm vdel" data-del="${esc(v.url)}">🗑</button></div>`}</figcaption></figure>`).join('')}</div>
+    ${list.length < 2 ? '<p class="hint">No older portraits yet: they are kept from now on, each time she gets a new one.</p>' : ''}
+    <div class="row end"><button class="ghost" onclick="closeSheet()">Close</button></div>`);
+  const box = document.querySelector('.verlist');
+  box.querySelectorAll('img[data-big]').forEach(im => im.onclick = () => { const lb = document.createElement('div'); lb.className = 'alight'; lb.innerHTML = `<img src="${im.dataset.big}"><div class="row"><button class="ghost sm">✕ Close</button></div>`; lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
+  const send = async (op, url) => {
+    box.querySelectorAll('button').forEach(b => b.disabled = true);
+    const r = await fetch('/api/cards/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, url, op }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (r.error) { toast('⚠️ ' + r.error); box.querySelectorAll('button').forEach(b => b.disabled = false); return; }
+    if (op === 'use') { if (typeof faceRefs === 'object') delete faceRefs[file]; await loadChars().catch(() => {}); }
+    toast(op === 'use' ? `✓ ${c.name}'s old portrait is back` : '🗑 Deleted'); openPortraitVersions(file);
+  };
+  box.querySelectorAll('[data-use]').forEach(b => b.onclick = () => send('use', b.dataset.use));
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = '🗑 Delete?'; return; } send('delete', b.dataset.del); });
+}
+function openUsePortrait(src) {
+  const meta = mediaMeta(src), guess = meta.char || (typeof cur !== 'undefined' && cur?.file) || null;
+  const list = chars.filter(c => !isGroup(c) && /\.png$/i.test(c.file)).sort((a, b) => (b.file === guess) - (a.file === guess));
+  const pick = () => {
+    sheet(`<h3>👤 Use as whose portrait?</h3><div class="row" style="gap:10px;align-items:flex-start"><img src="${src}" style="width:84px;border-radius:10px" data-nozoom><p class="hint">Pick her. This picture becomes her card picture (Home, chats, gacha) and the face her new pictures copy. Her current portrait is kept, so you can switch back.</p></div>
+      ${list.length > 8 ? '<input id="upFind" placeholder="Search…" style="width:100%;margin:8px 0">' : ''}
+      <div class="uplist">${list.map(c => `<button class="upchar ${c.file === guess ? 'guess' : ''}" data-f="${esc(c.file)}">${c.avatar ? `<img src="${c.avatar}" data-nozoom>` : '<i>?</i>'}<span>${esc(c.name)}</span></button>`).join('')}</div>
+      <div class="row end"><button class="ghost" onclick="closeSheet()">Cancel</button></div>`);
+    const f = $('#upFind'); if (f) f.oninput = () => document.querySelectorAll('.upchar').forEach(b => b.hidden = !b.textContent.toLowerCase().includes(f.value.toLowerCase()));
+    document.querySelectorAll('.upchar').forEach(b => b.onclick = () => confirmIt(chars.find(c => c.file === b.dataset.f)));
+  };
+  const confirmIt = (c) => {
+    if (!c) return;
+    sheet(`<h3>👤 Make this ${esc(c.name)}'s portrait?</h3>
+      <div class="row" style="gap:12px;justify-content:center;align-items:center"><figure class="vitem" style="width:120px"><img src="${c.avatar}" data-nozoom><figcaption><small>Now (kept)</small></figcaption></figure><b>→</b><figure class="vitem now" style="width:120px"><img src="${src}" data-nozoom><figcaption><small>New</small></figcaption></figure></div>
+      <p class="hint">Pictures already made of her stay as they are; new ones copy this face. To switch back later: 🕘 on her portrait in the story's 🖼 Assets, or the 🕘 button here.</p>
+      <div class="row end"><button class="ghost" id="upBack">← Someone else</button><button class="ghost" id="upVers">🕘 Her portraits</button><button class="primary" id="upGo">👤 Make it her portrait</button></div>`);
+    $('#upBack').onclick = pick; $('#upVers').onclick = () => openPortraitVersions(c.file);
+    $('#upGo').onclick = async () => {
+      const b = $('#upGo'); b.disabled = true; b.textContent = 'Saving…';
+      try { await setPortrait(c, src); closeSheet(); toast(`👤 New portrait for ${c.name} (the old one is kept: 🕘 to switch back)`); if ($('#assetScr') && ASSET_CUR?.id) openStoryAssets(ASSET_CUR.id); }
+      catch (e) { toast('⚠️ ' + e.message); b.disabled = false; b.textContent = '👤 Make it her portrait'; }
+    };
+  };
+  if (meta.char && list[0]?.file === meta.char) confirmIt(list[0]); else pick();   // the picture says whose it is: straight to the question
+}

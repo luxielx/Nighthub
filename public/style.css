@@ -1239,3 +1239,11 @@ textarea.tp-hidden{display:none!important}
 .vitem figcaption small{color:var(--dim);font-size:11px}
 .vitem .row{gap:6px;flex-wrap:wrap}
 .vdel.sure{border-color:#e55;color:#f88}
+
+/* 👤 use a picture as her portrait */
+.uplist{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;max-height:50vh;overflow:auto;margin:8px 0}
+.upchar{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:inherit;cursor:pointer;font-size:12px}
+.upchar img,.upchar i{width:64px;height:64px;border-radius:50%;object-fit:cover;display:grid;place-items:center;font-style:normal}
+.upchar.guess{border-color:var(--cyan)}
+.upchar:hover{border-color:var(--cyan)}
+#lightbox .lbbar{flex-wrap:wrap}
