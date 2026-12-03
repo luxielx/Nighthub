@@ -20,14 +20,9 @@ function qOf(Q, pred) { if (!Q) return {}; const i = Q.findIndex(pred); return i
 function bindAssetViewer(root) {
   root.querySelectorAll('.aredo').forEach(b => b.onclick = (e) => { e.stopPropagation(); askRedo(+b.dataset.qi); });
   root.querySelectorAll('.aver').forEach(b => b.onclick = (e) => { e.stopPropagation(); openVersions(+b.dataset.qv); });
-  root.querySelectorAll('.aitem').forEach(f => f.onclick = () => {
-    const lb = document.createElement('div'); lb.className = 'alight';
-    const qi = f.dataset.qi;
-    lb.innerHTML = `<img src="${f.dataset.full}"><p>${esc(f.dataset.cap || '')}</p><div class="row"><a class="ghost sm" href="${f.dataset.full}" download>⬇ Save</a>${qi != null ? `<button class="ghost sm" data-act="gal">🖼 From gallery</button><button class="ghost sm" data-act="ver">🕘 Versions</button><button class="ghost sm" data-act="redo">🔁 New one</button>` : ''}<button class="ghost sm">✕ Close</button></div>`;
-    lb.onclick = (e) => { if (e.target.tagName === 'A') return; lb.remove(); const act = e.target.dataset?.act;
-      if (act === 'gal') assetFromGallery(+qi); else if (act === 'ver') openVersions(+qi); else if (act === 'redo') askRedo(+qi); };
-    document.body.appendChild(lb);
-  });
+  root.querySelectorAll('.aitem').forEach(f => f.onclick = () => { const qi = f.dataset.qi;
+    bigView(f.dataset.full, { cap: f.dataset.cap || '', acts: qi != null ? [['gal', '🖼 From gallery'], ['ver', '🕘 Versions'], ['redo', '🔁 New one']] : [],
+      onAct: (k) => k === 'gal' ? assetFromGallery(+qi) : k === 'ver' ? openVersions(+qi) : askRedo(+qi) }); });
 }
 function assetsScreen(title, html) {
   let el = $('#assetScr'); if (!el) { el = document.createElement('div'); el.id = 'assetScr'; document.body.appendChild(el); }
@@ -91,7 +86,7 @@ function addHubAssets(fn) {
 let ASSET_CUR = null;
 const REDO_NOTE = { cover: 'It is also the story\'s card picture on Home.', sprite: 'Used in the VN view and in battles.', location: 'Used as a background in the VN view and battles.',
   foe: 'Used as this enemy\'s picture in battles.', card: 'Shown when this episode starts.', cg: 'Shown during this scene in play.', sticker: 'Shown as her sticker in chats.', expr: 'Shown as her face in chats for this mood.' };
-function askRedo(qi) {
+async function askRedo(qi) {
   const { id, s } = ASSET_CUR || {}; if (!s) return; const Q = s.assets.queue, a = Q[qi]; if (!a) return;
   const rel = [];   // pictures made FROM this one
   if (a.k === 'portrait') {
@@ -101,33 +96,25 @@ function askRedo(qi) {
   if (a.k === 'body') Q.forEach((x, i) => { if (x.k === 'sprite' && x.who === a.who) rel.push(i); });
   const what = a.k === 'portrait' ? `${a.who}'s portrait` : (a.label || a.k);
   const notes = a.k === 'body' ? [`Her full-body art is drawn from her face close-up, so her face stays the same. It is her big gacha card, and her sprite (VN view, battles) is cut out of it.`, rel.length ? 'Her sprite is cut from this picture: redo it too so it matches.' : ''] : a.k === 'portrait' ? [`It is ${a.who}'s card picture (Home, chats, gacha), and her face reference.`, rel.length ? `${rel.length} other pictures were drawn from her current face (full body, sprite, stickers, expressions, scenes). After a new face they will not match her any more.` : ''] : [REDO_NOTE[a.k] || ''];
-  sheet(`<h3>🔁 Make a new ${esc(what)}?</h3>${notes.filter(Boolean).map(n => `<p class="hint">• ${esc(n)}</p>`).join('')}
-    <p class="hint">• The old picture is kept: if you don't like the new one, tap 🕘 on it to switch back, and delete the ones you don't want. The story stays playable; the new one is painted in the background (it waits while you chat).</p>
-    <details class="redoprompt" id="redoArtD" open><summary>🎨 Art style / model for this picture</summary><p class="hint">Draw just this picture (and the related ones you keep ticked) in another model or style. The rest of the story keeps its style.</p><div id="redoArt"></div></details>
-    <details class="redoprompt" open><summary>Edit the final prompt</summary>
-      <p class="hint">${a.lastPos ? 'This is exactly what will be sent (art style tags included: they change when you pick another style above). Change anything; empty = build it again automatically.' : 'Not painted yet, so there is no saved prompt. Leave empty to build it automatically, or write your own.'}</p>
-      <label class="glabel">Positive<textarea id="redoPos" rows="5">${esc(a.lastPos || '')}</textarea></label>
-      <label class="glabel">Negative<textarea id="redoNeg" rows="3">${esc(a.lastNeg || '')}</textarea></label></details>
-    ${typeof fxPanelHtml === 'function' ? fxPanelHtml('redoFx') : ''}
-    ${rel.length ? `<label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="redoRel" checked> Also redo the ${rel.length} related picture${rel.length > 1 ? 's' : ''} so ${a.k === 'body' ? 'it matches' : 'they match her new face'}</label>` : ''}
-    <div class="row end"><button class="ghost" onclick="closeSheet()">Keep it</button><button class="primary" id="redoGo">🔁 Make a new one</button></div>`);
-  const art0 = JSON.stringify(a.artStyle || s.artStyle || { model: s.art?.style || S.style || 'anime' }), art = JSON.parse(art0);
-  let artPrev = JSON.parse(art0);
-  if (typeof artPicker === 'function') artPicker($('#redoArt'), art, { title: 'Art style for this redo', onChange: () => { FXP?.render();
-    if (typeof artSwap === 'function' && $('#redoPos')?.value.trim()) artSwap($('#redoPos'), $('#redoNeg'), artPrev, art); artPrev = JSON.parse(JSON.stringify(art)); } });
-  const FXP = typeof fxPanel === 'function' ? fxPanel($('#redoFx'), () => art.model || s.art?.style || 'anime') : null;
-  $('#redoGo').onclick = async () => {
-    const items = [qi, ...($('#redoRel')?.checked ? rel : [])];
-    if (JSON.stringify(art) !== art0 && typeof modelOk === 'function' && !modelOk(art.model)) return toast(`${modelName(art.model)} is not downloaded yet (Settings → Picture styles)`);
-    const styles = JSON.stringify(art) !== art0 ? Object.fromEntries(items.map(i => [i, art])) : undefined;
-    const fx = FXP ? FXP.fx() : null, refs = {};
-    try { if (FXP?.refs.pose) refs.pose = (await uploadToComfy(FXP.refs.pose)).name; if (FXP?.refs.style) refs.styleRef = (await uploadToComfy(FXP.refs.style)).name; } catch (e) {}
-    const fxs = fx ? Object.fromEntries(items.map(i => [i, { ...fx, ...refs }])) : undefined;
-    const pos = $('#redoPos')?.value || '', neg = $('#redoNeg')?.value || '', changed = pos.trim() && pos !== (a.lastPos || '') || neg.trim() && neg !== (a.lastNeg || '');
-    const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, styles, fxs, prompts: changed ? { [qi]: { pos, neg } } : undefined }) }).then(r => r.json()).catch(() => ({}));
-    closeSheet(); toast(j.repaint ? `🔁 ${j.repaint} picture${j.repaint > 1 ? 's' : ''} queued next in the Control hub (a story being written steps aside). I'll tell you when they are done.` : 'Could not queue it');
-    REDO_WATCH[id] = s.title; openStoryAssets(id);
-  };
+  // the same picture window as every other picture (genDialog), with this redo's last prompt, style and the related pictures
+  const art0 = a.artStyle || s.artStyle || { model: s.art?.style || S.style || 'anime' }, key = (x) => JSON.stringify([x?.model || '', x?.tags || '', x?.neg || '', x?.preset || '']);
+  const o = await genDialog({ kind: 'image', ctx: 'story', title: `🔁 Make a new ${what}`, base: a.lastPos || '', neg: a.lastNeg || '', final: true, art: art0, style: art0.model, ideas: false,
+    hide: ['size', 'count', 'face'], size: ['card', 'location', 'cg'].includes(a.k) ? '1216x832' : '832x1216', go: '🔁 Make a new one',
+    notes: [...notes, 'The old picture is kept: 🕘 on it switches back, or deletes the ones you don\'t want. The story stays playable; the new one is painted in the background (it waits while you chat).',
+      a.lastPos ? 'The prompt below is exactly what was sent last time. Change anything; the art style swaps its own words.' : 'Not painted yet: leave the prompt as it is to build it automatically, or write your own.'],
+    extra: rel.length ? `<label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" data-gx="rel" checked> Also redo the ${rel.length} related picture${rel.length > 1 ? 's' : ''} so ${a.k === 'body' ? 'it matches' : 'they match her new face'}</label>` : '' });
+  if (!o) return;
+  const items = [qi, ...(o.extra?.rel ? rel : [])];
+  const artNow = { ...(o.art || art0), model: o.style || o.art?.model || art0.model };
+  if (key(artNow) !== key(art0) && typeof modelOk === 'function' && !modelOk(artNow.model)) return toast(`${modelName(artNow.model)} is not downloaded yet (Settings → Picture styles)`);
+  const styles = key(artNow) !== key(art0) ? Object.fromEntries(items.map(i => [i, artNow])) : undefined;
+  const refs = {};
+  try { if (o.poseUrl) refs.pose = (await uploadToComfy(o.poseUrl)).name; if (o.styleUrl) refs.styleRef = (await uploadToComfy(o.styleUrl)).name; } catch (e) {}
+  const fxs = o.fx ? Object.fromEntries(items.map(i => [i, { ...o.fx, ...refs }])) : undefined;
+  const posCh = o.posEdited || (a.lastPos && o.pos !== a.lastPos), negCh = o.negEdited || (a.lastNeg && o.neg !== a.lastNeg);
+  const j = await fetch(`/api/stories/${id}/repaint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, styles, fxs, prompts: posCh || negCh ? { [qi]: { pos: posCh ? o.pos : '', neg: negCh ? o.neg : '' } } : undefined }) }).then(r => r.json()).catch(() => ({}));
+  toast(j.repaint ? `🔁 ${j.repaint} picture${j.repaint > 1 ? 's' : ''} queued next in the Control hub (a story being written steps aside). I'll tell you when they are done.` : 'Could not queue it');
+  REDO_WATCH[id] = s.title; if ($('#assetScr')) openStoryAssets(id);
 }
 // tell me when a redo has finished
 const REDO_WATCH = {};
@@ -143,35 +130,19 @@ setInterval(async () => {
 function openVersions(qi) {
   const { id, s } = ASSET_CUR || {}; if (!s) return; const a = s.assets.queue[qi]; if (!a) return;
   const urlNow = a.k === 'cover' ? s.assets.cover : a.k === 'portrait' ? (s.cast || []).find(c => c.name === a.who)?.portrait : a.k === 'card' ? s.assets.cards?.[a.ep] : a.k === 'location' ? s.assets.locations?.[a.loc] : a.k === 'foe' ? s.assets.foes?.[a.who] : a.k === 'cg' ? (a.url || (s.assets.gallery || []).find(g => +g.ep === +a.ep && g.i === a.i)?.url) : null;
-  const list = [{ url: urlNow, at: a.paintedAt, style: a.artStyle?.name || '', now: true }, ...(a.versions || [])].filter(v => v.url);
-  const when = (t) => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'earlier';
   const what = a.k === 'portrait' ? `${a.who}'s portrait` : (a.label || a.k);
-  sheet(`<h3>🕘 Versions: ${esc(what)}</h3>
-    <p class="hint">${a.k === 'portrait' ? 'The one in use is her card picture and face reference. ' : ''}Tap a picture to see it big. Deleted pictures go to the trash folder (Settings → Cleanup empties it).</p>
-    <div class="verlist">${list.map((v, k) => `<figure class="vitem ${v.now ? 'now' : ''}"><img loading="lazy" src="${v.url}" data-big="${esc(v.url)}">
-      <figcaption>${v.now ? '<b>✓ In use</b>' : `<span>${k === 1 ? 'Previous' : 'Older'}</span>`}<small>${esc(when(v.at))}${v.style ? ' · ' + esc(v.style) : ''}</small>
-      <div class="row">${v.now ? '' : `<button class="primary sm" data-use="${esc(v.url)}">Use this</button>`}<button class="ghost sm vdel" data-del="${esc(v.url)}" ${v.now && list.length < 2 ? 'disabled title="The only picture: make a new one first"' : ''}>🗑</button></div></figcaption></figure>`).join('')}</div>
-    <div class="row end"><button class="ghost" id="vGal">🖼 From gallery</button><button class="ghost" onclick="closeSheet()">Close</button></div>`);
-  $('#vGal').onclick = () => assetFromGallery(qi);
-  const box = document.querySelector('.verlist'); if (!box) return;
-  box.querySelectorAll('img[data-big]').forEach(im => im.onclick = () => {
-    const lb = document.createElement('div'); lb.className = 'alight'; lb.innerHTML = `<img src="${im.dataset.big}"><div class="row"><button class="ghost sm">✕ Close</button></div>`;
-    lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
-  const send = async (op, url, btn) => {
-    box.querySelectorAll('button').forEach(b => b.disabled = true);
-    const j = await fetch(`/api/stories/${id}/version`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qi, url, op }) }).then(r => r.json()).catch(e => ({ error: e.message }));
-    if (j.error) { toast('⚠️ ' + j.error); box.querySelectorAll('button').forEach(b => b.disabled = false); return; }
+  const call = (op) => async (url) => {
+    const j = await fetch(`/api/stories/${id}/version`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qi, url, op }) }).then(r => r.json());
+    if (j.error) return j.error;
     toast(op === 'use' ? (a.k === 'portrait' ? `✓ ${a.who}'s old portrait is back (card picture too)` : '✓ Switched back') : '🗑 Deleted');
-    if (a.k === 'portrait' && typeof loadChars === 'function') await loadChars().catch(() => {});
-    const fresh = await fetch(`/api/stories/${id}/play`).then(r => r.json()).catch(() => null);
-    if (fresh?.assets) { ASSET_CUR = { id, s: fresh }; openVersions(qi); } else closeSheet();
-    if ($('#assetScr')) openStoryAssets(id).then(() => {}).catch(() => {});
+    if (a.k === 'portrait') await loadChars().catch(() => {});
+    const fresh = await fetch(`/api/stories/${id}/play`).then(r => r.json()).catch(() => null); if (fresh?.assets) ASSET_CUR = { id, s: fresh };
+    if ($('#assetScr')) openStoryAssets(id).catch(() => {}); return null;
   };
-  box.querySelectorAll('[data-use]').forEach(b => b.onclick = () => send('use', b.dataset.use, b));
-  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
-    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = '🗑 Delete?'; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = '🗑'; } }, 4000); return; }
-    send('delete', b.dataset.del, b);
-  });
+  const del = call('delete'); del.current = true;   // deleting the one in use: the previous one takes its place
+  versionSheet({ title: `🕘 Versions: ${what}`, hint: a.k === 'portrait' ? 'The one in use is her card picture and face reference. ' : '',
+    list: [{ url: urlNow, at: a.paintedAt, style: a.artStyle?.name || '', now: true }, ...(a.versions || [])],
+    onUse: call('use'), onDelete: del, onGallery: () => assetFromGallery(qi), reopen: () => openVersions(qi) });
 }
 
 // ----- 🖼 use any gallery picture for this story picture (the current one is kept as a version) -----

@@ -271,6 +271,39 @@ async function loadBackups() {
 $('#bkNow') && ($('#bkNow').onclick = async () => { const b = $('#bkNow'); b.disabled = true; b.textContent = 'Backing up…'; const r = await fetch('/api/backups', { method: 'POST' }).then(r => r.json()).catch(e => ({ error: e.message })); b.disabled = false; b.textContent = '💾 Back up now'; toast(r.error ? '⚠️ ' + r.error : '✓ Backup saved'); loadBackups(); });
 loadBackups();
 
+
+// ---------- shared: a picture full screen, and the 🕘 versions window (story pictures and card portraits use the same one) ----------
+function bigView(url, { cap = '', acts = [], onAct = null } = {}) {   // acts: [[id, label]]
+  const lb = document.createElement('div'); lb.className = 'alight';
+  lb.innerHTML = `<img src="${esc(url)}">${cap ? `<p>${esc(cap)}</p>` : ''}<div class="row"><a class="ghost sm" href="${esc(url)}" download>⬇ Save</a>${acts.map(([k, l]) => `<button class="ghost sm" data-act="${k}">${esc(l)}</button>`).join('')}<button class="ghost sm">✕ Close</button></div>`;
+  lb.onclick = (e) => { if (e.target.tagName === 'A') return; lb.remove(); const k = e.target.dataset?.act; if (k && onAct) onAct(k); };
+  document.body.appendChild(lb); return lb;
+}
+// list: [{ url, at, style, now }] (the one in use first). onUse / onDelete: async (url) => error text or null; then reopen() redraws it
+function versionSheet({ title, hint = '', list, onUse, onDelete, onGallery, reopen }) {
+  const when = (t) => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'earlier';
+  list = list.filter(v => v.url);
+  sheet(`<h3>${esc(title)}</h3><p class="hint">${esc(hint)}Tap a picture to see it big. Deleted pictures go to the trash folder (Settings → Cleanup empties it).</p>
+    <div class="verlist">${list.map((v, k) => `<figure class="vitem ${v.now ? 'now' : ''}"><img loading="lazy" src="${esc(v.url)}" data-big="${esc(v.url)}" data-nozoom>
+      <figcaption>${v.now ? '<b>✓ In use</b>' : `<span>${k === 1 ? 'Previous' : 'Older'}</span>`}<small>${esc(when(v.at))}${v.style ? ' · ' + esc(v.style) : ''}</small>
+      <div class="row">${v.now ? '' : `<button class="primary sm" data-use="${esc(v.url)}">Use this</button>`}${v.now && !onDelete.current ? '' : `<button class="ghost sm vdel" data-del="${esc(v.url)}" ${v.now && list.length < 2 ? 'disabled title="The only picture: make a new one first"' : ''}>🗑</button>`}</div></figcaption></figure>`).join('')}</div>
+    ${list.length < 2 ? '<p class="hint">No older versions yet: from now on the old picture is kept each time it is replaced.</p>' : ''}
+    <div class="row end">${onGallery ? '<button class="ghost" id="vGal">🖼 From gallery</button>' : ''}<button class="ghost" onclick="closeSheet()">Close</button></div>`);
+  const box = document.querySelector('.verlist'); if (!box) return;
+  if (onGallery) $('#vGal').onclick = onGallery;
+  box.querySelectorAll('img[data-big]').forEach(im => im.onclick = () => bigView(im.dataset.big));
+  const run = async (fn, url) => {
+    box.querySelectorAll('button').forEach(b => b.disabled = true);
+    const err = await fn(url).catch(e => e.message);
+    if (err) { toast('⚠️ ' + err); box.querySelectorAll('button').forEach(b => b.disabled = false); return; }
+    reopen();
+  };
+  box.querySelectorAll('[data-use]').forEach(b => b.onclick = () => run(onUse, b.dataset.use));
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = '🗑 Delete?'; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = '🗑'; } }, 4000); return; }
+    run(onDelete, b.dataset.del);
+  });
+}
 // ---------- 👤 use any picture as a character's portrait (her old portraits are kept as versions) ----------
 async function portraitSlot(c) {   // a story character's portrait lives in her story's pictures; others on her card
   const nd = c?.data?.extensions?.nightdeck || {};
@@ -294,27 +327,11 @@ async function openPortraitVersions(file) {
   const slot = await portraitSlot(c);
   if (slot.story) { ASSET_CUR = { id: slot.story, s: slot.play }; return openVersions(slot.qi); }
   const j = await fetch('/api/cards/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, op: 'list' }) }).then(r => r.json()).catch(() => ({}));
-  const when = (t) => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'earlier';
-  const list = [{ url: c.avatar + '?t=' + Date.now(), at: j.now?.at, now: true }, ...(j.versions || [])];
-  sheet(`<h3>🕘 ${esc(c.name)}'s portraits</h3><p class="hint">The one in use is her card picture and face. Tap a picture to see it big. Deleted pictures go to the trash folder.</p>
-    <div class="verlist">${list.map((v, k) => `<figure class="vitem ${v.now ? 'now' : ''}"><img loading="lazy" src="${v.url}" data-big="${esc(v.url)}">
-      <figcaption>${v.now ? '<b>✓ In use</b>' : `<span>${k === 1 ? 'Previous' : 'Older'}</span>`}<small>${esc(when(v.at))}</small>
-      ${v.now ? '' : `<div class="row"><button class="primary sm" data-use="${esc(v.url)}">Use this</button><button class="ghost sm vdel" data-del="${esc(v.url)}">🗑</button></div>`}</figcaption></figure>`).join('')}</div>
-    ${list.length < 2 ? '<p class="hint">No older portraits yet: they are kept from now on, each time she gets a new one.</p>' : ''}
-    <div class="row end"><button class="ghost" id="pvGal">🖼 From gallery</button><button class="ghost" onclick="closeSheet()">Close</button></div>`);
-  $('#pvGal').onclick = async () => { const u = await pickFromGallery({ title: `🖼 A new portrait for ${c.name}`, char: file }); if (!u) return openPortraitVersions(file);
-    try { await setPortrait(c, u); toast(`👤 New portrait for ${c.name} (the old one is kept)`); } catch (e) { toast('⚠️ ' + e.message); } openPortraitVersions(file); };
-  const box = document.querySelector('.verlist');
-  box.querySelectorAll('img[data-big]').forEach(im => im.onclick = () => { const lb = document.createElement('div'); lb.className = 'alight'; lb.innerHTML = `<img src="${im.dataset.big}"><div class="row"><button class="ghost sm">✕ Close</button></div>`; lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
-  const send = async (op, url) => {
-    box.querySelectorAll('button').forEach(b => b.disabled = true);
-    const r = await fetch('/api/cards/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, url, op }) }).then(r => r.json()).catch(e => ({ error: e.message }));
-    if (r.error) { toast('⚠️ ' + r.error); box.querySelectorAll('button').forEach(b => b.disabled = false); return; }
-    if (op === 'use') { if (typeof faceRefs === 'object') delete faceRefs[file]; await loadChars().catch(() => {}); }
-    toast(op === 'use' ? `✓ ${c.name}'s old portrait is back` : '🗑 Deleted'); openPortraitVersions(file);
-  };
-  box.querySelectorAll('[data-use]').forEach(b => b.onclick = () => send('use', b.dataset.use));
-  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = '🗑 Delete?'; return; } send('delete', b.dataset.del); });
+  const call = (op) => async (url) => { const r = await fetch('/api/cards/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, url, op }) }).then(r => r.json());
+    if (r.error) return r.error; if (op === 'use') { delete faceRefs[file]; await loadChars().catch(() => {}); } toast(op === 'use' ? `✓ ${c.name}'s old portrait is back` : '🗑 Deleted'); return null; };
+  versionSheet({ title: `🕘 ${c.name}'s portraits`, hint: 'The one in use is her card picture and face. ', list: [{ url: c.avatar + '?t=' + Date.now(), at: j.now?.at, now: true }, ...(j.versions || [])],
+    onUse: call('use'), onDelete: call('delete'), reopen: () => openPortraitVersions(file),
+    onGallery: async () => { const u = await pickFromGallery({ title: `🖼 A new portrait for ${c.name}`, char: file }); if (u) { try { await setPortrait(c, u); toast(`👤 New portrait for ${c.name} (the old one is kept)`); } catch (e) { toast('⚠️ ' + e.message); } } openPortraitVersions(file); } });
 }
 function openUsePortrait(src) {
   const meta = mediaMeta(src), guess = meta.char || (typeof cur !== 'undefined' && cur?.file) || null;
