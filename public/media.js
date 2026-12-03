@@ -331,7 +331,7 @@ async function openPortraitVersions(file) {
   const j = await fetch('/api/cards/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, op: 'list' }) }).then(r => r.json()).catch(() => ({}));
   const call = (op) => async (url) => { const r = await fetch('/api/cards/portrait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, url, op }) }).then(r => r.json());
     if (r.error) return r.error; if (op === 'use') { delete faceRefs[file]; await loadChars().catch(() => {}); } toast(op === 'use' ? `✓ ${c.name}'s old portrait is back` : '🗑 Deleted'); return null; };
-  versionSheet({ title: `🕘 ${c.name}'s portraits`, hint: 'The one in use is her card picture and face. ', list: [{ url: c.avatar + '?t=' + Date.now(), at: j.now?.at, now: true }, ...(j.versions || [])],
+  versionSheet({ title: `🕘 ${c.name}'s portraits`, hint: c.avatar ? 'The one in use is her card picture and face. ' : 'She has no picture yet: 🖼 From gallery gives her one. ', list: [...(c.avatar ? [{ url: c.avatar + '?t=' + Date.now(), at: j.now?.at, now: true }] : []), ...(j.versions || [])],
     onUse: call('use'), onDelete: call('delete'), reopen: () => openPortraitVersions(file),
     onGallery: async () => { const u = await pickFromGallery({ title: `🖼 A new portrait for ${c.name}`, char: file }); if (u) { try { await setPortrait(c, u); toast(`👤 New portrait for ${c.name} (the old one is kept)`); } catch (e) { toast('⚠️ ' + e.message); } } openPortraitVersions(file); } });
 }
@@ -349,7 +349,7 @@ function openUsePortrait(src) {
   const confirmIt = (c) => {
     if (!c) return;
     sheet(`<h3>👤 Make this ${esc(c.name)}'s portrait?</h3>
-      <div class="row" style="gap:12px;justify-content:center;align-items:center"><figure class="vitem" style="width:120px"><img src="${c.avatar}" data-nozoom><figcaption><small>Now (kept)</small></figcaption></figure><b>→</b><figure class="vitem now" style="width:120px"><img src="${src}" data-nozoom><figcaption><small>New</small></figcaption></figure></div>
+      <div class="row" style="gap:12px;justify-content:center;align-items:center"><figure class="vitem" style="width:120px">${c.avatar ? `<img src="${c.avatar}" data-nozoom>` : '<div class="ini" style="aspect-ratio:2/3;display:grid;place-items:center">?</div>'}<figcaption><small>${c.avatar ? 'Now (kept)' : 'No picture yet'}</small></figcaption></figure><b>→</b><figure class="vitem now" style="width:120px"><img src="${src}" data-nozoom><figcaption><small>New</small></figcaption></figure></div>
       <p class="hint">Pictures already made of her stay as they are; new ones copy this face. To switch back later: 🕘 on her portrait in the story's 🖼 Assets, or the 🕘 button here.</p>
       <div class="row end"><button class="ghost" id="upBack">← Someone else</button><button class="ghost" id="upVers">🕘 Her portraits</button><button class="primary" id="upGo">👤 Make it her portrait</button></div>`);
     $('#upBack').onclick = pick; $('#upVers').onclick = () => openPortraitVersions(c.file);
